@@ -13,7 +13,9 @@ public class TarefaPreparo {
     private String dataCardapio; // yyyy-MM-dd
     
     private String descricaoTarefa;
-    private String turnoResponsavel; // "MANHA", "TARDE", "NOITE"
+    private String turnoResponsavel; // "Plantão A", "Plantão B", "Todos os Plantões"
+    private String tipoAtribuicao;   // "TURNO_TODO", "CARGO_ESPECIFICO", "FUNCIONARIO_ESPECIFICO"
+    private String cargoResponsavel; // cargo específico quando tipoAtribuicao = CARGO_ESPECIFICO
     private String status; // "PENDENTE", "EM_ANDAMENTO", "CONCLUIDA"
     private String responsavel;
     private long timestampInicio;
@@ -24,7 +26,14 @@ public class TarefaPreparo {
     public TarefaPreparo() {
         this.status = "PENDENTE";
         this.prioridade = 3;
+        this.tipoAtribuicao = "TURNO_TODO";
     }
+
+    public String getTipoAtribuicao() { return tipoAtribuicao; }
+    public void setTipoAtribuicao(String tipoAtribuicao) { this.tipoAtribuicao = tipoAtribuicao; }
+
+    public String getCargoResponsavel() { return cargoResponsavel; }
+    public void setCargoResponsavel(String cargoResponsavel) { this.cargoResponsavel = cargoResponsavel; }
 
     // Getters e Setters
     public int getId() {

@@ -14,7 +14,7 @@ import androidx.lifecycle.ViewModelProvider;
 import com.example.visualizadorapp.model.CardapioTurno;
 import com.example.visualizadorapp.repository.CardapioTurnoRepository;
 import com.example.visualizadorapp.repository.FuncionarioRepository;
-import com.example.visualizadorapp.util.NotificationHelper;
+import com.example.visualizadorapp.utils.NotificationHelper;
 import com.example.visualizadorapp.viewmodel.CardapiosViewModel;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
@@ -76,7 +76,7 @@ public class DashboardEstoqueActivity extends AppCompatActivity {
     }
 
     private void configurarBotoes() {
-        adicionarBotao("📋 Ver Cardápio", android.R.color.holo_blue_dark, () -> exibirCardapioFiltrado());
+        adicionarBotao("📋 Ver Cardápio do Dia", android.R.color.holo_blue_dark, () -> exibirCardapioFiltrado());
         adicionarBotao("📦 Gestão de Ingredientes", android.R.color.holo_orange_dark, GestaoIngredientesActivity.class);
         adicionarBotao("🛒 Lista de Compras Semanal", android.R.color.holo_green_dark, ListaComprasActivity.class);
         adicionarBotao("📊 Visão Semanal", android.R.color.holo_purple, VisaoSemanalActivity.class);
@@ -142,6 +142,10 @@ public class DashboardEstoqueActivity extends AppCompatActivity {
 
     private void exibirCardapioFiltrado() {
         Toast.makeText(this, "Carregando cardápios...", Toast.LENGTH_SHORT).show();
+        
+        cardapiosViewModel.getCardapiosVisiveis().removeObservers(this);
+        cardapiosViewModel.getDescricaoRegras().removeObservers(this);
+        cardapiosViewModel.getErro().removeObservers(this);
         
         cardapiosViewModel.carregarCardapiosParaUsuario();
         

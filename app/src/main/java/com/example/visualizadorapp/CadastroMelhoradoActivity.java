@@ -193,11 +193,6 @@ public class CadastroMelhoradoActivity extends AppCompatActivity {
             return;
         }
 
-        if (plantao.equals("Selecionar Plantão")) {
-            Toast.makeText(this, "Selecione um plantão", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
         if (horario.equals("Selecionar Horário")) {
             Toast.makeText(this, "Selecione um horário", Toast.LENGTH_SHORT).show();
             return;
@@ -210,6 +205,19 @@ public class CadastroMelhoradoActivity extends AppCompatActivity {
 
         // Extrair horário em formato HH:MM-HH:MM
         String horarioFormatado = extrairHorario(horario);
+
+        // Validar horário extraído
+        if (!ValidadorHorario.isValido(horarioFormatado)) {
+            Toast.makeText(this, "Horário inválido. Selecione uma opção válida.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        // Para plantão: obrigatório apenas para turnos 12h (Manhã/Noite); opcional para 5x2
+        boolean precisaPlantao = horarioFormatado.equals("06:00-18:00") || horarioFormatado.equals("18:00-06:00");
+        if (precisaPlantao && (plantao.equals("Selecionar Plantão") || plantao.equals("N/A"))) {
+            Toast.makeText(this, "Selecione o Plantão A ou B para este turno", Toast.LENGTH_SHORT).show();
+            return;
+        }
 
         criarConta(email, senha, cpf, telefone, cargo, setor, plantao, horarioFormatado, preferencia);
     }

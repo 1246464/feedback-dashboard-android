@@ -30,8 +30,15 @@ public interface IngredienteDao {
     @Query("SELECT * FROM ingredientes WHERE dataCardapio = :data AND status = :status")
     LiveData<List<Ingrediente>> getIngredientesPorDataEStatus(String data, String status);
     
+    @Query("SELECT * FROM ingredientes WHERE dataCardapio = :data AND (status = 'FALTANDO' OR status = 'PARCIAL')")
+    LiveData<List<Ingrediente>> getIngredientesPendentes(String data);
+
     @Query("SELECT * FROM ingredientes WHERE status = 'FALTANDO' OR status = 'PARCIAL'")
-    LiveData<List<Ingrediente>> getIngredientesPendentes();
+    LiveData<List<Ingrediente>> getTodosIngredientesPendentes();
+
+    /** Retorna ingredientes cujo estoque está abaixo do mínimo configurado */
+    @Query("SELECT * FROM ingredientes WHERE dataCardapio = :data AND quantidadeMinima > 0 AND quantidadeNumero < quantidadeMinima")
+    LiveData<List<Ingrediente>> getIngredientesBaixoEstoque(String data);
     
     @Query("DELETE FROM ingredientes WHERE dataCardapio = :data")
     void deleteIngredientesPorData(String data);

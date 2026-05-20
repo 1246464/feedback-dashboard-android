@@ -10,6 +10,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.cardview.widget.CardView;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.visualizadorapp.R;
@@ -166,9 +167,28 @@ public class TarefaPreparoAdapter extends RecyclerView.Adapter<TarefaPreparoAdap
         return tarefas.size();
     }
     
-    public void setTarefas(List<TarefaPreparo> tarefas) {
-        this.tarefas = tarefas;
-        notifyDataSetChanged();
+    public void setTarefas(List<TarefaPreparo> novaLista) {
+        final List<TarefaPreparo> antiga = this.tarefas;
+        DiffUtil.DiffResult result = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return antiga.size(); }
+            @Override public int getNewListSize() { return novaLista.size(); }
+            @Override public boolean areItemsTheSame(int o, int n) {
+                return antiga.get(o).getId() == novaLista.get(n).getId();
+            }
+            @Override public boolean areContentsTheSame(int o, int n) {
+                TarefaPreparo a = antiga.get(o);
+                TarefaPreparo b = novaLista.get(n);
+                return equal(a.getStatus(),           b.getStatus())
+                    && equal(a.getResponsavel(),       b.getResponsavel())
+                    && a.getTimestampInicio()     == b.getTimestampInicio()
+                    && a.getTimestampConclusao()  == b.getTimestampConclusao();
+            }
+            private boolean equal(String x, String y) {
+                return x == null ? y == null : x.equals(y);
+            }
+        });
+        this.tarefas = novaLista;
+        result.dispatchUpdatesTo(this);
     }
     
     static class TarefaViewHolder extends RecyclerView.ViewHolder {

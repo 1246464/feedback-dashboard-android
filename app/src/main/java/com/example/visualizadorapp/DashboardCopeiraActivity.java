@@ -11,10 +11,11 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.example.visualizadorapp.model.Cargo;
 import com.example.visualizadorapp.model.CardapioTurno;
 import com.example.visualizadorapp.repository.CardapioTurnoRepository;
 import com.example.visualizadorapp.repository.FuncionarioRepository;
-import com.example.visualizadorapp.util.NotificationHelper;
+import com.example.visualizadorapp.utils.NotificationHelper;
 import com.example.visualizadorapp.viewmodel.CardapiosViewModel;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
@@ -137,7 +138,8 @@ public class DashboardCopeiraActivity extends AppCompatActivity {
                         txtBoasVindas.setText("Bem-vindo(a), " + (nome != null ? nome : "Copeira") + "!");
                         
                         if (cargo != null) {
-                            txtCargo.setText("Cargo: " + cargo);
+                            Cargo cargoEnum = Cargo.fromString(cargo);
+                            txtCargo.setText("Cargo: " + cargoEnum.getNome());
                         }
                         
                         if (horario != null) {
@@ -154,6 +156,10 @@ public class DashboardCopeiraActivity extends AppCompatActivity {
 
     private void exibirCardapioFiltrado() {
         Toast.makeText(this, "Carregando cardápios...", Toast.LENGTH_SHORT).show();
+        
+        cardapiosViewModel.getCardapiosVisiveis().removeObservers(this);
+        cardapiosViewModel.getDescricaoRegras().removeObservers(this);
+        cardapiosViewModel.getErro().removeObservers(this);
         
         cardapiosViewModel.carregarCardapiosParaUsuario();
         

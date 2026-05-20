@@ -9,6 +9,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.cardview.widget.CardView;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.visualizadorapp.R;
@@ -55,7 +56,18 @@ public class IngredienteAdapter extends RecyclerView.Adapter<IngredienteAdapter.
         Ingrediente ingrediente = ingredientes.get(position);
         
         holder.textNome.setText(ingrediente.getNomeIngrediente());
-        holder.textQuantidade.setText("Qtd: " + (ingrediente.getQuantidade() != null ? ingrediente.getQuantidade() : "N/A"));
+
+        // Exibe quantidade com alerta se abaixo do mínimo
+        String qtdTexto = ingrediente.getQuantidade() != null ? ingrediente.getQuantidade() : "N/A";
+        if (ingrediente.estocAbaixoDoMinimo()) {
+            holder.textQuantidade.setText("⚠ Qtd: " + qtdTexto
+                    + " (mín: " + ingrediente.getQuantidadeMinima()
+                    + (ingrediente.getUnidade() != null ? " " + ingrediente.getUnidade() : "") + ")");
+            holder.textQuantidade.setTextColor(Color.parseColor("#E65100")); // laranja escuro
+        } else {
+            holder.textQuantidade.setText("Qtd: " + qtdTexto);
+            holder.textQuantidade.setTextColor(Color.DKGRAY);
+        }
         holder.textStatus.setText(getStatusTexto(ingrediente.getStatus()));
         
         // Cor do status
@@ -119,9 +131,27 @@ public class IngredienteAdapter extends RecyclerView.Adapter<IngredienteAdapter.
         return ingredientes.size();
     }
     
-    public void setIngredientes(List<Ingrediente> ingredientes) {
-        this.ingredientes = ingredientes;
-        notifyDataSetChanged();
+    public void setIngredientes(List<Ingrediente> novaLista) {
+        final List<Ingrediente> antiga = this.ingredientes;
+        DiffUtil.DiffResult result = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return antiga.size(); }
+            @Override public int getNewListSize() { return novaLista.size(); }
+            @Override public boolean areItemsTheSame(int o, int n) {
+                return antiga.get(o).getId() == novaLista.get(n).getId();
+            }
+            @Override public boolean areContentsTheSame(int o, int n) {
+                Ingrediente a = antiga.get(o);
+                Ingrediente b = novaLista.get(n);
+                return equal(a.getStatus(),    b.getStatus())
+                    && equal(a.getQuantidade(), b.getQuantidade())
+                    && equal(a.getObservacao(), b.getObservacao());
+            }
+            private boolean equal(String x, String y) {
+                return x == null ? y == null : x.equals(y);
+            }
+        });
+        this.ingredientes = novaLista;
+        result.dispatchUpdatesTo(this);
     }
     
     private String getStatusTexto(String status) {

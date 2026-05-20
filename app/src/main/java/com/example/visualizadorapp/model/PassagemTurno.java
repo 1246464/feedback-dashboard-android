@@ -12,13 +12,16 @@ public class PassagemTurno {
     @NonNull
     private String data; // yyyy-MM-dd
     
-    private String turnoOrigem; // "MANHA", "TARDE", "NOITE"
-    private String turnoDestino; // "MANHA", "TARDE", "NOITE"
+    private String turnoOrigem;   // "Plantão A", "Plantão B"
+    private String turnoDestino;  // "Plantão A", "Plantão B", "Todos os Plantões"
     private String usuarioOrigem;
     private String mensagem;
-    private String tipoMensagem; // "INFORMACAO", "ALERTA", "URGENTE"
+    private String tipoMensagem;  // "INFORMACAO", "ALERTA", "URGENTE"
     private long timestamp;
     private boolean lida;
+    private String tipoAtribuicao;       // "PLANTAO", "CARGO_ESPECIFICO", "FUNCIONARIO_ESPECIFICO"
+    private String cargoDestinatario;    // quando tipoAtribuicao != PLANTAO
+    private String funcionarioDestinatario; // quando tipoAtribuicao = FUNCIONARIO_ESPECIFICO
     
     // Informações estruturadas
     private String tarefasConcluidas; // JSON ou texto separado
@@ -30,7 +33,17 @@ public class PassagemTurno {
         this.timestamp = System.currentTimeMillis();
         this.lida = false;
         this.tipoMensagem = "INFORMACAO";
+        this.tipoAtribuicao = "PLANTAO";
     }
+
+    public String getTipoAtribuicao() { return tipoAtribuicao; }
+    public void setTipoAtribuicao(String tipoAtribuicao) { this.tipoAtribuicao = tipoAtribuicao; }
+
+    public String getCargoDestinatario() { return cargoDestinatario; }
+    public void setCargoDestinatario(String cargoDestinatario) { this.cargoDestinatario = cargoDestinatario; }
+
+    public String getFuncionarioDestinatario() { return funcionarioDestinatario; }
+    public void setFuncionarioDestinatario(String funcionarioDestinatario) { this.funcionarioDestinatario = funcionarioDestinatario; }
 
     // Getters e Setters
     public int getId() {

@@ -13,8 +13,9 @@ import androidx.lifecycle.ViewModelProvider;
 import com.example.visualizadorapp.model.MudancaCardapio;
 import com.example.visualizadorapp.model.PassagemTurno;
 import com.example.visualizadorapp.model.TarefaPreparo;
-import com.example.visualizadorapp.util.AutoTaskGenerator;
-import com.example.visualizadorapp.util.NotificationHelper;
+import com.example.visualizadorapp.utils.AutoTaskGenerator;
+import com.example.visualizadorapp.utils.NotificationHelper;
+import com.example.visualizadorapp.viewmodel.AdminViewModel;
 import com.example.visualizadorapp.viewmodel.GestaoPreparoViewModel;
 import com.example.visualizadorapp.viewmodel.MudancaCardapioViewModel;
 import com.example.visualizadorapp.viewmodel.PassagemTurnoViewModel;
@@ -24,8 +25,6 @@ import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
-import com.google.firebase.messaging.FirebaseMessaging;
-import com.google.firebase.messaging.RemoteMessage;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,10 +38,9 @@ public class AdminActivity extends AppCompatActivity {
     private Button btnSalvar, btnSair, btnLimpar, btnVoltar;
     private DatabaseReference database;
     private String dataHoje;
-    private ValueEventListener cardapioListener;
-    private ValueEventListener escolhasListener;
-    
-    // ViewModels para integração
+
+    // ViewModels
+    private AdminViewModel adminViewModel;
     private GestaoPreparoViewModel gestaoPreparoViewModel;
     private MudancaCardapioViewModel mudancaCardapioViewModel;
     private PassagemTurnoViewModel passagemTurnoViewModel;
@@ -59,10 +57,7 @@ public class AdminActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_admin);
 
-        // Referência correta com a URL do seu banco
         database = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/").getReference();
-
-        // Data de hoje para organizar o banco
         dataHoje = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
 
         // Inicializar componentes
@@ -94,9 +89,60 @@ public class AdminActivity extends AppCompatActivity {
         Button btnGerenciarUsuarios = findViewById(R.id.btnGerenciarUsuarios);
         
         // Inicializar ViewModels
+        adminViewModel = new ViewModelProvider(this).get(AdminViewModel.class);
         gestaoPreparoViewModel = new ViewModelProvider(this).get(GestaoPreparoViewModel.class);
         mudancaCardapioViewModel = new ViewModelProvider(this).get(MudancaCardapioViewModel.class);
         passagemTurnoViewModel = new ViewModelProvider(this).get(PassagemTurnoViewModel.class);
+
+        // Iniciar listeners do AdminViewModel
+        adminViewModel.iniciarListeners(dataHoje);
+
+        // Observar cardápio via ViewModel
+        adminViewModel.getCardapio().observe(this, c -> {
+            if (c != null) {
+                String prato       = c.getPratoPrincipal();
+                String guarnicao   = c.getGuarnicao();
+                String acomp       = c.getAcompanhamento();
+                String salada      = c.getSalada();
+                String sobremesa   = c.getSobremesa();
+
+                txtP_View.setText("🍗 Prato: "      + (prato     != null ? prato     : "---"));
+                txtG_View.setText("🍖 Guarnição: "  + (guarnicao != null ? guarnicao : "---"));
+                txtA_View.setText("🍚 Acomp: "      + (acomp     != null ? acomp     : "---"));
+                txtS_View.setText("🥗 Salada: "     + (salada    != null ? salada    : "---"));
+                txtSob_View.setText("🍮 Sobremesa: "+ (sobremesa != null ? sobremesa : "---"));
+
+                edtPrincipal.setText(prato);
+                edtGuarnicao.setText(guarnicao);
+                edtAcompanhamento.setText(acomp);
+                edtSalada.setText(salada);
+                edtSobremesa.setText(sobremesa);
+
+                cardapioAnteriorPrato         = prato;
+                cardapioAnteriorGuarnicao     = guarnicao;
+                cardapioAnteriorAcompanhamento = acomp;
+                cardapioAnteriorSalada        = salada;
+                cardapioAnteriorSobremesa     = sobremesa;
+            }
+        });
+
+        // Observar contadores de escolha via ViewModel
+        adminViewModel.getContadorOvos().observe(this, v ->
+                txtContagemOvos.setText(String.valueOf(v)));
+        adminViewModel.getContadorPrato().observe(this, v ->
+                txtContagemPrato.setText(String.valueOf(v)));
+        adminViewModel.getTotalPedidos().observe(this, v ->
+                txtTotalPedidos.setText(v + " pedidos"));
+
+        // Observar feedback de salvamento
+        adminViewModel.getSucesso().observe(this, msg -> {
+            if (msg != null) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+        });
+        adminViewModel.getErro().observe(this, msg -> {
+            if (msg != null) Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+        });
+        adminViewModel.getSalvando().observe(this, salvando ->
+                btnSalvar.setEnabled(!salvando));
 
         btnEstatisticas.setOnClickListener(v -> {
             startActivity(new Intent(AdminActivity.this, EstatisticasActivity.class));
@@ -134,76 +180,8 @@ public class AdminActivity extends AppCompatActivity {
             startActivity(new Intent(AdminActivity.this, GerenciarUsuariosActivity.class));
         });
 
-        // LISTENER DO CARDÁPIO (Usando a data de hoje e corrigindo o nome da pasta para "cardapio")
-        cardapioListener = new ValueEventListener() {
-            @Override
-            public void onDataChange(DataSnapshot snapshot) {
-                if (snapshot.exists()) {
-                    // Pegando os valores de forma segura
-                    String prato = snapshot.child("pratoPrincipal").getValue(String.class);
-                    String guarnicao = snapshot.child("guarnicao").getValue(String.class);
-                    String acompanhamento = snapshot.child("acompanhamento").getValue(String.class);
-                    String salada = snapshot.child("salada").getValue(String.class);
-                    String sobremesa = snapshot.child("sobremesa").getValue(String.class);
-
-                    // Atualiza Visualização
-                    txtP_View.setText("🍗 Prato: " + (prato != null ? prato : "---"));
-                    txtG_View.setText("🍖 Guarnição: " + (guarnicao != null ? guarnicao : "---"));
-                    txtA_View.setText("🍚 Acomp: " + (acompanhamento != null ? acompanhamento : "---"));
-                    txtS_View.setText("🥗 Salada: " + (salada != null ? salada : "---"));
-                    txtSob_View.setText("🍮 Sobremesa: " + (sobremesa != null ? sobremesa : "---"));
-
-                    // Preenche campos de edição
-                    edtPrincipal.setText(prato);
-                    edtGuarnicao.setText(guarnicao);
-                    edtAcompanhamento.setText(acompanhamento);
-                    edtSalada.setText(salada);
-                    edtSobremesa.setText(sobremesa);
-                    
-                    // Atualiza cache para detecção de mudanças
-                    cardapioAnteriorPrato = prato;
-                    cardapioAnteriorGuarnicao = guarnicao;
-                    cardapioAnteriorAcompanhamento = acompanhamento;
-                    cardapioAnteriorSalada = salada;
-                    cardapioAnteriorSobremesa = sobremesa;
-                }
-            }
-            @Override public void onCancelled(DatabaseError error) {}
-        };
-        database.child("cardapios").child(dataHoje).addValueEventListener(cardapioListener);
-
-        // LISTENER DE OVOS (Corrigido para escutar data específica e verificar campo "escolha")
-        escolhasListener = new ValueEventListener() {
-            @Override
-            public void onDataChange(DataSnapshot snapshot) {
-                int contadorOvos = 0;
-                int contadorPrato = 0;
-                Log.d("AdminActivity", "Total de votos recebidos: " + snapshot.getChildrenCount());
-                for (DataSnapshot userSnapshot : snapshot.getChildren()) {
-                    try {
-                        // Acessa o campo "escolha" dentro do objeto de cada usuário
-                        String escolha = userSnapshot.child("escolha").getValue(String.class);
-                        Log.d("AdminActivity", "Escolha encontrada: " + escolha);
-                        if (escolha != null) {
-                            if (escolha.equals("Ovo")) {
-                                contadorOvos++;
-                            } else if (escolha.equals("Prato principal")) {
-                                contadorPrato++;
-                            }
-                        }
-                    } catch (Exception e) {
-                        Log.e("ErroOvo", "Erro ao ler escolha: " + e.getMessage());
-                    }
-                }
-                txtContagemOvos.setText(String.valueOf(contadorOvos));
-                txtContagemPrato.setText(String.valueOf(contadorPrato));
-                txtTotalPedidos.setText((contadorOvos + contadorPrato) + " pedidos");
-            }
-            @Override public void onCancelled(DatabaseError error) {
-                Log.e("ErroOvo", "Erro ao acessar banco: " + error.getMessage());
-            }
-        };
-        database.child("escolhas").child(dataHoje).addValueEventListener(escolhasListener);
+        Button btnConfigurarPlantao = findViewById(R.id.btnConfigurarPlantao);
+        btnConfigurarPlantao.setOnClickListener(v -> abrirDialogConfigurarPlantao());
 
         btnSalvar.setOnClickListener(v -> salvarCardapio());
 
@@ -212,22 +190,13 @@ public class AdminActivity extends AppCompatActivity {
             finish();
         });
 
-        btnLimpar.setOnClickListener(v -> {
-            // Adicionar confirmação antes de limpar
-            new AlertDialog.Builder(this)
-                .setTitle("Confirmar exclusão")
-                .setMessage("Deseja realmente apagar todos os pedidos de hoje? Esta ação não pode ser desfeita.")
-                .setPositiveButton("Sim, apagar", (dialog, which) -> {
-                    // Corrigido: Remove apenas as escolhas do dia atual, preservando o histórico
-                    database.child("escolhas").child(dataHoje).removeValue().addOnSuccessListener(aVoid ->
-                            Toast.makeText(AdminActivity.this, "Pedidos de hoje zerados!", Toast.LENGTH_SHORT).show())
-                        .addOnFailureListener(e ->
-                            Toast.makeText(AdminActivity.this, "Erro ao limpar pedidos: " + e.getMessage(), Toast.LENGTH_SHORT).show());
-                })
-                .setNegativeButton("Cancelar", null)
-                .setIcon(android.R.drawable.ic_dialog_alert)
-                .show();
-        });
+        btnLimpar.setOnClickListener(v -> new AlertDialog.Builder(this)
+            .setTitle("Confirmar exclusão")
+            .setMessage("Deseja realmente apagar todos os pedidos de hoje? Esta ação não pode ser desfeita.")
+            .setPositiveButton("Sim, apagar", (dialog, which) -> adminViewModel.limparEscolhas(dataHoje))
+            .setNegativeButton("Cancelar", null)
+            .setIcon(android.R.drawable.ic_dialog_alert)
+            .show());
 
         btnSair.setOnClickListener(v -> {
             FirebaseAuth.getInstance().signOut();
@@ -243,12 +212,17 @@ public class AdminActivity extends AppCompatActivity {
         String sobremesa = edtSobremesa.getText().toString().trim();
         String guarnicao = edtGuarnicao.getText().toString().trim();
 
-        // Validação de campos vazios
         if (pratoPrincipal.isEmpty() || acompanhamento.isEmpty() || salada.isEmpty() || 
             sobremesa.isEmpty() || guarnicao.isEmpty()) {
             Toast.makeText(this, "Por favor, preencha todos os campos do cardápio", Toast.LENGTH_SHORT).show();
             return;
         }
+
+        final String anteriorPrato = cardapioAnteriorPrato;
+        final String anteriorGuarnicao = cardapioAnteriorGuarnicao;
+        final String anteriorAcompanhamento = cardapioAnteriorAcompanhamento;
+        final String anteriorSalada = cardapioAnteriorSalada;
+        final String anteriorSobremesa = cardapioAnteriorSobremesa;
 
         Map<String, Object> cardapio = new HashMap<>();
         cardapio.put("pratoPrincipal", pratoPrincipal);
@@ -257,13 +231,13 @@ public class AdminActivity extends AppCompatActivity {
         cardapio.put("sobremesa", sobremesa);
         cardapio.put("guarnicao", guarnicao);
 
-        // SALVANDO NA DATA DE HOJE (Igual ao que o Listener procura)
-        database.child("cardapios").child(dataHoje).setValue(cardapio).addOnSuccessListener(aVoid -> {
-                Toast.makeText(this, "✓ Cardápio atualizado! Gerando tarefas...", Toast.LENGTH_SHORT).show();
-                
+        // Salva em /tarde (nova estrutura) — compatível com filtros de plantão
+        database.child("cardapios").child(dataHoje).child("tarde").setValue(cardapio).addOnSuccessListener(aVoid -> {
                 // ========== INTEGRAÇÃO AUTOMÁTICA ==========
                 processarIntegracaoAutomatica(
-                    pratoPrincipal, guarnicao, acompanhamento, salada, sobremesa
+                    pratoPrincipal, guarnicao, acompanhamento, salada, sobremesa,
+                    anteriorPrato, anteriorGuarnicao, anteriorAcompanhamento,
+                    anteriorSalada, anteriorSobremesa
                 );
             })
             .addOnFailureListener(e ->
@@ -277,14 +251,22 @@ public class AdminActivity extends AppCompatActivity {
      * 3. Gera tarefas de preparo automaticamente
      * 4. Cria passagem de turno
      * 5. Envia notificações
+     *
+     * Os valores "anterior*" devem ser capturados ANTES do setValue para garantir
+     * que a comparação seja feita contra o estado real pré-edição.
      */
     private void processarIntegracaoAutomatica(
             String pratoPrincipal,
             String guarnicao,
             String acompanhamento,
             String salada,
-            String sobremesa) {
-        
+            String sobremesa,
+            String anteriorPrato,
+            String anteriorGuarnicao,
+            String anteriorAcompanhamento,
+            String anteriorSalada,
+            String anteriorSobremesa) {
+
         boolean houveMudanca = false;
         StringBuilder mensagemMudancas = new StringBuilder();
         mensagemMudancas.append("MUDANÇAS NO CARDÁPIO DE HOJE:\n\n");
@@ -293,32 +275,32 @@ public class AdminActivity extends AppCompatActivity {
                 FirebaseAuth.getInstance().getCurrentUser().getEmail() : "Admin";
         
         // 1. DETECTAR E REGISTRAR MUDANÇAS
-        if (AutoTaskGenerator.houveMudanca(cardapioAnteriorPrato, pratoPrincipal)) {
-            registrarMudanca("PRATO_PRINCIPAL", cardapioAnteriorPrato, pratoPrincipal, usuarioLogado);
+        if (AutoTaskGenerator.houveMudanca(anteriorPrato, pratoPrincipal)) {
+            registrarMudanca("PRATO_PRINCIPAL", anteriorPrato, pratoPrincipal, usuarioLogado);
             mensagemMudancas.append("🍗 Prato Principal: ").append(pratoPrincipal).append("\n");
             houveMudanca = true;
         }
         
-        if (AutoTaskGenerator.houveMudanca(cardapioAnteriorGuarnicao, guarnicao)) {
-            registrarMudanca("GUARNICAO", cardapioAnteriorGuarnicao, guarnicao, usuarioLogado);
+        if (AutoTaskGenerator.houveMudanca(anteriorGuarnicao, guarnicao)) {
+            registrarMudanca("GUARNICAO", anteriorGuarnicao, guarnicao, usuarioLogado);
             mensagemMudancas.append("🍖 Guarnição: ").append(guarnicao).append("\n");
             houveMudanca = true;
         }
         
-        if (AutoTaskGenerator.houveMudanca(cardapioAnteriorAcompanhamento, acompanhamento)) {
-            registrarMudanca("ACOMPANHAMENTO", cardapioAnteriorAcompanhamento, acompanhamento, usuarioLogado);
+        if (AutoTaskGenerator.houveMudanca(anteriorAcompanhamento, acompanhamento)) {
+            registrarMudanca("ACOMPANHAMENTO", anteriorAcompanhamento, acompanhamento, usuarioLogado);
             mensagemMudancas.append("🍚 Acompanhamento: ").append(acompanhamento).append("\n");
             houveMudanca = true;
         }
         
-        if (AutoTaskGenerator.houveMudanca(cardapioAnteriorSalada, salada)) {
-            registrarMudanca("SALADA", cardapioAnteriorSalada, salada, usuarioLogado);
+        if (AutoTaskGenerator.houveMudanca(anteriorSalada, salada)) {
+            registrarMudanca("SALADA", anteriorSalada, salada, usuarioLogado);
             mensagemMudancas.append("🥗 Salada: ").append(salada).append("\n");
             houveMudanca = true;
         }
         
-        if (AutoTaskGenerator.houveMudanca(cardapioAnteriorSobremesa, sobremesa)) {
-            registrarMudanca("SOBREMESA", cardapioAnteriorSobremesa, sobremesa, usuarioLogado);
+        if (AutoTaskGenerator.houveMudanca(anteriorSobremesa, sobremesa)) {
+            registrarMudanca("SOBREMESA", anteriorSobremesa, sobremesa, usuarioLogado);
             mensagemMudancas.append("🍮 Sobremesa: ").append(sobremesa).append("\n");
             houveMudanca = true;
         }
@@ -412,12 +394,82 @@ public class AdminActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        // Remove listeners para evitar memory leaks
-        if (cardapioListener != null) {
-            database.child("cardapios").child(dataHoje).removeEventListener(cardapioListener);
-        }
-        if (escolhasListener != null) {
-            database.child("escolhas").child(dataHoje).removeEventListener(escolhasListener);
-        }
+        // Firebase listeners are managed by AdminViewModel — no manual cleanup needed here
+    }
+
+    /**
+     * Abre diálogo para configurar a referência de plantão no Firebase.
+     * O admin informa uma data e qual plantão (A ou B) estava em serviço nessa data.
+     * O sistema usa essa referência para calcular automaticamente qual plantão trabalha em cada dia.
+     */
+    private void abrirDialogConfigurarPlantao() {
+        // Usar um LinearLayout dinâmico para o dialog
+        android.widget.LinearLayout layout = new android.widget.LinearLayout(this);
+        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+        layout.setPadding(48, 32, 48, 16);
+
+        android.widget.TextView lblInfo = new android.widget.TextView(this);
+        lblInfo.setText("Informe uma data de referência e qual plantão (A ou B) estava em serviço nesse dia.\n\nO sistema alternará automaticamente: A, B, A, B…");
+        lblInfo.setTextSize(13);
+        lblInfo.setPadding(0, 0, 0, 16);
+        layout.addView(lblInfo);
+
+        android.widget.EditText edtData = new android.widget.EditText(this);
+        edtData.setHint("Data (yyyy-MM-dd), ex: " + dataHoje);
+        edtData.setText(dataHoje);
+        edtData.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        layout.addView(edtData);
+
+        android.widget.RadioGroup rgPlantao = new android.widget.RadioGroup(this);
+        rgPlantao.setOrientation(android.widget.RadioGroup.HORIZONTAL);
+        android.widget.RadioButton rbA = new android.widget.RadioButton(this);
+        rbA.setText("Plantão A");
+        rbA.setId(android.view.View.generateViewId());
+        android.widget.RadioButton rbB = new android.widget.RadioButton(this);
+        rbB.setText("Plantão B");
+        rbB.setId(android.view.View.generateViewId());
+        rgPlantao.addView(rbA);
+        rgPlantao.addView(rbB);
+        rbA.setChecked(true);
+        rgPlantao.setPadding(0, 12, 0, 0);
+        layout.addView(rgPlantao);
+
+        // Carregar valor atual do Firebase
+        database.child("configuracoes").child("plantaoReferencia")
+            .addListenerForSingleValueEvent(new ValueEventListener() {
+                @Override
+                public void onDataChange(DataSnapshot snap) {
+                    if (snap.exists()) {
+                        String dataAtual = snap.child("data").getValue(String.class);
+                        String plantaoAtual = snap.child("plantao").getValue(String.class);
+                        if (dataAtual != null) edtData.setText(dataAtual);
+                        if ("B".equalsIgnoreCase(plantaoAtual)) rbB.setChecked(true);
+                        else rbA.setChecked(true);
+                    }
+                }
+                @Override public void onCancelled(DatabaseError e) {}
+            });
+
+        new AlertDialog.Builder(this)
+            .setTitle("⚙️ Referência de Plantão")
+            .setView(layout)
+            .setPositiveButton("Salvar", (dialog, which) -> {
+                String data = edtData.getText().toString().trim();
+                String plantao = rbB.isChecked() ? "B" : "A";
+                if (data.isEmpty()) {
+                    Toast.makeText(this, "Informe a data de referência", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Map<String, Object> ref = new HashMap<>();
+                ref.put("data", data);
+                ref.put("plantao", plantao);
+                database.child("configuracoes").child("plantaoReferencia").setValue(ref)
+                    .addOnSuccessListener(v2 -> Toast.makeText(this,
+                        "✓ Referência salva: " + data + " = Plantão " + plantao, Toast.LENGTH_SHORT).show())
+                    .addOnFailureListener(e -> Toast.makeText(this,
+                        "Erro ao salvar: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            })
+            .setNegativeButton("Cancelar", null)
+            .show();
     }
 }

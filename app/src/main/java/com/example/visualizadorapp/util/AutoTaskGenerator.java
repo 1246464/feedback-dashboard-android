@@ -35,7 +35,7 @@ public class AutoTaskGenerator {
             TarefaPreparo tarefa1 = new TarefaPreparo();
             tarefa1.setDataCardapio(data);
             tarefa1.setDescricaoTarefa("Pré-preparar: " + pratoPrincipal);
-            tarefa1.setTurnoResponsavel("MANHA");
+            tarefa1.setTurnoResponsavel("Plantão A");
             tarefa1.setPrioridade(5); // Alta prioridade
             tarefa1.setObservacao("Verificar temperos e tempo de cocção");
             tarefas.add(tarefa1);
@@ -46,7 +46,7 @@ public class AutoTaskGenerator {
             TarefaPreparo tarefa2 = new TarefaPreparo();
             tarefa2.setDataCardapio(data);
             tarefa2.setDescricaoTarefa("Preparar guarnição: " + guarnicao);
-            tarefa2.setTurnoResponsavel("MANHA");
+            tarefa2.setTurnoResponsavel("Plantão A");
             tarefa2.setPrioridade(4);
             tarefas.add(tarefa2);
         }
@@ -56,17 +56,17 @@ public class AutoTaskGenerator {
             TarefaPreparo tarefa3 = new TarefaPreparo();
             tarefa3.setDataCardapio(data);
             tarefa3.setDescricaoTarefa("Preparar acompanhamento: " + acompanhamento);
-            tarefa3.setTurnoResponsavel("MANHA");
+            tarefa3.setTurnoResponsavel("Plantão A");
             tarefa3.setPrioridade(3);
             tarefas.add(tarefa3);
         }
         
-        // Tarefa 4: Salada (pode ser turno da tarde)
+        // Tarefa 4: Salada (higienizar ainda no Plantão A antes do serviço)
         if (salada != null && !salada.isEmpty()) {
             TarefaPreparo tarefa4 = new TarefaPreparo();
             tarefa4.setDataCardapio(data);
             tarefa4.setDescricaoTarefa("Higienizar e preparar salada: " + salada);
-            tarefa4.setTurnoResponsavel("TARDE");
+            tarefa4.setTurnoResponsavel("Plantão A");
             tarefa4.setPrioridade(4);
             tarefa4.setObservacao("Lavar bem, sanitizar e cortar");
             tarefas.add(tarefa4);
@@ -77,16 +77,16 @@ public class AutoTaskGenerator {
             TarefaPreparo tarefa5 = new TarefaPreparo();
             tarefa5.setDataCardapio(data);
             tarefa5.setDescricaoTarefa("Preparar sobremesa: " + sobremesa);
-            tarefa5.setTurnoResponsavel("MANHA");
+            tarefa5.setTurnoResponsavel("Plantão A");
             tarefa5.setPrioridade(2);
             tarefas.add(tarefa5);
         }
         
-        // Tarefa 6: Verificação geral
+        // Tarefa 6: Verificação geral (vale para ambos os plantões)
         TarefaPreparo tarefaVerificacao = new TarefaPreparo();
         tarefaVerificacao.setDataCardapio(data);
         tarefaVerificacao.setDescricaoTarefa("Verificar todos os ingredientes antes do serviço");
-        tarefaVerificacao.setTurnoResponsavel("TARDE");
+        tarefaVerificacao.setTurnoResponsavel("Todos os Plantões");
         tarefaVerificacao.setPrioridade(5);
         tarefaVerificacao.setObservacao("Conferir quantidades e qualidade");
         tarefas.add(tarefaVerificacao);

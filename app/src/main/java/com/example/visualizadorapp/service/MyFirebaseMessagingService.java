@@ -19,6 +19,8 @@ import com.google.firebase.messaging.RemoteMessage;
 public class MyFirebaseMessagingService extends FirebaseMessagingService {
     private static final String CHANNEL_ID = "cardapio_notifications";
     private static final String CHANNEL_NAME = "Notificações de Cardápio";
+    private static final String CHANNEL_TURNO_ID = "turno_notifications";
+    private static final String CHANNEL_TURNO_NAME = "Passagens de Turno";
     private static final int NOTIFICATION_ID = 1;
 
     @Override
@@ -31,33 +33,60 @@ public class MyFirebaseMessagingService extends FirebaseMessagingService {
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
         super.onMessageReceived(remoteMessage);
 
-        // Processa a mensagem recebida
         if (remoteMessage.getNotification() != null) {
             String title = remoteMessage.getNotification().getTitle();
             String body = remoteMessage.getNotification().getBody();
-            sendNotification(title, body, "default");
+            sendNotification(title, body, "default", null);
         }
 
-        // Processa dados customizados
         if (remoteMessage.getData().size() > 0) {
             String tipo = remoteMessage.getData().get("tipo");
             String mensagem = remoteMessage.getData().get("mensagem");
             String titulo = remoteMessage.getData().get("titulo");
-            
-            if ("novo_cardapio".equals(tipo)) {
-                sendNotification("📋 Novo Cardápio Disponível", mensagem, "cardapio");
-            } else if ("reserva".equals(tipo)) {
-                sendNotification("🍽️ Lembrete de Reserva", mensagem, "reserva");
-            } else if ("mudanca_cardapio".equals(tipo)) {
-                sendNotification("⚠️ " + (titulo != null ? titulo : "Mudança no Cardápio"), mensagem, "mudanca");
-            } else if ("tarefa_pendente".equals(tipo)) {
-                sendNotification("✅ Tarefa Pendente", mensagem, "tarefa");
-            } else if ("ingrediente_faltando".equals(tipo)) {
-                sendNotification("📦 Ingrediente Faltando", mensagem, "ingrediente");
-            } else if ("passagem_turno".equals(tipo)) {
-                sendNotification("💬 Nova Passagem de Turno", mensagem, "turno");
-            } else {
-                sendNotification(titulo != null ? titulo : "Notificação", mensagem, "default");
+            String data = remoteMessage.getData().get("data");
+
+            if (mensagem == null) mensagem = "";
+
+            switch (tipo != null ? tipo : "") {
+                case "novo_cardapio":
+                    sendNotification("📋 Novo Cardápio Disponível", mensagem, "cardapio", data);
+                    break;
+                case "novo_cardapio_tarde":
+                    sendNotification("📋 Cardápio da Tarde Disponível", mensagem, "cardapio", data);
+                    break;
+                case "novo_cardapio_noite":
+                    sendNotification("🌙 Cardápio da Noite Disponível", mensagem, "cardapio", data);
+                    break;
+                case "reserva":
+                    sendNotification("🍽️ Lembrete de Reserva", mensagem, "reserva", data);
+                    break;
+                case "mudanca_cardapio":
+                    sendNotification("⚠️ " + (titulo != null ? titulo : "Mudança no Cardápio"), mensagem, "mudanca", data);
+                    break;
+                case "tarefa_pendente":
+                    sendNotification("✅ Tarefa Pendente", mensagem, "tarefa", data);
+                    break;
+                case "ingrediente_faltando":
+                    sendNotification("📦 Ingrediente Faltando", mensagem, "ingrediente", data);
+                    break;
+                case "passagem_turno":
+                    sendNotification("💬 Nova Passagem de Turno", mensagem, "turno", data);
+                    break;
+                case "passagem_turno_tarde":
+                    sendNotification("💬 Passagem — Turno Tarde", mensagem, "turno", data);
+                    break;
+                case "passagem_turno_noite":
+                    sendNotification("💬 Passagem — Turno Noite", mensagem, "turno", data);
+                    break;
+                case "passagem_turno_plantao_A":
+                    sendNotification("💬 Passagem — Plantão A", mensagem, "turno", data);
+                    break;
+                case "passagem_turno_plantao_B":
+                    sendNotification("💬 Passagem — Plantão B", mensagem, "turno", data);
+                    break;
+                default:
+                    sendNotification(titulo != null ? titulo : "Notificação", mensagem, "default", data);
+                    break;
             }
         }
     }
@@ -65,121 +94,72 @@ public class MyFirebaseMessagingService extends FirebaseMessagingService {
     @Override
     public void onNewToken(@NonNull String token) {
         super.onNewToken(token);
-        // Salvar o token no Firebase Realtime Database ou enviar para o servidor
-        // Isso permite enviar notificações direcionadas para este dispositivo
         sendTokenToServer(token);
     }
 
     private void sendTokenToServer(String token) {
         try {
-            // Obter usuário autenticado
             FirebaseAuth auth = FirebaseAuth.getInstance();
             if (auth.getCurrentUser() != null) {
                 String userId = auth.getCurrentUser().getUid();
-                
-                // Salvar token no Firebase Database
                 FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/")
                     .getReference()
                     .child("usuarios")
                     .child(userId)
                     .child("fcmToken")
                     .setValue(token)
-                    .addOnSuccessListener(aVoid -> {
-                        Log.d("FCM", "✅ Token FCM salvo com sucesso: " + token.substring(0, 20) + "...");
-                    })
-                    .addOnFailureListener(e -> {
-                        Log.e("FCM", "❌ Erro ao salvar token: " + e.getMessage());
-                    });
-                
-                // Se inscrever em tópicos para receber notificações
-                subscribeToTopics();
+                    .addOnSuccessListener(aVoid ->
+                        Log.d("FCM", "✅ Token FCM atualizado para uid=" + userId))
+                    .addOnFailureListener(e ->
+                        Log.e("FCM", "❌ Erro ao salvar token: " + e.getMessage()));
             } else {
-                Log.d("FCM", "Usuário não autenticado. Token será salvo no próximo login.");
+                Log.d("FCM", "Usuário não autenticado. Token será atualizado no próximo login.");
             }
         } catch (Exception e) {
             Log.e("FCM", "Erro ao enviar token: " + e.getMessage(), e);
         }
     }
-    
-    private void subscribeToTopics() {
-        try {
-            // Se inscrever em tópicos gerais
-            FirebaseMessaging.getInstance().subscribeToTopic("todos")
-                .addOnSuccessListener(aVoid -> Log.d("FCM", "✅ Inscrito em tópico: todos"))
-                .addOnFailureListener(e -> Log.e("FCM", "❌ Erro ao inscrever em tópico: " + e.getMessage()));
-            
-            FirebaseMessaging.getInstance().subscribeToTopic("cardapio")
-                .addOnSuccessListener(aVoid -> Log.d("FCM", "✅ Inscrito em tópico: cardapio"))
-                .addOnFailureListener(e -> Log.e("FCM", "❌ Erro ao inscrever em tópico: " + e.getMessage()));
-            
-            // Verificar cargo do usuário para inscrever em tópicos específicos
-            FirebaseAuth auth = FirebaseAuth.getInstance();
-            if (auth.getCurrentUser() != null) {
-                String userId = auth.getCurrentUser().getUid();
-                FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/")
-                    .getReference()
-                    .child("usuarios")
-                    .child(userId)
-                    .child("cargo")
-                    .get()
-                    .addOnSuccessListener(snapshot -> {
-                        if (snapshot.exists()) {
-                            String cargo = snapshot.getValue(String.class);
-                            if (cargo != null) {
-                                // Inscrever em tópico baseado no cargo
-                                if (cargo.equals("COZINHEIRO") || cargo.equals("COPEIRO") || cargo.equals("LIDER_COZINHA")) {
-                                    FirebaseMessaging.getInstance().subscribeToTopic("cozinha")
-                                        .addOnSuccessListener(aVoid -> Log.d("FCM", "✅ Inscrito em tópico: cozinha"))
-                                        .addOnFailureListener(e -> Log.e("FCM", "❌ Erro: " + e.getMessage()));
-                                }
-                                
-                                if (cargo.equals("GERENTE")) {
-                                    FirebaseMessaging.getInstance().subscribeToTopic("admin")
-                                        .addOnSuccessListener(aVoid -> Log.d("FCM", "✅ Inscrito em tópico: admin"))
-                                        .addOnFailureListener(e -> Log.e("FCM", "❌ Erro: " + e.getMessage()));
-                                }
-                            }
-                        }
-                    })
-                    .addOnFailureListener(e -> Log.e("FCM", "Erro ao verificar cargo: " + e.getMessage()));
-            }
-        } catch (Exception e) {
-            Log.e("FCM", "Erro ao inscrever em tópicos: " + e.getMessage(), e);
-        }
-    }
 
-    private void sendNotification(String title, String message, String tipo) {
-        // Intent para abrir o app ao clicar na notificação
+    private void sendNotification(String title, String message, String tipo, String data) {
         Intent intent;
-        
-        // Determinar qual activity abrir baseado no tipo
+        String channelId = CHANNEL_ID;
+
         switch (tipo) {
+            case "cardapio":
+                intent = new Intent(this, MainActivity.class);
+                intent.putExtra("from_notification", true);
+                if (data != null) intent.putExtra("data_cardapio", data);
+                break;
             case "mudanca":
             case "tarefa":
                 intent = new Intent(this, com.example.visualizadorapp.DashboardPreparoActivity.class);
+                if (data != null) intent.putExtra("data_cardapio", data);
                 break;
             case "ingrediente":
                 intent = new Intent(this, com.example.visualizadorapp.GestaoIngredientesActivity.class);
                 break;
             case "turno":
                 intent = new Intent(this, com.example.visualizadorapp.PassagemTurnoActivity.class);
+                intent.putExtra("from_notification", true);
+                if (data != null) intent.putExtra("data_passagem", data);
+                channelId = CHANNEL_TURNO_ID;
                 break;
             default:
                 intent = new Intent(this, MainActivity.class);
+                intent.putExtra("from_notification", true);
                 break;
         }
-        
+
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        
+
         PendingIntent pendingIntent = PendingIntent.getActivity(
-            this, 
-            (int) System.currentTimeMillis(), // ID único para cada notificação
+            this,
+            (int) System.currentTimeMillis(),
             intent,
             PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        // Criar notificação
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(message)
@@ -188,9 +168,9 @@ public class MyFirebaseMessagingService extends FirebaseMessagingService {
             .setContentIntent(pendingIntent)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(message));
 
-        NotificationManager notificationManager = 
+        NotificationManager notificationManager =
             (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        
+
         if (notificationManager != null) {
             notificationManager.notify((int) System.currentTimeMillis(), builder.build());
         }
@@ -198,20 +178,20 @@ public class MyFirebaseMessagingService extends FirebaseMessagingService {
 
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(
-                CHANNEL_ID,
-                CHANNEL_NAME,
-                NotificationManager.IMPORTANCE_HIGH
-            );
-            channel.setDescription("Notificações sobre cardápios e reservas");
-            channel.enableVibration(true);
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm == null) return;
 
-            NotificationManager notificationManager = 
-                getSystemService(NotificationManager.class);
-            
-            if (notificationManager != null) {
-                notificationManager.createNotificationChannel(channel);
-            }
+            NotificationChannel cardapioChannel = new NotificationChannel(
+                CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH);
+            cardapioChannel.setDescription("Notificações sobre cardápios e reservas");
+            cardapioChannel.enableVibration(true);
+            nm.createNotificationChannel(cardapioChannel);
+
+            NotificationChannel turnoChannel = new NotificationChannel(
+                CHANNEL_TURNO_ID, CHANNEL_TURNO_NAME, NotificationManager.IMPORTANCE_HIGH);
+            turnoChannel.setDescription("Passagens de turno e tarefas de cozinha");
+            turnoChannel.enableVibration(true);
+            nm.createNotificationChannel(turnoChannel);
         }
     }
 }

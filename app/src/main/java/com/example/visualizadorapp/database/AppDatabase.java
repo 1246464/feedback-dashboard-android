@@ -26,7 +26,7 @@ import java.util.concurrent.Executors;
     TarefaPreparo.class,
     PassagemTurno.class,
     MudancaCardapio.class
-}, version = 6, exportSchema = false)
+}, version = 9, exportSchema = false)
 public abstract class AppDatabase extends RoomDatabase {
     
     public abstract CardapioDao cardapioDao();

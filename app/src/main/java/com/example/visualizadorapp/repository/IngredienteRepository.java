@@ -57,8 +57,16 @@ public class IngredienteRepository {
         return ingredienteDao.getIngredientesPorDataEStatus(data, status);
     }
     
-    public LiveData<List<Ingrediente>> getIngredientesPendentes() {
-        return ingredienteDao.getIngredientesPendentes();
+    public LiveData<List<Ingrediente>> getIngredientesPendentes(String data) {
+        return ingredienteDao.getIngredientesPendentes(data);
+    }
+
+    public LiveData<List<Ingrediente>> getTodosIngredientesPendentes() {
+        return ingredienteDao.getTodosIngredientesPendentes();
+    }
+
+    public LiveData<List<Ingrediente>> getIngredientesBaixoEstoque(String data) {
+        return ingredienteDao.getIngredientesBaixoEstoque(data);
     }
     
     public LiveData<Integer> getCountIngredientesFaltando(String data) {

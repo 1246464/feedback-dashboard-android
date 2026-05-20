@@ -14,6 +14,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.lifecycle.ViewModelProvider;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
@@ -23,7 +24,10 @@ import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 
+import com.example.visualizadorapp.utils.FiltroVisibilidadeCardapio;
+import com.example.visualizadorapp.viewmodel.MainActivityViewModel;
 import java.text.SimpleDateFormat;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Locale;
@@ -32,6 +36,7 @@ import java.util.Map;
 public class MainActivity extends AppCompatActivity {
 
     private DatabaseReference database;
+    private MainActivityViewModel viewModel;
     private ProgressBar progressBar;
     private ScrollView contentScrollView;
     private TextView txtMensagemVoto;
@@ -40,7 +45,11 @@ public class MainActivity extends AppCompatActivity {
     private EditText edtComentario;
     private LinearLayout cardapioContainer;
     private String hoje;
-    private String setorUsuario; // Cache do setor do usuário
+    private String setorUsuario;
+    private String horarioUsuario;
+    private String plantaoUsuario;
+    private String dataPlantaoRef;
+    private String plantaoRef;
     private ValueEventListener cardapioListener;
     private boolean cardapioCarregado = false;
 
@@ -60,19 +69,128 @@ public class MainActivity extends AppCompatActivity {
         String uid = currentUser.getUid();
         hoje = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
 
+        // Inicializar ViewModel
+        viewModel = new ViewModelProvider(this).get(MainActivityViewModel.class);
+
         // --- Inicialização dos Views ---
         iniciarViews();
 
-        // --- Configurações Iniciais ---
+        // --- Iniciar carregamento via ViewModel ---
         mostrarCarregamento(true);
-        carregarDadosUsuario(uid);
-        verificarTipoUsuario(uid);
-        ouvirCardapio();
-        verificarVotosDoDia(uid, hoje);
-        verificarAvaliacaoDoDia(uid, hoje);
+        viewModel.carregarDadosUsuario(uid);
+        viewModel.carregarTipoUsuario(uid);
+        viewModel.carregarPlantaoReferencia();
+        viewModel.verificarVotoHoje(uid, hoje);
+        viewModel.verificarAvaliacaoHoje(uid, hoje);
+
+        // --- Observar dados do usuário ---
+        viewModel.getSetor().observe(this, s -> setorUsuario = s);
+        viewModel.getHorario().observe(this, h -> {
+            horarioUsuario = h;
+            // Quando horário e plantaoRef estiverem disponíveis, inicia o cardápio
+            iniciarCardapioSeCompleto(uid);
+        });
+        viewModel.getPlantao().observe(this, p -> plantaoUsuario = p);
+        viewModel.getTipoUsuario().observe(this, tipo -> {
+            if ("admin".equals(tipo)) btnVerEstatisticas.setVisibility(View.VISIBLE);
+        });
+        viewModel.getDataPlantaoRef().observe(this, d -> {
+            dataPlantaoRef = d;
+            iniciarCardapioSeCompleto(uid);
+        });
+        viewModel.getPlantaoRef().observe(this, p -> {
+            plantaoRef = p;
+            iniciarCardapioSeCompleto(uid);
+        });
+
+        // --- Observar cardápio ---
+        viewModel.getCardapio().observe(this, cardapioData -> {
+            if (cardapioData != null) {
+                ((TextView) findViewById(R.id.txtPrincipal)).setText(getString(R.string.prato_principal, cardapioData.getPratoPrincipal()));
+                ((TextView) findViewById(R.id.txtGuarnicao)).setText(getString(R.string.guarnicao, cardapioData.getGuarnicao()));
+                ((TextView) findViewById(R.id.txtAcompanhamento)).setText(getString(R.string.acompanhamento, cardapioData.getAcompanhamento()));
+                ((TextView) findViewById(R.id.txtSalada)).setText(getString(R.string.salada, cardapioData.getSalada()));
+                ((TextView) findViewById(R.id.txtSobremesa)).setText(getString(R.string.sobremesa, cardapioData.getSobremesa()));
+                cardapioContainer.setVisibility(View.VISIBLE);
+                cardapioCarregado = true;
+                btnConfirmarEscolha.setEnabled(true);
+                aplicarFiltroVisibilidade();
+            } else {
+                cardapioContainer.setVisibility(View.GONE);
+                cardapioCarregado = false;
+                btnConfirmarEscolha.setEnabled(false);
+                Snackbar.make(contentScrollView,
+                    "⏳ Cardápio ainda não publicado hoje. Aguarde o administrador cadastrar o menu.",
+                    Snackbar.LENGTH_INDEFINITE).setAction("OK", v -> {}).show();
+            }
+            mostrarCarregamento(false);
+        });
+
+        // --- Observar voto/avaliação ---
+        viewModel.getJaVotou().observe(this, votou -> {
+            if (votou) {
+                txtMensagemVoto.setVisibility(View.VISIBLE);
+                findViewById(R.id.labelFacaSuaEscolha).setVisibility(View.GONE);
+                radioGrupoEscolha.setVisibility(View.GONE);
+                btnConfirmarEscolha.setVisibility(View.GONE);
+            } else {
+                txtMensagemVoto.setVisibility(View.GONE);
+                findViewById(R.id.labelFacaSuaEscolha).setVisibility(View.VISIBLE);
+                radioGrupoEscolha.setVisibility(View.VISIBLE);
+                btnConfirmarEscolha.setVisibility(View.VISIBLE);
+            }
+        });
+        viewModel.getJaAvaliou().observe(this, avaliou -> {
+            int vis = avaliou ? View.GONE : View.VISIBLE;
+            findViewById(R.id.labelAvaliacao).setVisibility(vis);
+            radioGrupoAvaliacao.setVisibility(vis);
+            edtComentario.setVisibility(vis);
+            btnEnviarAvaliacao.setVisibility(vis);
+        });
+
+        // --- Observar erros ---
+        viewModel.getErro().observe(this, msg -> {
+            if (msg != null) Snackbar.make(contentScrollView, msg, Snackbar.LENGTH_LONG).show();
+        });
 
         // --- Listeners de Clique ---
         configurarListeners(uid, hoje);
+    }
+
+    /** Flag para evitar iniciar o listener do cardápio mais de uma vez. */
+    private boolean cardapioListenerIniciado = false;
+
+    /**
+     * Inicia o listener do cardápio via ViewModel assim que os dados necessários
+     * (horário e referência de plantão) estiverem disponíveis.
+     * Garante execução única e valida bloqueio por plantão antes de iniciar.
+     */
+    private void iniciarCardapioSeCompleto(String uid) {
+        if (cardapioListenerIniciado) return;
+        // Aguarda horário estar carregado (plantaoRef pode ser null se o admin não configurou)
+        if (horarioUsuario == null) return;
+
+        cardapioListenerIniciado = true;
+
+        // Bloqueio 12x36: verifica se hoje é dia de folga antes de mostrar o cardápio
+        if (plantaoUsuario != null && dataPlantaoRef != null && plantaoRef != null) {
+            String plantaoHoje = FiltroVisibilidadeCardapio.calcularPlantaoNaData(
+                    dataPlantaoRef, plantaoRef, hoje);
+            if (plantaoHoje != null && !FiltroVisibilidadeCardapio.eDiaDoPlantao(plantaoUsuario, plantaoHoje)) {
+                mostrarCarregamento(false);
+                cardapioContainer.setVisibility(View.GONE);
+                btnConfirmarEscolha.setEnabled(false);
+                btnReservarPrato.setEnabled(false);
+                Snackbar.make(contentScrollView,
+                    "🏠 Você está de folga hoje. Seu plantão é amanhã!",
+                    Snackbar.LENGTH_INDEFINITE)
+                    .setAction("OK", v -> {}).show();
+                return;
+            }
+        }
+
+        String subnode = (horarioUsuario.contains("18:00-06:00")) ? "noite" : "tarde";
+        viewModel.ouvirCardapio(hoje, subnode);
     }
 
     private void iniciarViews() {
@@ -106,108 +224,31 @@ public class MainActivity extends AppCompatActivity {
         contentScrollView.setVisibility(mostrar ? View.GONE : View.VISIBLE);
     }
 
-    private void carregarDadosUsuario(String uid) {
-        database.child("usuarios").child(uid).addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if (snapshot.exists()) {
-                    setorUsuario = snapshot.child("setor").getValue(String.class);
-                }
-            }
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {
-                Snackbar.make(contentScrollView, "Erro ao carregar dados do usuário", Snackbar.LENGTH_LONG).show();
-            }
-        });
-    }
+    private void aplicarFiltroVisibilidade() {
+        if (horarioUsuario == null || !horarioUsuario.contains("07:00-17:00")) {
+            // MANHA, NOITE ou sem horário: sempre mostra o cardápio
+            return;
+        }
 
-    private void ouvirCardapio() {
-        // CORRIGIDO: Ouvindo o nó "cardapios" com a data de hoje
-        cardapioListener = new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if (snapshot.exists()) {
-                    ((TextView) findViewById(R.id.txtPrincipal)).setText(getString(R.string.prato_principal, snapshot.child("pratoPrincipal").getValue(String.class)));
-                    ((TextView) findViewById(R.id.txtGuarnicao)).setText(getString(R.string.guarnicao, snapshot.child("guarnicao").getValue(String.class)));
-                    ((TextView) findViewById(R.id.txtAcompanhamento)).setText(getString(R.string.acompanhamento, snapshot.child("acompanhamento").getValue(String.class)));
-                    ((TextView) findViewById(R.id.txtSalada)).setText(getString(R.string.salada, snapshot.child("salada").getValue(String.class)));
-                    ((TextView) findViewById(R.id.txtSobremesa)).setText(getString(R.string.sobremesa, snapshot.child("sobremesa").getValue(String.class)));
-                    cardapioContainer.setVisibility(View.VISIBLE);
-                    cardapioCarregado = true;
-                    btnConfirmarEscolha.setEnabled(true); // Habilita votação
-                } else {
-                    cardapioContainer.setVisibility(View.GONE);
-                    cardapioCarregado = false;
-                    btnConfirmarEscolha.setEnabled(false);
-                    
-                    // Mensagem mais amigável
-                    Snackbar.make(contentScrollView, 
-                        "⏳ Cardápio ainda não publicado hoje. Aguarde o administrador cadastrar o menu.", 
-                        Snackbar.LENGTH_INDEFINITE)
-                        .setAction("OK", v -> {})
-                        .show();
-                }
-                mostrarCarregamento(false);
-            }
-
-            @Override
-            public void onCancelled(@NonNull com.google.firebase.database.DatabaseError error) {
-                Snackbar.make(contentScrollView, "Falha ao carregar o cardápio.", Snackbar.LENGTH_LONG).show();
-                mostrarCarregamento(false);
-            }
-        };
-        database.child("cardapios").child(hoje).addValueEventListener(cardapioListener);
-    }
-
-    private void verificarAvaliacaoDoDia(String uid, String hoje) {
-        database.child("avaliacoes").child(hoje).child(uid).addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if (snapshot.exists()) {
-                    // Se já avaliou, esconde o formulário de avaliação
-                    findViewById(R.id.labelAvaliacao).setVisibility(View.GONE);
-                    radioGrupoAvaliacao.setVisibility(View.GONE);
-                    edtComentario.setVisibility(View.GONE);
-                    btnEnviarAvaliacao.setVisibility(View.GONE);
-                } else {
-                    // Se não avaliou, mostra o formulário de avaliação
-                    findViewById(R.id.labelAvaliacao).setVisibility(View.VISIBLE);
-                    radioGrupoAvaliacao.setVisibility(View.VISIBLE);
-                    edtComentario.setVisibility(View.VISIBLE);
-                    btnEnviarAvaliacao.setVisibility(View.VISIBLE);
-                }
-            }
-            @Override
-            public void onCancelled(@NonNull com.google.firebase.database.DatabaseError error) { /* Não faz nada aqui */ }
-        });
-    }
-
-    private void verificarVotosDoDia(String uid, String hoje) {
-        database.child("escolhas").child(hoje).child(uid).addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if (snapshot.exists()) {
-                    // Se já votou, mostra a mensagem e esconde a área de votação
-                    txtMensagemVoto.setVisibility(View.VISIBLE);
-                    findViewById(R.id.labelFacaSuaEscolha).setVisibility(View.GONE);
-                    radioGrupoEscolha.setVisibility(View.GONE);
-                    btnConfirmarEscolha.setVisibility(View.GONE);
-                } else {
-                    // Se não votou, esconde a mensagem e mostra a área de votação
-                    txtMensagemVoto.setVisibility(View.GONE);
-                    findViewById(R.id.labelFacaSuaEscolha).setVisibility(View.VISIBLE);
-                    radioGrupoEscolha.setVisibility(View.VISIBLE);
-                    btnConfirmarEscolha.setVisibility(View.VISIBLE);
-                }
-            }
-            @Override
-            public void onCancelled(@NonNull com.google.firebase.database.DatabaseError error) { /* Não faz nada aqui */ }
-        });
+        // 5x2: bloqueia fins de semana
+        Calendar cal = Calendar.getInstance();
+        int diaSemana = cal.get(Calendar.DAY_OF_WEEK);
+        boolean ehFimDeSemana = (diaSemana == Calendar.SATURDAY || diaSemana == Calendar.SUNDAY);
+        if (ehFimDeSemana) {
+            cardapioContainer.setVisibility(View.GONE);
+            cardapioCarregado = false;
+            btnConfirmarEscolha.setEnabled(false);
+            btnReservarPrato.setEnabled(false);
+            Snackbar.make(contentScrollView,
+                "📅 Você não trabalha hoje (regime 5x2). Cardápio disponível de segunda a sexta.",
+                Snackbar.LENGTH_INDEFINITE)
+                .setAction("OK", v -> {})
+                .show();
+        }
     }
 
     private void configurarListeners(String uid, String hoje) {
         btnConfirmarEscolha.setOnClickListener(v -> {
-            // Verifica se cardápio foi carregado
             if (!cardapioCarregado) {
                 Snackbar.make(v, "Aguarde o cardápio ser carregado para votar.", Snackbar.LENGTH_SHORT).show();
                 return;
@@ -218,13 +259,11 @@ public class MainActivity extends AppCompatActivity {
                 RadioButton rb = findViewById(idSelecionado);
                 String escolha = rb.getText().toString();
 
-                // Validar se o setor foi carregado
                 if (setorUsuario == null || setorUsuario.isEmpty()) {
                     Snackbar.make(v, "Erro: Setor não encontrado. Tente novamente.", Snackbar.LENGTH_LONG).show();
                     return;
                 }
 
-                // Desabilitar botão durante operação
                 btnConfirmarEscolha.setEnabled(false);
                 btnConfirmarEscolha.setText("Enviando...");
 
@@ -238,7 +277,7 @@ public class MainActivity extends AppCompatActivity {
                 database.child("escolhas").child(hoje).child(uid).setValue(dadosEscolha)
                     .addOnSuccessListener(aVoid -> {
                         Snackbar.make(v, getString(R.string.escolha_registrada), Snackbar.LENGTH_SHORT).show();
-                        verificarVotosDoDia(uid, hoje); // Re-verifica para atualizar a UI
+                        viewModel.verificarVotoHoje(uid, hoje);
                         btnConfirmarEscolha.setEnabled(true);
                         btnConfirmarEscolha.setText("Confirmar Escolha");
                     })
@@ -260,17 +299,14 @@ public class MainActivity extends AppCompatActivity {
             }
             RadioButton rb = findViewById(idSelecionado);
             String nivelCompleto = rb.getText().toString();
-            // Remove emoji e espaço extra (ex: "😊 Bom" -> "Bom")
             String nivel = nivelCompleto.replaceAll("[^a-zA-ZÀ-ÿ\\s]", "").trim();
             String comentario = edtComentario.getText().toString().trim();
 
-            // Validar se o setor foi carregado
             if (setorUsuario == null || setorUsuario.isEmpty()) {
                 Snackbar.make(v, "Erro: Setor não encontrado. Tente novamente.", Snackbar.LENGTH_LONG).show();
                 return;
             }
 
-            // Desabilitar botão durante operação
             btnEnviarAvaliacao.setEnabled(false);
             btnEnviarAvaliacao.setText("Enviando...");
 
@@ -278,34 +314,28 @@ public class MainActivity extends AppCompatActivity {
             avaliacao.put("nivel", nivel);
             avaliacao.put("comentario", comentario);
             avaliacao.put("data", System.currentTimeMillis());
-            Log.d("MainActivity", "Salvando avaliação: " + nivel + " (original: " + nivelCompleto + ") | Setor: " + setorUsuario + " | Data: " + hoje);
-
             avaliacao.put("setor", setorUsuario);
 
-            database.child("avaliacoes").child(hoje).child(uid).setValue(avaliacao).addOnSuccessListener(aVoid -> {
-                Snackbar.make(v, getString(R.string.obrigado_pelo_feedback), Snackbar.LENGTH_SHORT).show();
-                edtComentario.setText("");
-                radioGrupoAvaliacao.clearCheck();
-                
-                // Esconder formulário após enviar
-                findViewById(R.id.labelAvaliacao).setVisibility(View.GONE);
-                radioGrupoAvaliacao.setVisibility(View.GONE);
-                edtComentario.setVisibility(View.GONE);
-                btnEnviarAvaliacao.setVisibility(View.GONE);
-                
-                btnEnviarAvaliacao.setEnabled(true);
-                btnEnviarAvaliacao.setText("Enviar Avaliação");
-            }).addOnFailureListener(e -> {
-                Snackbar.make(v, "Erro ao enviar avaliação: " + e.getMessage(), Snackbar.LENGTH_LONG).show();
-                btnEnviarAvaliacao.setEnabled(true);
-                btnEnviarAvaliacao.setText("Enviar Avaliação");
-            });
+            Log.d("MainActivity", "Salvando avaliação: " + nivel + " | Setor: " + setorUsuario);
+
+            database.child("avaliacoes").child(hoje).child(uid).setValue(avaliacao)
+                .addOnSuccessListener(aVoid -> {
+                    Snackbar.make(v, getString(R.string.obrigado_pelo_feedback), Snackbar.LENGTH_SHORT).show();
+                    edtComentario.setText("");
+                    radioGrupoAvaliacao.clearCheck();
+                    viewModel.verificarAvaliacaoHoje(uid, hoje);
+                    btnEnviarAvaliacao.setEnabled(true);
+                    btnEnviarAvaliacao.setText("Enviar Avaliação");
+                })
+                .addOnFailureListener(e -> {
+                    Snackbar.make(v, "Erro ao enviar avaliação: " + e.getMessage(), Snackbar.LENGTH_LONG).show();
+                    btnEnviarAvaliacao.setEnabled(true);
+                    btnEnviarAvaliacao.setText("Enviar Avaliação");
+                });
         });
 
         btnVerEstatisticas.setOnClickListener(v -> startActivity(new Intent(this, EstatisticasActivity.class)));
-
         btnSugestoes.setOnClickListener(v -> startActivity(new Intent(this, SugestoesActivity.class)));
-
         btnReservarPrato.setOnClickListener(v -> startActivity(new Intent(this, ReservaActivity.class)));
 
         findViewById(R.id.btnSair).setOnClickListener(v -> {
@@ -315,25 +345,9 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void verificarTipoUsuario(String uid) {
-        database.child("usuarios").child(uid).child("tipo").addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if ("admin".equals(snapshot.getValue(String.class))) {
-                    btnVerEstatisticas.setVisibility(View.VISIBLE);
-                }
-            }
-            @Override
-            public void onCancelled(@NonNull com.google.firebase.database.DatabaseError error) { /* O botão continua invisível */ }
-        });
-    }
-
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        // Remove listeners para evitar memory leaks
-        if (cardapioListener != null) {
-            database.child("cardapios").child(hoje).removeEventListener(cardapioListener);
-        }
+        // Listener do cardápio é gerenciado pelo ViewModel — sem necessidade de remoção manual aqui
     }
 }

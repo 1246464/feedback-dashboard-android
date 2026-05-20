@@ -23,8 +23,8 @@ import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
-import com.example.visualizadorapp.util.TurnoUtil;
-import com.example.visualizadorapp.util.NotificationHelper;
+import com.example.visualizadorapp.utils.TurnoUtil;
+import com.example.visualizadorapp.utils.NotificationHelper;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -45,6 +45,7 @@ public class ReservaActivity extends AppCompatActivity {
     private Reserva reservaAtual;
     private String setorUsuario;
     private String escolhaUsuario;
+    private String horarioUsuario; // horário de trabalho para filtro de reserva
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -100,15 +101,15 @@ public class ReservaActivity extends AppCompatActivity {
 
         String uid = user.getUid();
 
-        database.child("usuarios").child(uid).child("setor")
-            .addListenerForSingleValueEvent(new ValueEventListener() {
-                @Override
-                public void onDataChange(@NonNull DataSnapshot snapshot) {
-                    setorUsuario = snapshot.getValue(String.class);
-                }
-                @Override
-                public void onCancelled(@NonNull DatabaseError error) {}
-            });
+        database.child("usuarios").child(uid).addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                setorUsuario = snapshot.child("setor").getValue(String.class);
+                horarioUsuario = snapshot.child("horario").getValue(String.class);
+            }
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {}
+        });
 
         database.child("escolhas").child(dataHoje).child(uid).child("escolha")
             .addListenerForSingleValueEvent(new ValueEventListener() {
@@ -197,17 +198,51 @@ public class ReservaActivity extends AppCompatActivity {
             return;
         }
 
-        boolean podeAlmoco = TurnoUtil.podeReservar(TurnoUtil.TURNO_ALMOCO);
-        boolean podeJanta = TurnoUtil.podeReservar(TurnoUtil.TURNO_JANTA);
+        // Filtro baseado no horário de trabalho do usuário
+        boolean ehManha = horarioUsuario != null && horarioUsuario.contains("06:00-18:00");
+        boolean ehNoite = horarioUsuario != null && horarioUsuario.contains("18:00-06:00");
+        boolean eh5x2   = horarioUsuario != null && horarioUsuario.contains("07:00-17:00");
+
+        // 5x2: bloquear reserva em fins de semana
+        if (eh5x2) {
+            java.util.Calendar cal = java.util.Calendar.getInstance();
+            int dia = cal.get(java.util.Calendar.DAY_OF_WEEK);
+            if (dia == java.util.Calendar.SATURDAY || dia == java.util.Calendar.SUNDAY) {
+                Toast.makeText(this, "📅 Você não trabalha hoje (5x2). Reservas disponíveis de segunda a sexta.", Toast.LENGTH_LONG).show();
+                return;
+            }
+        }
+
+        boolean podeAlmoco;
+        boolean podeJanta;
+
+        if (ehManha || eh5x2) {
+            // Turno manhã/5x2: apenas ALMOÇO
+            podeAlmoco = TurnoUtil.podeReservar(TurnoUtil.TURNO_ALMOCO);
+            podeJanta = false;
+        } else if (ehNoite) {
+            // Turno noite: apenas JANTA
+            podeAlmoco = false;
+            podeJanta = TurnoUtil.podeReservar(TurnoUtil.TURNO_JANTA);
+        } else {
+            // Sem horário definido (USUARIO_COMUM genérico): ambos conforme horário
+            podeAlmoco = TurnoUtil.podeReservar(TurnoUtil.TURNO_ALMOCO);
+            podeJanta = TurnoUtil.podeReservar(TurnoUtil.TURNO_JANTA);
+        }
 
         if (!podeAlmoco && !podeJanta) {
-            Toast.makeText(this, "Fora do horário de reserva", Toast.LENGTH_LONG).show();
+            String msg = (ehManha || eh5x2)
+                ? "⏰ Almoço disponível para reserva das 11:00 às 14:30."
+                : ehNoite
+                    ? "⏰ Janta disponível para reserva das 18:00 às 22:00."
+                    : "Fora do horário de reserva";
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
             return;
         }
 
         String[] turnos;
         String[] mensagens;
-        
+
         if (podeAlmoco && podeJanta) {
             turnos = new String[]{TurnoUtil.TURNO_ALMOCO, TurnoUtil.TURNO_JANTA};
             mensagens = new String[]{

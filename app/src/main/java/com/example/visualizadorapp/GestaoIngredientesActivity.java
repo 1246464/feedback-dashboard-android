@@ -15,7 +15,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.visualizadorapp.adapter.IngredienteAdapter;
 import com.example.visualizadorapp.model.Ingrediente;
-import com.example.visualizadorapp.util.NotificationHelper;
+import com.example.visualizadorapp.utils.NotificationHelper;
 import com.example.visualizadorapp.viewmodel.IngredienteViewModel;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
@@ -37,6 +37,10 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
     
     private Calendar calendarioAtual;
     private String filtroAtual = "TODOS";
+
+    // Mantemos a referência do LiveData para remover o observer antes de reobservar,
+    // evitando acúmulo de observers a cada troca de data/filtro.
+    private androidx.lifecycle.LiveData<Integer> liveCountFaltando;
     
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -149,7 +153,12 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
     }
     
     private void atualizarStatusGeral(int totalIngredientes) {
-        viewModel.getCountIngredientesFaltando(getDataAtual()).observe(this, count -> {
+        // Remove observer anterior antes de criar um novo, evitando acúmulo
+        if (liveCountFaltando != null) {
+            liveCountFaltando.removeObservers(this);
+        }
+        liveCountFaltando = viewModel.getCountIngredientesFaltando(getDataAtual());
+        liveCountFaltando.observe(this, count -> {
             if (count != null && count > 0) {
                 textStatusGeral.setText("⚠ " + count + " ingrediente(s) faltando de " + totalIngredientes);
                 textStatusGeral.setTextColor(getResources().getColor(android.R.color.holo_red_dark));
@@ -166,6 +175,12 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
         EditText edtNome = dialogView.findViewById(R.id.edtNomeIngrediente);
         EditText edtQuantidade = dialogView.findViewById(R.id.edtQuantidadeIngrediente);
         EditText edtObservacao = dialogView.findViewById(R.id.edtObservacaoIngrediente);
+
+        // Campos extras adicionados programaticamente
+        android.widget.LinearLayout container = (android.widget.LinearLayout) dialogView;
+        EditText edtUnidade = criarEditTextExtra(container, "Unidade (ex: kg, g, un, caixa)");
+        EditText edtQtdMinima = criarEditTextExtra(container, "Qtd mínima em estoque (ex: 1.5)");
+        edtQtdMinima.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         
         new AlertDialog.Builder(this)
             .setTitle("Novo Ingrediente")
@@ -174,6 +189,8 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
                 String nome = edtNome.getText().toString().trim();
                 String quantidade = edtQuantidade.getText().toString().trim();
                 String observacao = edtObservacao.getText().toString().trim();
+                String unidade = edtUnidade.getText().toString().trim();
+                String qtdMinimaStr = edtQtdMinima.getText().toString().trim();
                 
                 if (nome.isEmpty()) {
                     Toast.makeText(this, "Digite o nome do ingrediente", Toast.LENGTH_SHORT).show();
@@ -183,7 +200,18 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
                 Ingrediente ingrediente = new Ingrediente();
                 ingrediente.setDataCardapio(getDataAtual());
                 ingrediente.setNomeIngrediente(nome);
-                ingrediente.setQuantidade(quantidade.isEmpty() ? "N/A" : quantidade);
+                ingrediente.setUnidade(unidade.isEmpty() ? null : unidade);
+
+                float qtdNum = parseFloat(quantidade);
+                ingrediente.setQuantidadeNumero(qtdNum);
+                // Monta texto descritivo: "2.5 kg" ou só o texto digitado
+                String qtdTexto = quantidade.isEmpty() ? "N/A"
+                        : (unidade.isEmpty() ? quantidade : quantidade + " " + unidade);
+                ingrediente.setQuantidade(qtdTexto);
+
+                float qtdMin = parseFloat(qtdMinimaStr);
+                ingrediente.setQuantidadeMinima(qtdMin);
+
                 ingrediente.setObservacao(observacao);
                 ingrediente.setStatus("DISPONIVEL");
                 ingrediente.setResponsavelVerificacao(getUsuarioAtual());
@@ -202,17 +230,39 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
         EditText edtNome = dialogView.findViewById(R.id.edtNomeIngrediente);
         EditText edtQuantidade = dialogView.findViewById(R.id.edtQuantidadeIngrediente);
         EditText edtObservacao = dialogView.findViewById(R.id.edtObservacaoIngrediente);
+
+        // Campos extras adicionados programaticamente
+        android.widget.LinearLayout container = (android.widget.LinearLayout) dialogView;
+        EditText edtUnidade = criarEditTextExtra(container, "Unidade (ex: kg, g, un, caixa)");
+        EditText edtQtdMinima = criarEditTextExtra(container, "Qtd mínima em estoque (ex: 1.5)");
+        edtQtdMinima.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         
         edtNome.setText(ingrediente.getNomeIngrediente());
-        edtQuantidade.setText(ingrediente.getQuantidade());
+        // Exibe apenas o número na quantidade para facilitar edição
+        String qtdAtual = ingrediente.getQuantidadeNumero() > 0
+                ? String.valueOf(ingrediente.getQuantidadeNumero())
+                : (ingrediente.getQuantidade() != null ? ingrediente.getQuantidade() : "");
+        edtQuantidade.setText(qtdAtual);
         edtObservacao.setText(ingrediente.getObservacao());
+        edtUnidade.setText(ingrediente.getUnidade() != null ? ingrediente.getUnidade() : "");
+        edtQtdMinima.setText(ingrediente.getQuantidadeMinima() > 0
+                ? String.valueOf(ingrediente.getQuantidadeMinima()) : "");
         
         new AlertDialog.Builder(this)
             .setTitle("Editar Ingrediente")
             .setView(dialogView)
             .setPositiveButton("Salvar", (dialog, which) -> {
+                String unidade = edtUnidade.getText().toString().trim();
+                String qtdStr = edtQuantidade.getText().toString().trim();
+                float qtdNum = parseFloat(qtdStr);
+                String qtdTexto = qtdStr.isEmpty() ? "N/A"
+                        : (unidade.isEmpty() ? qtdStr : qtdStr + " " + unidade);
+
                 ingrediente.setNomeIngrediente(edtNome.getText().toString().trim());
-                ingrediente.setQuantidade(edtQuantidade.getText().toString().trim());
+                ingrediente.setQuantidade(qtdTexto);
+                ingrediente.setQuantidadeNumero(qtdNum);
+                ingrediente.setUnidade(unidade.isEmpty() ? null : unidade);
+                ingrediente.setQuantidadeMinima(parseFloat(edtQtdMinima.getText().toString().trim()));
                 ingrediente.setObservacao(edtObservacao.getText().toString().trim());
                 ingrediente.setResponsavelVerificacao(getUsuarioAtual());
                 ingrediente.setTimestampVerificacao(System.currentTimeMillis());
@@ -245,7 +295,7 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
         ingrediente.setResponsavelVerificacao(getUsuarioAtual());
         viewModel.marcarComoFaltando(ingrediente);
         Toast.makeText(this, "⚠ Marcado como faltando", Toast.LENGTH_SHORT).show();
-        NotificationHelper.notificarIngredienteFaltando(this, ingrediente.getNome());
+        NotificationHelper.notificarIngredienteFaltando(this, ingrediente.getNomeIngrediente());
     }
     
     private void marcarComoParcial(Ingrediente ingrediente) {
@@ -260,5 +310,29 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
             return email != null ? email.split("@")[0] : "Admin";
         }
         return "Admin";
+    }
+
+    /** Cria um EditText e o adiciona ao container do dialog (reutilizado nos dois dialogs). */
+    private EditText criarEditTextExtra(android.widget.LinearLayout container, String hint) {
+        EditText edt = new EditText(this);
+        edt.setHint(hint);
+        android.widget.LinearLayout.LayoutParams params =
+                new android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.setMargins(0, 8, 0, 0);
+        edt.setLayoutParams(params);
+        container.addView(edt);
+        return edt;
+    }
+
+    /** Parseia um float de forma segura; retorna 0 se inválido. */
+    private float parseFloat(String value) {
+        if (value == null || value.trim().isEmpty()) return 0f;
+        try {
+            return Float.parseFloat(value.trim().replace(",", "."));
+        } catch (NumberFormatException e) {
+            return 0f;
+        }
     }
 }

@@ -1,7 +1,5 @@
 package com.example.visualizadorapp.utils;
 
-import android.text.TextUtils;
-
 /**
  * Validador de Telefone Brasileiro
  * Valida números com 11 dígitos (2 DDD + 9 dígitos do número)
@@ -15,7 +13,7 @@ public class ValidadorTelefone {
      * @return true se o telefone é válido
      */
     public static boolean isValido(String telefone) {
-        if (TextUtils.isEmpty(telefone)) {
+        if (telefone == null || telefone.isEmpty()) {
             return false;
         }
 

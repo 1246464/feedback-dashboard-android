@@ -21,7 +21,7 @@ public class PassagemTurnoRepository {
     public PassagemTurnoRepository(Application application) {
         AppDatabase db = AppDatabase.getDatabase(application);
         passagemDao = db.passagemTurnoDao();
-        firebaseRef = FirebaseDatabase.getInstance().getReference("passagem_turno");
+        firebaseRef = FirebaseDatabase.getInstance().getReference("passagemTurno");
         
         syncFromFirebase();
     }

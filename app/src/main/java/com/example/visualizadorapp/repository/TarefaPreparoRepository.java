@@ -21,7 +21,7 @@ public class TarefaPreparoRepository {
     public TarefaPreparoRepository(Application application) {
         AppDatabase db = AppDatabase.getDatabase(application);
         tarefaDao = db.tarefaPreparoDao();
-        firebaseRef = FirebaseDatabase.getInstance().getReference("tarefas_preparo");
+        firebaseRef = FirebaseDatabase.getInstance().getReference("tarefasPreparo");
         
         syncFromFirebase();
     }

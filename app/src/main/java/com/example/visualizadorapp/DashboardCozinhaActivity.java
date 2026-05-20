@@ -11,10 +11,11 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.example.visualizadorapp.model.Cargo;
 import com.example.visualizadorapp.model.CardapioTurno;
 import com.example.visualizadorapp.repository.CardapioTurnoRepository;
 import com.example.visualizadorapp.repository.FuncionarioRepository;
-import com.example.visualizadorapp.util.NotificationHelper;
+import com.example.visualizadorapp.utils.NotificationHelper;
 import com.example.visualizadorapp.viewmodel.CardapiosViewModel;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
@@ -79,9 +80,9 @@ public class DashboardCozinhaActivity extends AppCompatActivity {
 
     private void configurarBotoes() {
         adicionarBotao("📋 Ver Cardápio do Dia", android.R.color.holo_blue_dark, () -> exibirCardapioFiltrado());
-        adicionarBotao("✅ Minhas Tarefas de Pré-Preparo", android.R.color.holo_green_dark, GestaoPreparoActivity.class);
+        adicionarBotao("✅ Gestão de Pré-Preparo", android.R.color.holo_green_dark, GestaoPreparoActivity.class);
         adicionarBotao("📝 Passagem de Turno", android.R.color.holo_purple, PassagemTurnoActivity.class);
-        adicionarBotao("📦 Ver Ingredientes", android.R.color.holo_orange_dark, GestaoIngredientesActivity.class);
+        adicionarBotao("📦 Gestão de Ingredientes", android.R.color.holo_orange_dark, GestaoIngredientesActivity.class);
     }
 
     private void adicionarBotao(String texto, int cor, Class<?> activityClass) {
@@ -138,11 +139,12 @@ public class DashboardCozinhaActivity extends AppCompatActivity {
                         txtBoasVindas.setText("Bem-vindo, " + (nome != null ? nome : "Cozinheiro") + "!");
                         
                         if (cargo != null) {
-                            txtCargo.setText("Cargo: " + cargo);
+                            Cargo cargoEnum = Cargo.fromString(cargo);
+                            txtCargo.setText("Cargo: " + cargoEnum.getNome());
                         }
                         
                         if (plantao != null) {
-                            txtPlantao.setText("Plantão: " + plantao);
+                            txtPlantao.setText("Plantão: " + formatarPlantao(plantao));
                         }
                     }
                 }
@@ -155,6 +157,11 @@ public class DashboardCozinhaActivity extends AppCompatActivity {
 
     private void exibirCardapioFiltrado() {
         Toast.makeText(this, "Carregando cardápios...", Toast.LENGTH_SHORT).show();
+        
+        // Remover observers anteriores para evitar acumulação
+        cardapiosViewModel.getCardapiosVisiveis().removeObservers(this);
+        cardapiosViewModel.getDescricaoRegras().removeObservers(this);
+        cardapiosViewModel.getErro().removeObservers(this);
         
         // Carregar cardápios filtrados para o usuário
         cardapiosViewModel.carregarCardapiosParaUsuario();
@@ -197,6 +204,15 @@ public class DashboardCozinhaActivity extends AppCompatActivity {
                 Toast.makeText(this, "Erro: " + erro, Toast.LENGTH_SHORT).show();
             }
         });
+    }
+
+    private String formatarPlantao(String plantao) {
+        if (plantao == null || plantao.trim().isEmpty()) return "Não definido";
+        String p = plantao.trim();
+        if (p.equalsIgnoreCase("A") || p.equalsIgnoreCase("B")) {
+            return "Plantão " + p.toUpperCase();
+        }
+        return p;
     }
 
     private int dpToPx(int dp) {

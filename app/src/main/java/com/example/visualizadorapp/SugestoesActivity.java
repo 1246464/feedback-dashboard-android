@@ -41,6 +41,7 @@ public class SugestoesActivity extends AppCompatActivity {
     private SugestoesAdapter sugestoesAdapter;
     private List<Map<String, Object>> sugestoesList = new ArrayList<>();
     private boolean isAdmin = false;
+    private ValueEventListener sugestoesListener;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -81,51 +82,60 @@ public class SugestoesActivity extends AppCompatActivity {
     }
 
     private void carregarSugestoes() {
-        database.child("sugestoes").orderByChild("timestamp")
-                .addValueEventListener(new ValueEventListener() {
-                    @Override
-                    public void onDataChange(@NonNull DataSnapshot snapshot) {
-                        sugestoesList.clear();
-                        
-                        for (DataSnapshot sugestaoSnapshot : snapshot.getChildren()) {
-                            Map<String, Object> sugestao = new HashMap<>();
-                            sugestao.put("key", sugestaoSnapshot.getKey());
-                            sugestao.put("prato", sugestaoSnapshot.child("prato").getValue(String.class));
-                            sugestao.put("nomeUsuario", sugestaoSnapshot.child("nomeUsuario").getValue(String.class));
-                            sugestao.put("setor", sugestaoSnapshot.child("setor").getValue(String.class));
-                            sugestao.put("timestamp", sugestaoSnapshot.child("timestamp").getValue(Long.class));
-                            sugestao.put("status", sugestaoSnapshot.child("status").getValue(String.class));
-                            
-                            Long votos = sugestaoSnapshot.child("votos").getValue(Long.class);
-                            sugestao.put("votos", votos != null ? votos : 0L);
-                            
-                            // Verificar se o usuário já votou nesta sugestão
-                            boolean jaVotou = false;
-                            if (sugestaoSnapshot.child("votantes").hasChild(uid)) {
-                                jaVotou = true;
-                            }
-                            sugestao.put("jaVotou", jaVotou);
-                            
-                            sugestoesList.add(sugestao);
-                        }
-                        
-                        // Inverter para mostrar mais recentes primeiro
-                        Collections.reverse(sugestoesList);
-                        
-                        if (sugestoesList.isEmpty()) {
-                            txtSemSugestoes.setVisibility(android.view.View.VISIBLE);
-                            listViewSugestoes.setVisibility(android.view.View.GONE);
-                        } else {
-                            txtSemSugestoes.setVisibility(android.view.View.GONE);
-                            listViewSugestoes.setVisibility(android.view.View.VISIBLE);
-                        }
-                        
-                        sugestoesAdapter.notifyDataSetChanged();
-                    }
+        sugestoesListener = new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                sugestoesList.clear();
+                
+                for (DataSnapshot sugestaoSnapshot : snapshot.getChildren()) {
+                    Map<String, Object> sugestao = new HashMap<>();
+                    sugestao.put("key", sugestaoSnapshot.getKey());
+                    sugestao.put("prato", sugestaoSnapshot.child("prato").getValue(String.class));
+                    sugestao.put("nomeUsuario", sugestaoSnapshot.child("nomeUsuario").getValue(String.class));
+                    sugestao.put("setor", sugestaoSnapshot.child("setor").getValue(String.class));
+                    sugestao.put("timestamp", sugestaoSnapshot.child("timestamp").getValue(Long.class));
+                    sugestao.put("status", sugestaoSnapshot.child("status").getValue(String.class));
                     
-                    @Override
-                    public void onCancelled(@NonNull DatabaseError error) {}
-                });
+                    Long votos = sugestaoSnapshot.child("votos").getValue(Long.class);
+                    sugestao.put("votos", votos != null ? votos : 0L);
+                    
+                    // Verificar se o usuário já votou nesta sugestão
+                    boolean jaVotou = false;
+                    if (sugestaoSnapshot.child("votantes").hasChild(uid)) {
+                        jaVotou = true;
+                    }
+                    sugestao.put("jaVotou", jaVotou);
+                    
+                    sugestoesList.add(sugestao);
+                }
+                
+                // Inverter para mostrar mais recentes primeiro
+                Collections.reverse(sugestoesList);
+                
+                if (sugestoesList.isEmpty()) {
+                    txtSemSugestoes.setVisibility(android.view.View.VISIBLE);
+                    listViewSugestoes.setVisibility(android.view.View.GONE);
+                } else {
+                    txtSemSugestoes.setVisibility(android.view.View.GONE);
+                    listViewSugestoes.setVisibility(android.view.View.VISIBLE);
+                }
+                
+                sugestoesAdapter.notifyDataSetChanged();
+            }
+            
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {}
+        };
+        database.child("sugestoes").orderByChild("timestamp")
+                .addValueEventListener(sugestoesListener);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (sugestoesListener != null) {
+            database.child("sugestoes").removeEventListener(sugestoesListener);
+        }
     }
 
     private void enviarSugestao() {

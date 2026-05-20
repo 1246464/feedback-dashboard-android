@@ -291,6 +291,43 @@ public class FiltroVisibilidadeCardapio {
     }
     
     /**
+     * Calcula qual plantão está em serviço em uma data alvo, com base em uma data de referência.
+     * O sistema 12x36 alterna diariamente: um dia Plantão A trabalha, o próximo é Plantão B.
+     *
+     * @param dataReferencia  Data de referência no formato yyyy-MM-dd
+     * @param plantaoReferencia "A" ou "B" — plantão que trabalhava na data de referência
+     * @param dataAlvo        Data a verificar no formato yyyy-MM-dd
+     * @return "A", "B" ou null se os dados forem inválidos
+     */
+    public static String calcularPlantaoNaData(String dataReferencia, String plantaoReferencia, String dataAlvo) {
+        if (dataReferencia == null || plantaoReferencia == null || dataAlvo == null) return null;
+        try {
+            SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
+            Date ref  = sdf.parse(dataReferencia);
+            Date alvo = sdf.parse(dataAlvo);
+            if (ref == null || alvo == null) return null;
+            long diffDias = (alvo.getTime() - ref.getTime()) / (1000L * 60 * 60 * 24);
+            boolean mesmoPlantao = (Math.abs(diffDias) % 2 == 0);
+            if (mesmoPlantao) return plantaoReferencia.toUpperCase();
+            return "A".equalsIgnoreCase(plantaoReferencia) ? "B" : "A";
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Verifica se hoje é o dia de trabalho de um usuário 12x36.
+     *
+     * @param plantaoUsuario "A" ou "B"
+     * @param plantaoHoje    "A" ou "B" — calculado via calcularPlantaoNaData
+     * @return true se o usuário trabalha hoje
+     */
+    public static boolean eDiaDoPlantao(String plantaoUsuario, String plantaoHoje) {
+        if (plantaoUsuario == null || plantaoHoje == null) return false;
+        return plantaoUsuario.equalsIgnoreCase(plantaoHoje);
+    }
+
+    /**
      * Obtém a data de hoje em formato yyyy-MM-dd
      * 
      * @return String com a data de hoje

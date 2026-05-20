@@ -13,8 +13,8 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.example.visualizadorapp.model.TarefaPreparo;
-import com.example.visualizadorapp.util.AutoTaskGenerator;
-import com.example.visualizadorapp.util.NotificationHelper;
+import com.example.visualizadorapp.utils.AutoTaskGenerator;
+import com.example.visualizadorapp.utils.NotificationHelper;
 import com.example.visualizadorapp.viewmodel.GestaoPreparoViewModel;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
@@ -38,15 +38,21 @@ public class CardapioSemanalActivity extends AppCompatActivity {
     private Button btnSalvarSemana, btnVoltarAdmin, btnListaCompras, 
                    btnVisaoConsolidada, btnGerarTarefasProximos3Dias;
     
-    // Arrays para armazenar os EditTexts de cada dia
+    // Arrays para armazenar os EditTexts de cada dia — TARDE (almoço)
     private final EditText[] edtPrincipal = new EditText[7];
     private final EditText[] edtGuarnicao = new EditText[7];
     private final EditText[] edtAcompanhamento = new EditText[7];
     private final EditText[] edtSalada = new EditText[7];
     private final EditText[] edtSobremesa = new EditText[7];
+
+    // Arrays para armazenar os EditTexts de cada dia — NOITE (jantar)
+    private final EditText[] edtPrincipalNoite = new EditText[7];
+    private final EditText[] edtGuarnicaoNoite = new EditText[7];
+    private final EditText[] edtAcompanhamentoNoite = new EditText[7];
+    private final EditText[] edtSaladaNoite = new EditText[7];
+    private final EditText[] edtSobremesaNoite = new EditText[7];
     
     private final String[] datasProximos7Dias = new String[7];
-    private final String[] nomeDias = {"Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"};
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -88,23 +94,42 @@ public class CardapioSemanalActivity extends AppCompatActivity {
     }
 
     private void criarFormulariosSemana() {
+        SimpleDateFormat sdfParse  = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
+        SimpleDateFormat sdfDia    = new SimpleDateFormat("EEEE", new Locale("pt", "BR"));
+        SimpleDateFormat sdfExibir = new SimpleDateFormat("dd/MM/yyyy", Locale.getDefault());
+
         for (int i = 0; i < 7; i++) {
             View diaView = getLayoutInflater().inflate(R.layout.item_cardapio_dia, containerSemanal, false);
             
-            TextView txtDia = diaView.findViewById(R.id.txtDiaSemana);
+            TextView txtDia  = diaView.findViewById(R.id.txtDiaSemana);
             TextView txtData = diaView.findViewById(R.id.txtDataCardapio);
             
-            // Formatar data para exibição
-            String dataFormatada = formatarDataParaExibicao(datasProximos7Dias[i]);
-            txtDia.setText(nomeDias[i % 7]);
-            txtData.setText(dataFormatada);
+            // Derivar nome e data formatada a partir da data calculada
+            try {
+                java.util.Date date = sdfParse.parse(datasProximos7Dias[i]);
+                if (date != null) {
+                    String nomeDia = sdfDia.format(date);
+                    txtDia.setText(nomeDia.substring(0, 1).toUpperCase() + nomeDia.substring(1));
+                    txtData.setText(sdfExibir.format(date));
+                }
+            } catch (Exception e) {
+                txtDia.setText(datasProximos7Dias[i]);
+                txtData.setText(datasProximos7Dias[i]);
+            }
             
-            // Salvar referências dos EditTexts
-            edtPrincipal[i] = diaView.findViewById(R.id.edtPrincipal);
-            edtGuarnicao[i] = diaView.findViewById(R.id.edtGuarnicao);
+            // Salvar referências dos EditTexts — TARDE
+            edtPrincipal[i]      = diaView.findViewById(R.id.edtPrincipal);
+            edtGuarnicao[i]      = diaView.findViewById(R.id.edtGuarnicao);
             edtAcompanhamento[i] = diaView.findViewById(R.id.edtAcompanhamento);
-            edtSalada[i] = diaView.findViewById(R.id.edtSalada);
-            edtSobremesa[i] = diaView.findViewById(R.id.edtSobremesa);
+            edtSalada[i]         = diaView.findViewById(R.id.edtSalada);
+            edtSobremesa[i]      = diaView.findViewById(R.id.edtSobremesa);
+
+            // Salvar referências dos EditTexts — NOITE
+            edtPrincipalNoite[i]      = diaView.findViewById(R.id.edtPrincipalNoite);
+            edtGuarnicaoNoite[i]      = diaView.findViewById(R.id.edtGuarnicaoNoite);
+            edtAcompanhamentoNoite[i] = diaView.findViewById(R.id.edtAcompanhamentoNoite);
+            edtSaladaNoite[i]         = diaView.findViewById(R.id.edtSaladaNoite);
+            edtSobremesaNoite[i]      = diaView.findViewById(R.id.edtSobremesaNoite);
             
             containerSemanal.addView(diaView);
         }
@@ -128,12 +153,33 @@ public class CardapioSemanalActivity extends AppCompatActivity {
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
-                        if (snapshot.exists()) {
+                        if (!snapshot.exists()) return;
+
+                        // Nova estrutura: cardapios/{date}/tarde e /noite
+                        DataSnapshot tarde = snapshot.child("tarde");
+                        DataSnapshot noite = snapshot.child("noite");
+
+                        if (tarde.exists()) {
+                            edtPrincipal[index].setText(tarde.child("pratoPrincipal").getValue(String.class));
+                            edtGuarnicao[index].setText(tarde.child("guarnicao").getValue(String.class));
+                            edtAcompanhamento[index].setText(tarde.child("acompanhamento").getValue(String.class));
+                            edtSalada[index].setText(tarde.child("salada").getValue(String.class));
+                            edtSobremesa[index].setText(tarde.child("sobremesa").getValue(String.class));
+                        } else if (snapshot.child("pratoPrincipal").exists()) {
+                            // Fallback: estrutura antiga plana
                             edtPrincipal[index].setText(snapshot.child("pratoPrincipal").getValue(String.class));
                             edtGuarnicao[index].setText(snapshot.child("guarnicao").getValue(String.class));
                             edtAcompanhamento[index].setText(snapshot.child("acompanhamento").getValue(String.class));
                             edtSalada[index].setText(snapshot.child("salada").getValue(String.class));
                             edtSobremesa[index].setText(snapshot.child("sobremesa").getValue(String.class));
+                        }
+
+                        if (noite.exists()) {
+                            edtPrincipalNoite[index].setText(noite.child("pratoPrincipal").getValue(String.class));
+                            edtGuarnicaoNoite[index].setText(noite.child("guarnicao").getValue(String.class));
+                            edtAcompanhamentoNoite[index].setText(noite.child("acompanhamento").getValue(String.class));
+                            edtSaladaNoite[index].setText(noite.child("salada").getValue(String.class));
+                            edtSobremesaNoite[index].setText(noite.child("sobremesa").getValue(String.class));
                         }
                     }
                     @Override
@@ -155,39 +201,60 @@ public class CardapioSemanalActivity extends AppCompatActivity {
             String acompanhamento = edtAcompanhamento[i].getText().toString().trim();
             String salada = edtSalada[i].getText().toString().trim();
             String sobremesa = edtSobremesa[i].getText().toString().trim();
-            
-            // Só salva se pelo menos um campo estiver preenchido
-            if (!principal.isEmpty() || !guarnicao.isEmpty() || !acompanhamento.isEmpty() || 
-                !salada.isEmpty() || !sobremesa.isEmpty()) {
-                
-                Map<String, Object> cardapio = new HashMap<>();
-                cardapio.put("pratoPrincipal", principal);
-                cardapio.put("guarnicao", guarnicao);
-                cardapio.put("acompanhamento", acompanhamento);
-                cardapio.put("salada", salada);
-                cardapio.put("sobremesa", sobremesa);
-                
-                database.child("cardapios").child(datasProximos7Dias[i]).setValue(cardapio);
+
+            String principalN = edtPrincipalNoite[i].getText().toString().trim();
+            String guarnicaoN = edtGuarnicaoNoite[i].getText().toString().trim();
+            String acompanhamentoN = edtAcompanhamentoNoite[i].getText().toString().trim();
+            String saladaN = edtSaladaNoite[i].getText().toString().trim();
+            String sobremesaN = edtSobremesaNoite[i].getText().toString().trim();
+
+            boolean temTarde = !principal.isEmpty() || !guarnicao.isEmpty() || !acompanhamento.isEmpty()
+                    || !salada.isEmpty() || !sobremesa.isEmpty();
+            boolean temNoite = !principalN.isEmpty() || !guarnicaoN.isEmpty() || !acompanhamentoN.isEmpty()
+                    || !saladaN.isEmpty() || !sobremesaN.isEmpty();
+
+            if (temTarde || temNoite) {
+                if (temTarde) {
+                    Map<String, Object> tarde = new HashMap<>();
+                    tarde.put("pratoPrincipal", principal);
+                    tarde.put("guarnicao", guarnicao);
+                    tarde.put("acompanhamento", acompanhamento);
+                    tarde.put("salada", salada);
+                    tarde.put("sobremesa", sobremesa);
+                    database.child("cardapios").child(datasProximos7Dias[i]).child("tarde").setValue(tarde);
+                }
+
+                if (temNoite) {
+                    Map<String, Object> noite = new HashMap<>();
+                    noite.put("pratoPrincipal", principalN);
+                    noite.put("guarnicao", guarnicaoN);
+                    noite.put("acompanhamento", acompanhamentoN);
+                    noite.put("salada", saladaN);
+                    noite.put("sobremesa", sobremesaN);
+                    database.child("cardapios").child(datasProximos7Dias[i]).child("noite").setValue(noite);
+                }
+
                 diasSalvos++;
                 
-                // Registrar dia com novo cardápio
-                if (cardapiosNovos.length() > 0) {
-                    cardapiosNovos.append(", ");
+                if (cardapiosNovos.length() > 0) cardapiosNovos.append(", ");
+                try {
+                    SimpleDateFormat sdfDia = new SimpleDateFormat("EEEE", new java.util.Locale("pt", "BR"));
+                    String nomeDia = sdfDia.format(new SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).parse(datasProximos7Dias[i]));
+                    cardapiosNovos.append(nomeDia.substring(0, 1).toUpperCase()).append(nomeDia.substring(1));
+                } catch (Exception e) {
+                    cardapiosNovos.append(datasProximos7Dias[i]);
                 }
-                cardapiosNovos.append(nomeDias[i]);
             }
         }
         
         final int totalSalvos = diasSalvos;
         final String diasCardapio = cardapiosNovos.toString();
         
-        // Aguardar um pouco para dar tempo de salvar
         containerSemanal.postDelayed(() -> {
             btnSalvarSemana.setEnabled(true);
             btnSalvarSemana.setText("💾 Salvar Cardápios da Semana");
             Toast.makeText(this, "✓ " + totalSalvos + " cardápio(s) salvos com sucesso!", Toast.LENGTH_SHORT).show();
             
-            // Enviar notificação para todos os funcionários sobre novo cardápio
             if (totalSalvos > 0) {
                 NotificationHelper.notificarNovoCardapio(CardapioSemanalActivity.this,
                     "Novos cardápios disponíveis: " + diasCardapio);

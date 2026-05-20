@@ -27,8 +27,16 @@ public class IngredienteViewModel extends AndroidViewModel {
         return repository.getIngredientesPorDataEStatus(data, status);
     }
     
-    public LiveData<List<Ingrediente>> getIngredientesPendentes() {
-        return repository.getIngredientesPendentes();
+    public LiveData<List<Ingrediente>> getIngredientesPendentes(String data) {
+        return repository.getIngredientesPendentes(data);
+    }
+
+    public LiveData<List<Ingrediente>> getTodosIngredientesPendentes() {
+        return repository.getTodosIngredientesPendentes();
+    }
+
+    public LiveData<List<Ingrediente>> getIngredientesBaixoEstoque(String data) {
+        return repository.getIngredientesBaixoEstoque(data);
     }
     
     public LiveData<Integer> getCountIngredientesFaltando(String data) {

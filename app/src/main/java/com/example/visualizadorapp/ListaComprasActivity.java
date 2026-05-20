@@ -113,12 +113,16 @@ public class ListaComprasActivity extends AppCompatActivity {
     }
     
     private void processarCardapioDoDia(DataSnapshot snapshot, String nomeDia) {
+        // Verifica a estrutura /tarde primeiro (nova), com fallback para estrutura plana antiga
+        DataSnapshot fonte = snapshot.child("tarde").exists()
+                ? snapshot.child("tarde") : snapshot;
+
         String[] ingredientes = {
-            snapshot.child("pratoPrincipal").getValue(String.class),
-            snapshot.child("guarnicao").getValue(String.class),
-            snapshot.child("acompanhamento").getValue(String.class),
-            snapshot.child("salada").getValue(String.class),
-            snapshot.child("sobremesa").getValue(String.class)
+            fonte.child("pratoPrincipal").getValue(String.class),
+            fonte.child("guarnicao").getValue(String.class),
+            fonte.child("acompanhamento").getValue(String.class),
+            fonte.child("salada").getValue(String.class),
+            fonte.child("sobremesa").getValue(String.class)
         };
         
         for (String ingrediente : ingredientes) {
@@ -233,8 +237,11 @@ public class ListaComprasActivity extends AppCompatActivity {
         }
     }
     
+    /** Retorna a abreviação real do dia da semana para o offset 'index' a partir de hoje. */
     private String getNomeDia(int index) {
-        String[] nomes = {"Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"};
-        return nomes[index % 7];
+        Calendar cal = Calendar.getInstance();
+        cal.add(Calendar.DAY_OF_MONTH, index);
+        SimpleDateFormat sdf = new SimpleDateFormat("EEE", new Locale("pt", "BR"));
+        return sdf.format(cal.getTime());
     }
 }

@@ -15,7 +15,7 @@ import com.example.visualizadorapp.model.CardapioTurno;
 import com.example.visualizadorapp.model.Cargo;
 import com.example.visualizadorapp.repository.CardapioTurnoRepository;
 import com.example.visualizadorapp.repository.FuncionarioRepository;
-import com.example.visualizadorapp.util.NotificationHelper;
+import com.example.visualizadorapp.utils.NotificationHelper;
 import com.example.visualizadorapp.viewmodel.CardapiosViewModel;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
@@ -151,7 +151,7 @@ public class DashboardTecnicaActivity extends AppCompatActivity {
                         txtBoasVindas.setText("Bem-vinda, " + (nome != null ? nome : "Técnica") + "!");
                         
                         if (plantao != null) {
-                            txtPlantao.setText("Plantão: " + plantao + " (12x36)");
+                            txtPlantao.setText("Plantão: " + formatarPlantao(plantao) + " (12x36)");
                         } else {
                             txtPlantao.setText("Plantão: Não definido");
                         }
@@ -167,6 +167,10 @@ public class DashboardTecnicaActivity extends AppCompatActivity {
 
     private void exibirCardapioFiltrado() {
         Toast.makeText(this, "Carregando cardápios...", Toast.LENGTH_SHORT).show();
+        
+        cardapiosViewModel.getCardapiosVisiveis().removeObservers(this);
+        cardapiosViewModel.getDescricaoRegras().removeObservers(this);
+        cardapiosViewModel.getErro().removeObservers(this);
         
         cardapiosViewModel.carregarCardapiosParaUsuario();
         
@@ -204,6 +208,15 @@ public class DashboardTecnicaActivity extends AppCompatActivity {
                 Toast.makeText(this, "Erro: " + erro, Toast.LENGTH_SHORT).show();
             }
         });
+    }
+
+    private String formatarPlantao(String plantao) {
+        if (plantao == null || plantao.trim().isEmpty()) return "Não definido";
+        String p = plantao.trim();
+        if (p.equalsIgnoreCase("A") || p.equalsIgnoreCase("B")) {
+            return "Plantão " + p.toUpperCase();
+        }
+        return p;
     }
 
     private int dpToPx(int dp) {

@@ -2,9 +2,11 @@ package com.example.visualizadorapp;
 
 import android.os.Bundle;
 import android.view.View;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -16,22 +18,30 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.visualizadorapp.adapter.PassagemTurnoAdapter;
+import com.example.visualizadorapp.model.Cargo;
 import com.example.visualizadorapp.model.PassagemTurno;
-import com.example.visualizadorapp.util.NotificationHelper;
+import com.example.visualizadorapp.utils.NotificationHelper;
 import com.example.visualizadorapp.viewmodel.PassagemTurnoViewModel;
 import com.google.android.material.badge.BadgeDrawable;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.tabs.TabLayout;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseError;
+import com.google.firebase.database.FirebaseDatabase;
+import com.google.firebase.database.ValueEventListener;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.List;
 import java.util.Locale;
 
 public class PassagemTurnoActivity extends AppCompatActivity {
     
     private PassagemTurnoViewModel viewModel;
     private RecyclerView recyclerViewPassagens;
+    private android.view.View layoutEmptyState;
     private PassagemTurnoAdapter adapter;
     private TextView textTurnoAtual, textMensagensNaoLidas;
     private TabLayout tabLayoutFiltros;
@@ -59,6 +69,7 @@ public class PassagemTurnoActivity extends AppCompatActivity {
     
     private void inicializarComponentes() {
         recyclerViewPassagens = findViewById(R.id.recyclerViewPassagens);
+        layoutEmptyState = findViewById(R.id.layoutEmptyState);
         textTurnoAtual = findViewById(R.id.textTurnoAtual);
         textMensagensNaoLidas = findViewById(R.id.textMensagensNaoLidas);
         tabLayoutFiltros = findViewById(R.id.tabLayoutFiltros);
@@ -120,83 +131,258 @@ public class PassagemTurnoActivity extends AppCompatActivity {
             case 0: // Não Lidas
                 viewModel.getPassagensNaoLidasPorTurno(turnoAtual).observe(this, passagens -> {
                     adapter.setPassagens(passagens);
+                    mostrarEmptyState(passagens.isEmpty());
                 });
                 break;
                 
             case 1: // Todas
                 viewModel.getPassagensPorData(dataAtual).observe(this, passagens -> {
                     adapter.setPassagens(passagens);
+                    mostrarEmptyState(passagens.isEmpty());
                 });
                 break;
                 
             case 2: // Urgentes
                 viewModel.getPassagensUrgentes().observe(this, passagens -> {
                     adapter.setPassagens(passagens);
+                    mostrarEmptyState(passagens.isEmpty());
                 });
                 break;
         }
     }
     
+    private void mostrarEmptyState(boolean mostrar) {
+        if (layoutEmptyState != null) {
+            layoutEmptyState.setVisibility(mostrar ? android.view.View.VISIBLE : android.view.View.GONE);
+            recyclerViewPassagens.setVisibility(mostrar ? android.view.View.GONE : android.view.View.VISIBLE);
+        }
+    }
+
     private void abrirDialogNovaPassagem() {
         AlertDialog.Builder builder = new AlertDialog.Builder(this);
         View dialogView = getLayoutInflater().inflate(R.layout.dialog_nova_passagem, null);
-        
-        EditText editMensagem = dialogView.findViewById(R.id.editMensagemPassagem);
-        EditText editTarefasConcluidas = dialogView.findViewById(R.id.editTarefasConcluidas);
-        EditText editTarefasPendentes = dialogView.findViewById(R.id.editTarefasPendentes);
-        EditText editProblemas = dialogView.findViewById(R.id.editProblemas);
-        EditText editMudancas = dialogView.findViewById(R.id.editMudancas);
-        Spinner spinnerTurnoDestino = dialogView.findViewById(R.id.spinnerTurnoDestino);
-        Spinner spinnerTipo = dialogView.findViewById(R.id.spinnerTipoMensagem);
-        
-        // Configurar spinner de turno destino
-        String[] turnos = getProximosTurnos();
-        ArrayAdapter<String> turnoAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, turnos);
-        turnoAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerTurnoDestino.setAdapter(turnoAdapter);
-        
-        // Configurar spinner de tipo
+
+        EditText editMensagem           = dialogView.findViewById(R.id.editMensagemPassagem);
+        EditText editTarefasConcluidas  = dialogView.findViewById(R.id.editTarefasConcluidas);
+        EditText editTarefasPendentes   = dialogView.findViewById(R.id.editTarefasPendentes);
+        EditText editProblemas          = dialogView.findViewById(R.id.editProblemas);
+        EditText editMudancas           = dialogView.findViewById(R.id.editMudancas);
+        Spinner spinnerTipoDestinatario = dialogView.findViewById(R.id.spinnerTipoDestinatario);
+        Spinner spinnerTurnoDestino     = dialogView.findViewById(R.id.spinnerTurnoDestino);
+        Spinner spinnerCargo            = dialogView.findViewById(R.id.spinnerCargo);
+        Spinner spinnerPlantaoCargo     = dialogView.findViewById(R.id.spinnerPlantaoCargo);
+        Spinner spinnerFuncionario      = dialogView.findViewById(R.id.spinnerFuncionario);
+        Spinner spinnerTipoMensagem     = dialogView.findViewById(R.id.spinnerTipoMensagem);
+        TextView textFuncionarioHint    = dialogView.findViewById(R.id.textFuncionarioHint);
+        LinearLayout layoutPlantao      = dialogView.findViewById(R.id.layoutPlantao);
+        LinearLayout layoutCargo        = dialogView.findViewById(R.id.layoutCargo);
+        LinearLayout layoutFuncionario  = dialogView.findViewById(R.id.layoutFuncionario);
+
+        // Lista dinamica de funcionarios
+        List<String> nomesFuncionarios = new ArrayList<>();
+        nomesFuncionarios.add("Carregando...");
+        ArrayAdapter<String> funcionarioAdapter = new ArrayAdapter<>(this,
+            android.R.layout.simple_spinner_item, nomesFuncionarios);
+        funcionarioAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerFuncionario.setAdapter(funcionarioAdapter);
+
+        // Spinner: tipo de destinatario
+        String[] tiposDestinatario = {"Plantao inteiro", "Cargo especifico", "Funcionario especifico"};
+        ArrayAdapter<String> tipoDestAdapter = new ArrayAdapter<>(this,
+            android.R.layout.simple_spinner_item, tiposDestinatario);
+        tipoDestAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerTipoDestinatario.setAdapter(tipoDestAdapter);
+
+        // Spinner: plantao de destino (quando "Plantao inteiro")
+        String[] plantoes = {"Plantao A", "Plantao B", "Todos os Plantoes"};
+        ArrayAdapter<String> plantaoAdapter = new ArrayAdapter<>(this,
+            android.R.layout.simple_spinner_item, plantoes);
+        plantaoAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerTurnoDestino.setAdapter(plantaoAdapter);
+
+        // Spinner: plantao para cargo/funcionario
+        String[] plantoesCargo = {"Todos os Plantoes", "Plantao A", "Plantao B"};
+        ArrayAdapter<String> plantaoCargoAdapter = new ArrayAdapter<>(this,
+            android.R.layout.simple_spinner_item, plantoesCargo);
+        plantaoCargoAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerPlantaoCargo.setAdapter(plantaoCargoAdapter);
+
+        // Spinner: cargos
+        String[] cargos = {
+            "Cozinheiro", "Auxiliar de Cozinha", "Copeira", "Copeiro Noturno",
+            "Meio Oficial (Plantao)", "Estoquista", "Tecnica em Nutricao", "Lider de Cozinha"
+        };
+        ArrayAdapter<String> cargoAdapter = new ArrayAdapter<>(this,
+            android.R.layout.simple_spinner_item, cargos);
+        cargoAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerCargo.setAdapter(cargoAdapter);
+
+        // Spinner: tipo de mensagem
         String[] tipos = {"INFORMACAO", "ALERTA", "URGENTE"};
         ArrayAdapter<String> tipoAdapter = new ArrayAdapter<>(this,
             android.R.layout.simple_spinner_item, tipos);
         tipoAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerTipo.setAdapter(tipoAdapter);
-        
-        builder.setView(dialogView)
+        spinnerTipoMensagem.setAdapter(tipoAdapter);
+
+        // Helper: recarregar lista de funcionarios
+        Runnable atualizarFuncionarios = () -> {
+            if (spinnerTipoDestinatario.getSelectedItemPosition() != 2) return;
+            String cargoSel = (String) spinnerCargo.getSelectedItem();
+            String plantaoSel = (String) spinnerPlantaoCargo.getSelectedItem();
+            nomesFuncionarios.clear();
+            nomesFuncionarios.add("Carregando...");
+            funcionarioAdapter.notifyDataSetChanged();
+            textFuncionarioHint.setVisibility(View.VISIBLE);
+            textFuncionarioHint.setText("Buscando funcionarios...");
+            FirebaseDatabase.getInstance().getReference("usuarios")
+                .addListenerForSingleValueEvent(new ValueEventListener() {
+                    @Override
+                    public void onDataChange(DataSnapshot snapshot) {
+                        List<String> encontrados = new ArrayList<>();
+                        Cargo cargoEnum = Cargo.fromString(cargoSel);
+                        for (DataSnapshot snap : snapshot.getChildren()) {
+                            String cargo = snap.child("cargo").getValue(String.class);
+                            String plantao = snap.child("plantao").getValue(String.class);
+                            String nome = snap.child("nome").getValue(String.class);
+                            if (nome == null || cargo == null) continue;
+                            Cargo cargoFirebase = Cargo.fromString(cargo);
+                            String plantaoNorm = plantao != null
+                                ? (plantao.equalsIgnoreCase("A") ? "Plantao A"
+                                : plantao.equalsIgnoreCase("B") ? "Plantao B" : plantao)
+                                : "";
+                            boolean cargoOk = cargoFirebase == cargoEnum
+                                && cargoEnum != Cargo.USUARIO_COMUM;
+                            boolean plantaoOk = "Todos os Plantoes".equals(plantaoSel)
+                                || plantaoNorm.equalsIgnoreCase(plantaoSel);
+                            if (cargoOk && plantaoOk) encontrados.add(nome);
+                        }
+                        nomesFuncionarios.clear();
+                        if (encontrados.isEmpty()) {
+                            nomesFuncionarios.add("Nenhum funcionario encontrado");
+                            textFuncionarioHint.setText("Nenhum funcionario neste cargo/plantao");
+                        } else {
+                            nomesFuncionarios.addAll(encontrados);
+                            textFuncionarioHint.setVisibility(View.GONE);
+                        }
+                        funcionarioAdapter.notifyDataSetChanged();
+                    }
+                    @Override
+                    public void onCancelled(DatabaseError error) {
+                        nomesFuncionarios.clear();
+                        nomesFuncionarios.add("Erro ao carregar");
+                        funcionarioAdapter.notifyDataSetChanged();
+                        textFuncionarioHint.setText("Erro ao carregar funcionarios");
+                    }
+                });
+        };
+
+        // Mostrar/ocultar secoes conforme tipo
+        spinnerTipoDestinatario.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                switch (pos) {
+                    case 0: // Plantao inteiro
+                        layoutPlantao.setVisibility(View.VISIBLE);
+                        layoutCargo.setVisibility(View.GONE);
+                        layoutFuncionario.setVisibility(View.GONE);
+                        break;
+                    case 1: // Cargo especifico
+                        layoutPlantao.setVisibility(View.GONE);
+                        layoutCargo.setVisibility(View.VISIBLE);
+                        layoutFuncionario.setVisibility(View.GONE);
+                        break;
+                    case 2: // Funcionario especifico
+                        layoutPlantao.setVisibility(View.GONE);
+                        layoutCargo.setVisibility(View.VISIBLE);
+                        layoutFuncionario.setVisibility(View.VISIBLE);
+                        atualizarFuncionarios.run();
+                        break;
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+
+        AdapterView.OnItemSelectedListener recarregarListener = new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                if (spinnerTipoDestinatario.getSelectedItemPosition() == 2) atualizarFuncionarios.run();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        };
+        spinnerCargo.setOnItemSelectedListener(recarregarListener);
+        spinnerPlantaoCargo.setOnItemSelectedListener(recarregarListener);
+
+        AlertDialog dialog = builder.setView(dialogView)
             .setTitle("Nova Passagem de Turno")
-            .setPositiveButton("Enviar", (dialog, which) -> {
-                String mensagem = editMensagem.getText().toString().trim();
-                if (mensagem.isEmpty()) {
-                    Toast.makeText(this, "Mensagem é obrigatória", Toast.LENGTH_SHORT).show();
+            .setPositiveButton("Enviar", null)
+            .setNegativeButton("Cancelar", null)
+            .create();
+
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String mensagem = editMensagem.getText().toString().trim();
+            if (mensagem.isEmpty()) {
+                Toast.makeText(this, "Mensagem é obrigatória", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (mensagem.length() > 500) {
+                Toast.makeText(this, "Mensagem muito longa (máx. 500 caracteres)", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (mensagem.matches(".*[<>{}\\[\\];].*")) {
+                Toast.makeText(this, "Mensagem contém caracteres inválidos", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            int tipoPos = spinnerTipoDestinatario.getSelectedItemPosition();
+            if (tipoPos == 2) {
+                String funcSel = nomesFuncionarios.isEmpty() ? "" : nomesFuncionarios.get(0);
+                if (funcSel.startsWith("Nenhum") || funcSel.startsWith("Erro") || funcSel.startsWith("Carregando")) {
+                    Toast.makeText(this, "Selecione um funcionario valido", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                
-                PassagemTurno novaPassagem = new PassagemTurno();
-                novaPassagem.setData(dataAtual);
-                novaPassagem.setTurnoOrigem(turnoAtual);
-                novaPassagem.setTurnoDestino((String) spinnerTurnoDestino.getSelectedItem());
-                novaPassagem.setMensagem(mensagem);
-                novaPassagem.setTipoMensagem((String) spinnerTipo.getSelectedItem());
-                novaPassagem.setTarefasConcluidas(editTarefasConcluidas.getText().toString().trim());
-                novaPassagem.setTarefasPendentes(editTarefasPendentes.getText().toString().trim());
-                novaPassagem.setProblemas(editProblemas.getText().toString().trim());
-                novaPassagem.setMudancas(editMudancas.getText().toString().trim());
-                
-                // Usuário atual
-                if (FirebaseAuth.getInstance().getCurrentUser() != null) {
-                    novaPassagem.setUsuarioOrigem(FirebaseAuth.getInstance().getCurrentUser().getDisplayName());
-                }
-                
-                viewModel.inserirPassagem(novaPassagem);
-                Toast.makeText(this, "Passagem enviada com sucesso!", Toast.LENGTH_SHORT).show();
-                NotificationHelper.notificarPassagemTurno(this, 
-                    novaPassagem.getTurnoDestino(), 
-                    novaPassagem.getMensagem());
-            })
-            .setNegativeButton("Cancelar", null)
-            .create()
-            .show();
+            }
+
+            PassagemTurno novaPassagem = new PassagemTurno();
+            novaPassagem.setData(dataAtual);
+            novaPassagem.setTurnoOrigem(turnoAtual);
+            novaPassagem.setMensagem(mensagem);
+            novaPassagem.setTipoMensagem((String) spinnerTipoMensagem.getSelectedItem());
+            novaPassagem.setTarefasConcluidas(editTarefasConcluidas.getText().toString().trim());
+            novaPassagem.setTarefasPendentes(editTarefasPendentes.getText().toString().trim());
+            novaPassagem.setProblemas(editProblemas.getText().toString().trim());
+            novaPassagem.setMudancas(editMudancas.getText().toString().trim());
+
+            if (FirebaseAuth.getInstance().getCurrentUser() != null) {
+                novaPassagem.setUsuarioOrigem(FirebaseAuth.getInstance().getCurrentUser().getDisplayName());
+            }
+
+            switch (tipoPos) {
+                case 0: // Plantao inteiro
+                    novaPassagem.setTipoAtribuicao("PLANTAO");
+                    novaPassagem.setTurnoDestino((String) spinnerTurnoDestino.getSelectedItem());
+                    break;
+                case 1: // Cargo especifico
+                    novaPassagem.setTipoAtribuicao("CARGO_ESPECIFICO");
+                    novaPassagem.setCargoDestinatario((String) spinnerCargo.getSelectedItem());
+                    novaPassagem.setTurnoDestino((String) spinnerPlantaoCargo.getSelectedItem());
+                    break;
+                case 2: // Funcionario especifico
+                    novaPassagem.setTipoAtribuicao("FUNCIONARIO_ESPECIFICO");
+                    novaPassagem.setCargoDestinatario((String) spinnerCargo.getSelectedItem());
+                    novaPassagem.setTurnoDestino((String) spinnerPlantaoCargo.getSelectedItem());
+                    novaPassagem.setFuncionarioDestinatario(
+                        nomesFuncionarios.get(spinnerFuncionario.getSelectedItemPosition()));
+                    break;
+            }
+
+            viewModel.inserirPassagem(novaPassagem);
+            Toast.makeText(this, "Passagem enviada com sucesso!", Toast.LENGTH_SHORT).show();
+            NotificationHelper.notificarPassagemTurno(this,
+                novaPassagem.getTurnoDestino(),
+                novaPassagem.getMensagem());
+            dialog.dismiss();
+        }));
+
+        dialog.show();
     }
     
     private void abrirDetalhesPassagem(PassagemTurno passagem) {
@@ -215,7 +401,18 @@ public class PassagemTurnoActivity extends AppCompatActivity {
         SimpleDateFormat sdf = new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault());
         
         textUsuario.setText("De: " + (passagem.getUsuarioOrigem() != null ? passagem.getUsuarioOrigem() : "Sistema"));
-        textTurnos.setText("Turno " + passagem.getTurnoOrigem() + " → " + passagem.getTurnoDestino());
+        
+        String destino;
+        if ("FUNCIONARIO_ESPECIFICO".equals(passagem.getTipoAtribuicao()) && passagem.getFuncionarioDestinatario() != null) {
+            destino = passagem.getFuncionarioDestinatario()
+                + (passagem.getCargoDestinatario() != null ? " (" + passagem.getCargoDestinatario() + ")" : "");
+        } else if ("CARGO_ESPECIFICO".equals(passagem.getTipoAtribuicao()) && passagem.getCargoDestinatario() != null) {
+            destino = passagem.getCargoDestinatario()
+                + (passagem.getTurnoDestino() != null ? " - " + passagem.getTurnoDestino() : "");
+        } else {
+            destino = passagem.getTurnoDestino() != null ? passagem.getTurnoDestino() : "-";
+        }
+        textTurnos.setText(passagem.getTurnoOrigem() + " → " + destino);
         textMensagem.setText(passagem.getMensagem());
         textHora.setText(sdf.format(passagem.getTimestamp()));
         
@@ -248,30 +445,22 @@ public class PassagemTurnoActivity extends AppCompatActivity {
     }
     
     private String[] getProximosTurnos() {
-        switch (turnoAtual) {
-            case "MANHA":
-                return new String[]{"TARDE", "NOITE"};
-            case "TARDE":
-                return new String[]{"NOITE", "MANHA"};
-            case "NOITE":
-                return new String[]{"MANHA", "TARDE"};
-            default:
-                return new String[]{"MANHA", "TARDE", "NOITE"};
+        // Retorna o outro plantao como primeiro item
+        if ("Plantao A".equals(turnoAtual)) {
+            return new String[]{"Plantao B", "Todos os Plantoes"};
+        } else {
+            return new String[]{"Plantao A", "Todos os Plantoes"};
         }
     }
     
     private String detectarTurnoAtual() {
         int hora = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        if (hora >= 6 && hora < 14) {
-            return "MANHA";
-        } else if (hora >= 14 && hora < 22) {
-            return "TARDE";
-        } else {
-            return "NOITE";
-        }
+        // Plantao A: 06:00-18:00, Plantao B: 18:00-06:00
+        return (hora >= 6 && hora < 18) ? "Plantao A" : "Plantao B";
     }
     
     private String getTipoEmoji(String tipo) {
+        if (tipo == null) return "";
         switch (tipo) {
             case "INFORMACAO": return "ℹ️";
             case "ALERTA": return "⚠️";
