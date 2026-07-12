@@ -29,6 +29,20 @@
         android:visibility="gone" />
 
     <TextView
+        android:id="@+id/txtOrigemItemCompra"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Origem"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        android:layout_marginStart="32dp"
+        android:layout_marginTop="2dp"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="3dp"
+        android:textColor="#FFFFFF"
+        android:background="#607D8B" />
+
+    <TextView
         android:id="@+id/txtDetalhesItemCompra"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -37,5 +51,27 @@
         android:layout_marginStart="32dp"
         android:layout_marginTop="2dp"
         android:textColor="#666666" />
+
+    <TextView
+        android:id="@+id/txtStatusItemCompra"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Pendente"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:layout_marginStart="32dp"
+        android:layout_marginTop="6dp"
+        android:textColor="#FF9800" />
+
+    <Button
+        android:id="@+id/btnReceberItemCompra"
+        android:layout_width="wrap_content"
+        android:layout_height="36dp"
+        android:text="Recebido"
+        android:textSize="12sp"
+        android:layout_marginStart="32dp"
+        android:layout_marginTop="6dp"
+        android:backgroundTint="#4CAF50"
+        android:textColor="#FFFFFF" />
 
 </LinearLayout>

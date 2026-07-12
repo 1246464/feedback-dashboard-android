@@ -3,7 +3,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#F5F5F5">
+    android:background="?attr/colorBackground">
 
     <!-- Header -->
     <LinearLayout
@@ -38,7 +38,7 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:padding="8dp"
-        android:background="#FFFFFF"
+        android:background="?attr/colorSurface"
         android:gravity="center"
         android:elevation="2dp">
 

@@ -5,6 +5,7 @@ import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
+import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
@@ -38,6 +39,7 @@ public class ComentariosViewModel extends ViewModel {
     }
 
     private final DatabaseReference db;
+    private String empresaIdAtual = EmpresaContext.EMPRESA_PADRAO_ID;
 
     private final MutableLiveData<List<String>> datasDisponiveis = new MutableLiveData<>(new ArrayList<>());
     private final MutableLiveData<List<ComentarioItem>> comentarios = new MutableLiveData<>(new ArrayList<>());
@@ -46,6 +48,14 @@ public class ComentariosViewModel extends ViewModel {
 
     public ComentariosViewModel() {
         db = FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL).getReference();
+    }
+
+    public void configurarEmpresa(String empresaId) {
+        String empresaNormalizada = EmpresaContext.normalizarEmpresaId(empresaId);
+        if (!empresaNormalizada.equals(empresaIdAtual)) {
+            empresaIdAtual = empresaNormalizada;
+            comentarios.setValue(new ArrayList<>());
+        }
         buscarDatasDisponiveis();
     }
 
@@ -74,7 +84,7 @@ public class ComentariosViewModel extends ViewModel {
      * Retorna em ordem decrescente (mais recentes primeiro).
      */
     public void buscarDatasDisponiveis() {
-        db.child(FirebaseConstants.NODE_AVALIACOES)
+        empresaNode(FirebaseConstants.NODE_AVALIACOES)
           .addListenerForSingleValueEvent(new ValueEventListener() {
               @Override
               public void onDataChange(@NonNull DataSnapshot snapshot) {
@@ -98,7 +108,7 @@ public class ComentariosViewModel extends ViewModel {
      * Resultado disponível via {@link #getComentarios()}.
      */
     public void carregarComentarios(String data) {
-        db.child(FirebaseConstants.NODE_AVALIACOES).child(data)
+        empresaNode(FirebaseConstants.NODE_AVALIACOES).child(data)
           .addListenerForSingleValueEvent(new ValueEventListener() {
               @Override
               public void onDataChange(@NonNull DataSnapshot snapshot) {
@@ -118,5 +128,11 @@ public class ComentariosViewModel extends ViewModel {
                   erro.setValue("Erro ao carregar comentários: " + error.getMessage());
               }
           });
+    }
+
+    private DatabaseReference empresaNode(String node) {
+        return db.child(FirebaseConstants.NODE_EMPRESAS)
+                .child(empresaIdAtual)
+                .child(node);
     }
 }

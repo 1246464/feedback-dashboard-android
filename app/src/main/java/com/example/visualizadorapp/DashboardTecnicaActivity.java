@@ -1,7 +1,10 @@
 package com.example.visualizadorapp;
 
 import android.content.Intent;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.util.Log;
+import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -17,6 +20,7 @@ import com.example.visualizadorapp.repository.CardapioTurnoRepository;
 import com.example.visualizadorapp.repository.FuncionarioRepository;
 import com.example.visualizadorapp.utils.NotificationHelper;
 import com.example.visualizadorapp.viewmodel.CardapiosViewModel;
+import com.example.visualizadorapp.viewmodel.CardapiosViewModelFactory;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.database.DataSnapshot;
@@ -80,7 +84,7 @@ public class DashboardTecnicaActivity extends AppCompatActivity {
 
     private void configurarBotoes() {
         // Ver Cardápio do Dia
-        adicionarBotao("📋 Ver Cardápio do Dia", android.R.color.holo_blue_dark, () -> exibirCardapioFiltrado());
+        adicionarBotao("📋 Ver Cardápio do Dia", android.R.color.holo_blue_dark, () -> abrirCardapioDoDia());
 
         // Gestão de Pré-Preparo (Tarefas)
         adicionarBotao("✅ Gestão de Pré-Preparo", android.R.color.holo_green_dark, GestaoPreparoActivity.class);
@@ -90,6 +94,9 @@ public class DashboardTecnicaActivity extends AppCompatActivity {
 
         // Ingredientes
         adicionarBotao("📦 Gestão de Ingredientes", android.R.color.holo_orange_dark, GestaoIngredientesActivity.class);
+
+        // Planejamento e desperdicio
+        adicionarBotao("📉 Planejamento e Desperdício", android.R.color.holo_red_dark, PlanejamentoDesperdicioActivity.class);
 
         // Dashboard de Pré-Preparo
         adicionarBotao("📊 Dashboard de Pré-Preparo", android.R.color.holo_blue_light, DashboardPreparoActivity.class);
@@ -101,9 +108,8 @@ public class DashboardTecnicaActivity extends AppCompatActivity {
     private void adicionarBotao(String texto, int cor, Class<?> activityClass) {
         Button btn = new Button(this);
         btn.setText(texto);
-        btn.setBackgroundTintList(getColorStateList(cor));
-        btn.setTextColor(getColor(android.R.color.white));
-        btn.setOnClickListener(v -> startActivity(new Intent(this, activityClass)));
+        estilizarBotaoAcao(btn, cor);
+        btn.setOnClickListener(v -> abrirTela(activityClass));
         
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -120,8 +126,7 @@ public class DashboardTecnicaActivity extends AppCompatActivity {
     private void adicionarBotao(String texto, int cor, Runnable runnable) {
         Button btn = new Button(this);
         btn.setText(texto);
-        btn.setBackgroundTintList(getColorStateList(cor));
-        btn.setTextColor(getColor(android.R.color.white));
+        estilizarBotaoAcao(btn, cor);
         btn.setOnClickListener(v -> runnable.run());
         
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
@@ -210,6 +215,19 @@ public class DashboardTecnicaActivity extends AppCompatActivity {
         });
     }
 
+    private void abrirCardapioDoDia() {
+        abrirTela(MainActivity.class);
+    }
+
+    private void abrirTela(Class<?> activityClass) {
+        try {
+            startActivity(new Intent(this, activityClass));
+        } catch (Exception e) {
+            Toast.makeText(this, "Não foi possível abrir esta tela agora.", Toast.LENGTH_SHORT).show();
+            Log.e("DashboardTecnica", "Erro ao abrir tela: " + activityClass.getSimpleName(), e);
+        }
+    }
+
     private String formatarPlantao(String plantao) {
         if (plantao == null || plantao.trim().isEmpty()) return "Não definido";
         String p = plantao.trim();
@@ -217,6 +235,17 @@ public class DashboardTecnicaActivity extends AppCompatActivity {
             return "Plantão " + p.toUpperCase();
         }
         return p;
+    }
+
+    private void estilizarBotaoAcao(Button btn, int cor) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(getColor(cor));
+        background.setCornerRadius(dpToPx(8));
+        btn.setBackground(background);
+        btn.setTextColor(getColor(android.R.color.white));
+        btn.setGravity(Gravity.CENTER_VERTICAL);
+        btn.setPadding(dpToPx(18), 0, dpToPx(14), 0);
+        btn.setElevation(dpToPx(2));
     }
 
     private int dpToPx(int dp) {

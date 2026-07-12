@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -14,6 +15,8 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.example.visualizadorapp.model.EstatisticasDados;
+import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.ExcelExportHelper;
 import com.example.visualizadorapp.viewmodel.EstatisticasViewModel;
 import com.github.mikephil.charting.charts.BarChart;
 import com.github.mikephil.charting.charts.HorizontalBarChart;
@@ -33,7 +36,11 @@ import com.github.mikephil.charting.formatter.IndexAxisValueFormatter;
 import com.github.mikephil.charting.formatter.PercentFormatter;
 import com.github.mikephil.charting.utils.ColorTemplate;
 
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -42,6 +49,7 @@ public class EstatisticasActivity extends AppCompatActivity {
     private EstatisticasViewModel viewModel;
 
     private Spinner spinnerPeriodo;
+    private Button btnExportar;
     private TextView txtNenhumaEstatistica;
     private ProgressBar progressBar;
 
@@ -63,6 +71,8 @@ public class EstatisticasActivity extends AppCompatActivity {
 
     private ArrayAdapter<String> spinnerAdapter;
     private List<String> datasDisponiveis = new ArrayList<>();
+    private EstatisticasDados dadosAtuais;
+    private String dataSelecionadaAtual;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -72,6 +82,7 @@ public class EstatisticasActivity extends AppCompatActivity {
         viewModel = new ViewModelProvider(this).get(EstatisticasViewModel.class);
 
         spinnerPeriodo = findViewById(R.id.spinnerPeriodo);
+        btnExportar = findViewById(R.id.btnExportarEstatisticas);
         txtNenhumaEstatistica = findViewById(R.id.txtNenhumaEstatistica);
         progressBar = findViewById(R.id.progressBar);
 
@@ -91,7 +102,9 @@ public class EstatisticasActivity extends AppCompatActivity {
         chartComparacaoSemanal = findViewById(R.id.chartComparacaoSemanal);
 
         configurarFiltro();
+        configurarExportacao();
         observarViewModel();
+        EmpresaContext.carregarEmpresaIdUsuarioAtual(viewModel::configurarEmpresa);
     }
 
     // -----------------------------------------------------------------------
@@ -124,6 +137,7 @@ public class EstatisticasActivity extends AppCompatActivity {
 
         viewModel.getEstatisticas().observe(this, dados -> {
             if (dados == null) return;
+            dadosAtuais = dados;
             renderizarKPIs(dados);
             processarSatisfacaoGeral(dados.satisfacaoPorNivel);
             processarSetoresAtivos(dados.votosPorSetor);
@@ -148,11 +162,107 @@ public class EstatisticasActivity extends AppCompatActivity {
         spinnerPeriodo.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                viewModel.carregarEstatisticas(datasDisponiveis.get(position));
+                if (!datasDisponiveis.isEmpty()) {
+                    dataSelecionadaAtual = datasDisponiveis.get(position);
+                    viewModel.carregarEstatisticas(dataSelecionadaAtual);
+                }
             }
             @Override
             public void onNothingSelected(AdapterView<?> parent) {}
         });
+    }
+
+    private void configurarExportacao() {
+        btnExportar.setOnClickListener(v -> exportarEstatisticas());
+    }
+
+    private void exportarEstatisticas() {
+        if (dadosAtuais == null) {
+            Toast.makeText(this, "Nenhum dado carregado para exportar", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        try (Workbook workbook = new XSSFWorkbook()) {
+            ExcelExportHelper.adicionarAba(workbook, "Resumo", montarLinhasResumo(dadosAtuais));
+            ExcelExportHelper.adicionarAba(workbook, "Satisfacao geral",
+                    linhasMapaInteiro("Nivel", "Quantidade", dadosAtuais.satisfacaoPorNivel));
+            ExcelExportHelper.adicionarAba(workbook, "Votos por setor",
+                    linhasMapaInteiro("Setor", "Votos", dadosAtuais.votosPorSetor));
+            ExcelExportHelper.adicionarAba(workbook, "Escolha por setor", montarLinhasEscolhaPorSetor(dadosAtuais));
+            ExcelExportHelper.adicionarAba(workbook, "Satisfacao por setor",
+                    linhasMapaFloat("Setor", "Media", dadosAtuais.satisfacaoPorSetorMedia));
+            ExcelExportHelper.adicionarAba(workbook, "Satisfacao horario",
+                    linhasMapaFloat("Horario", "Media", dadosAtuais.satisfacaoPorHorario));
+            ExcelExportHelper.adicionarAba(workbook, "Ranking cardapios", montarLinhasRanking(dadosAtuais));
+            ExcelExportHelper.adicionarAba(workbook, "Evolucao", linhasMapaFloat("Data", "Media", dadosAtuais.evolucaoPorData));
+
+            String destino = ExcelExportHelper.salvarEmDownloads(this, workbook,
+                    "estatisticas_" + (dataSelecionadaAtual != null ? dataSelecionadaAtual : "geral"));
+            Toast.makeText(this, "Excel salvo em " + destino, Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Erro ao exportar: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private List<List<String>> montarLinhasResumo(EstatisticasDados dados) {
+        List<List<String>> linhas = new ArrayList<>();
+        linhas.add(Arrays.asList("Indicador", "Valor"));
+        linhas.add(Arrays.asList("Data", dataSelecionadaAtual != null ? dataSelecionadaAtual : ""));
+        linhas.add(Arrays.asList("Total de avaliações", String.valueOf(dados.totalAvaliacoes)));
+        linhas.add(Arrays.asList("Média de satisfação", String.format("%.2f", dados.mediaSatisfacao)));
+        linhas.add(Arrays.asList("Taxa de participação", dados.taxaParticipacao + "%"));
+        linhas.add(Arrays.asList("Cardápio destaque", dados.pratoPrincipalDestaque));
+        linhas.add(Arrays.asList("Votos do destaque", String.valueOf(dados.votosDestaque)));
+        linhas.add(Arrays.asList("Média semana anterior", String.format("%.2f", dados.mediaSemanaPrior)));
+        linhas.add(Arrays.asList("Média semana atual", String.format("%.2f", dados.mediaSemanaPosterior)));
+        return linhas;
+    }
+
+    private List<List<String>> linhasMapaInteiro(String coluna1, String coluna2, Map<String, Integer> mapa) {
+        List<List<String>> linhas = new ArrayList<>();
+        linhas.add(Arrays.asList(coluna1, coluna2));
+        if (mapa != null) {
+            for (Map.Entry<String, Integer> entry : mapa.entrySet()) {
+                linhas.add(Arrays.asList(entry.getKey(), String.valueOf(entry.getValue())));
+            }
+        }
+        return linhas;
+    }
+
+    private List<List<String>> linhasMapaFloat(String coluna1, String coluna2, Map<String, Float> mapa) {
+        List<List<String>> linhas = new ArrayList<>();
+        linhas.add(Arrays.asList(coluna1, coluna2));
+        if (mapa != null) {
+            for (Map.Entry<String, Float> entry : mapa.entrySet()) {
+                linhas.add(Arrays.asList(entry.getKey(), String.format("%.2f", entry.getValue())));
+            }
+        }
+        return linhas;
+    }
+
+    private List<List<String>> montarLinhasEscolhaPorSetor(EstatisticasDados dados) {
+        List<List<String>> linhas = new ArrayList<>();
+        linhas.add(Arrays.asList("Setor", "Prato principal", "Ovo"));
+        if (dados.escolhaPorSetor != null) {
+            for (Map.Entry<String, float[]> entry : dados.escolhaPorSetor.entrySet()) {
+                float[] valores = entry.getValue();
+                linhas.add(Arrays.asList(entry.getKey(),
+                        valores != null && valores.length > 0 ? String.valueOf((int) valores[0]) : "0",
+                        valores != null && valores.length > 1 ? String.valueOf((int) valores[1]) : "0"));
+            }
+        }
+        return linhas;
+    }
+
+    private List<List<String>> montarLinhasRanking(EstatisticasDados dados) {
+        List<List<String>> linhas = new ArrayList<>();
+        linhas.add(Arrays.asList("Cardápio", "Votos"));
+        if (dados.rankingCardapios != null) {
+            for (Map.Entry<String, Integer> entry : dados.rankingCardapios) {
+                linhas.add(Arrays.asList(entry.getKey(), String.valueOf(entry.getValue())));
+            }
+        }
+        return linhas;
     }
 
     // -----------------------------------------------------------------------

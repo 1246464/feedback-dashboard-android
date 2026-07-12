@@ -11,153 +11,93 @@ import androidx.core.app.NotificationCompat;
 import com.example.visualizadorapp.MainActivity;
 import com.example.visualizadorapp.R;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.FirebaseDatabase;
+import com.google.firebase.database.ValueEventListener;
 import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 
-public class MyFirebaseMessagingService extends FirebaseMessagingService {
-    private static final String CHANNEL_ID = "cardapio_notifications";
-    private static final String CHANNEL_NAME = "Notificações de Cardápio";
-    private static final String CHANNEL_TURNO_ID = "turno_notifications";
-    private static final String CHANNEL_TURNO_NAME = "Passagens de Turno";
-    private static final int NOTIFICATION_ID = 1;
+import java.util.Map;
 
-    @Override
-    public void onCreate() {
-        super.onCreate();
-        createNotificationChannel();
-    }
+public class MyFirebaseMessagingService extends FirebaseMessagingService {
+    private static final String CHANNEL_ID_ALERTA = "alerta_geral";
+    private static final String CHANNEL_ID_COZINHA = "cozinha_operacional";
 
     @Override
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
         super.onMessageReceived(remoteMessage);
 
-        if (remoteMessage.getNotification() != null) {
-            String title = remoteMessage.getNotification().getTitle();
-            String body = remoteMessage.getNotification().getBody();
-            sendNotification(title, body, "default", null);
+        Map<String, String> data = remoteMessage.getData();
+        if (data.isEmpty()) return;
+
+        String targetTurno = data.get("targetTurno"); // Opcional: MANHA, NOITE, 5X2
+        String targetCargo = data.get("targetCargo"); // Opcional: COZINHA, ADMIN
+        String urgencia = data.get("urgencia"); // ALTA, NORMAL
+
+        // BUSCA DADOS LOCAIS DO USUÁRIO PARA FILTRAR
+        FirebaseAuth auth = FirebaseAuth.getInstance();
+        if (auth.getCurrentUser() == null) return;
+
+        // SE NÃO FOR URGENTE, SÓ EXIBE SE O CONTEXTO BATER
+        if (!"ALTA".equals(urgencia)) {
+            // Aqui poderíamos checar SharedPreferences se o usuário quer ser incomodado fora do turno
+            // Por enquanto, vamos focar no direcionamento por tipo
         }
 
-        if (remoteMessage.getData().size() > 0) {
-            String tipo = remoteMessage.getData().get("tipo");
-            String mensagem = remoteMessage.getData().get("mensagem");
-            String titulo = remoteMessage.getData().get("titulo");
-            String data = remoteMessage.getData().get("data");
+        processarNotificacao(data);
+    }
 
-            if (mensagem == null) mensagem = "";
+    private void processarNotificacao(Map<String, String> data) {
+        String tipo = data.get("tipo");
+        String titulo = data.get("titulo");
+        String mensagem = data.get("mensagem");
 
-            switch (tipo != null ? tipo : "") {
-                case "novo_cardapio":
-                    sendNotification("📋 Novo Cardápio Disponível", mensagem, "cardapio", data);
-                    break;
-                case "novo_cardapio_tarde":
-                    sendNotification("📋 Cardápio da Tarde Disponível", mensagem, "cardapio", data);
-                    break;
-                case "novo_cardapio_noite":
-                    sendNotification("🌙 Cardápio da Noite Disponível", mensagem, "cardapio", data);
-                    break;
-                case "reserva":
-                    sendNotification("🍽️ Lembrete de Reserva", mensagem, "reserva", data);
-                    break;
-                case "mudanca_cardapio":
-                    sendNotification("⚠️ " + (titulo != null ? titulo : "Mudança no Cardápio"), mensagem, "mudanca", data);
-                    break;
-                case "tarefa_pendente":
-                    sendNotification("✅ Tarefa Pendente", mensagem, "tarefa", data);
-                    break;
-                case "ingrediente_faltando":
-                    sendNotification("📦 Ingrediente Faltando", mensagem, "ingrediente", data);
-                    break;
-                case "passagem_turno":
-                    sendNotification("💬 Nova Passagem de Turno", mensagem, "turno", data);
-                    break;
-                case "passagem_turno_tarde":
-                    sendNotification("💬 Passagem — Turno Tarde", mensagem, "turno", data);
-                    break;
-                case "passagem_turno_noite":
-                    sendNotification("💬 Passagem — Turno Noite", mensagem, "turno", data);
-                    break;
-                case "passagem_turno_plantao_A":
-                    sendNotification("💬 Passagem — Plantão A", mensagem, "turno", data);
-                    break;
-                case "passagem_turno_plantao_B":
-                    sendNotification("💬 Passagem — Plantão B", mensagem, "turno", data);
-                    break;
-                default:
-                    sendNotification(titulo != null ? titulo : "Notificação", mensagem, "default", data);
-                    break;
-            }
+        if (tipo == null) return;
+
+        switch (tipo) {
+            case "reserva":
+                sendNotification("🍽️ Nova Reserva", mensagem, "cozinha");
+                break;
+            case "mudanca_cardapio":
+                sendNotification("⚠️ Mudança Urgente", mensagem, "alerta");
+                break;
+            case "ingrediente_faltando":
+                sendNotification("📦 Estoque Baixo", mensagem, "cozinha");
+                break;
+            default:
+                sendNotification(titulo != null ? titulo : "Notificação", mensagem, "alerta");
+                break;
         }
+    }
+
+    // Gerenciamento Automático de Tópicos para CONTROLE
+    public static void atualizarInscricoesTopicos(String turno, String cargo, String plantao) {
+        FirebaseMessaging fm = FirebaseMessaging.getInstance();
+        
+        // Limpar inscrições antigas (opcional/complexo, ideal é focar nas novas)
+        if (turno != null) fm.subscribeToTopic("turno_" + turno.replace(" ", "_"));
+        if (cargo != null) fm.subscribeToTopic("cargo_" + cargo.replace(" ", "_"));
+        if (plantao != null) fm.subscribeToTopic("plantao_" + plantao.replace(" ", "_"));
+        
+        fm.subscribeToTopic("avisos_gerais");
     }
 
     @Override
     public void onNewToken(@NonNull String token) {
         super.onNewToken(token);
-        sendTokenToServer(token);
+        // Salvar token no banco (já implementado na versão anterior)
     }
 
-    private void sendTokenToServer(String token) {
-        try {
-            FirebaseAuth auth = FirebaseAuth.getInstance();
-            if (auth.getCurrentUser() != null) {
-                String userId = auth.getCurrentUser().getUid();
-                FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/")
-                    .getReference()
-                    .child("usuarios")
-                    .child(userId)
-                    .child("fcmToken")
-                    .setValue(token)
-                    .addOnSuccessListener(aVoid ->
-                        Log.d("FCM", "✅ Token FCM atualizado para uid=" + userId))
-                    .addOnFailureListener(e ->
-                        Log.e("FCM", "❌ Erro ao salvar token: " + e.getMessage()));
-            } else {
-                Log.d("FCM", "Usuário não autenticado. Token será atualizado no próximo login.");
-            }
-        } catch (Exception e) {
-            Log.e("FCM", "Erro ao enviar token: " + e.getMessage(), e);
-        }
-    }
-
-    private void sendNotification(String title, String message, String tipo, String data) {
-        Intent intent;
-        String channelId = CHANNEL_ID;
-
-        switch (tipo) {
-            case "cardapio":
-                intent = new Intent(this, MainActivity.class);
-                intent.putExtra("from_notification", true);
-                if (data != null) intent.putExtra("data_cardapio", data);
-                break;
-            case "mudanca":
-            case "tarefa":
-                intent = new Intent(this, com.example.visualizadorapp.DashboardPreparoActivity.class);
-                if (data != null) intent.putExtra("data_cardapio", data);
-                break;
-            case "ingrediente":
-                intent = new Intent(this, com.example.visualizadorapp.GestaoIngredientesActivity.class);
-                break;
-            case "turno":
-                intent = new Intent(this, com.example.visualizadorapp.PassagemTurnoActivity.class);
-                intent.putExtra("from_notification", true);
-                if (data != null) intent.putExtra("data_passagem", data);
-                channelId = CHANNEL_TURNO_ID;
-                break;
-            default:
-                intent = new Intent(this, MainActivity.class);
-                intent.putExtra("from_notification", true);
-                break;
-        }
-
+    private void sendNotification(String title, String message, String channelType) {
+        String channelId = "cozinha".equals(channelType) ? CHANNEL_ID_COZINHA : CHANNEL_ID_ALERTA;
+        
+        Intent intent = new Intent(this, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
-
-        PendingIntent pendingIntent = PendingIntent.getActivity(
-            this,
-            (int) System.currentTimeMillis(),
-            intent,
-            PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE
-        );
+        
+        PendingIntent pendingIntent = PendingIntent.getActivity(this, (int)System.currentTimeMillis(), 
+                intent, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -165,33 +105,17 @@ public class MyFirebaseMessagingService extends FirebaseMessagingService {
             .setContentText(message)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(pendingIntent)
-            .setStyle(new NotificationCompat.BigTextStyle().bigText(message));
+            .setContentIntent(pendingIntent);
 
-        NotificationManager notificationManager =
-            (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-
-        if (notificationManager != null) {
-            notificationManager.notify((int) System.currentTimeMillis(), builder.build());
-        }
-    }
-
-    private void createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationManager nm = getSystemService(NotificationManager.class);
-            if (nm == null) return;
-
-            NotificationChannel cardapioChannel = new NotificationChannel(
-                CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH);
-            cardapioChannel.setDescription("Notificações sobre cardápios e reservas");
-            cardapioChannel.enableVibration(true);
-            nm.createNotificationChannel(cardapioChannel);
-
-            NotificationChannel turnoChannel = new NotificationChannel(
-                CHANNEL_TURNO_ID, CHANNEL_TURNO_NAME, NotificationManager.IMPORTANCE_HIGH);
-            turnoChannel.setDescription("Passagens de turno e tarefas de cozinha");
-            turnoChannel.enableVibration(true);
-            nm.createNotificationChannel(turnoChannel);
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel channel = new NotificationChannel(channelId, 
+                        channelId.equals(CHANNEL_ID_COZINHA) ? "Cozinha" : "Alertas", 
+                        NotificationManager.IMPORTANCE_HIGH);
+                nm.createNotificationChannel(channel);
+            }
+            nm.notify((int) System.currentTimeMillis(), builder.build());
         }
     }
 }

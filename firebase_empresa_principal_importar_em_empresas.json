@@ -1,0 +1,8 @@
+{
+  "principal": {
+    "id": "principal",
+    "nome": "Empresa Principal",
+    "ativo": true,
+    "codigoCadastro": "EMPPRINCIPAL"
+  }
+}

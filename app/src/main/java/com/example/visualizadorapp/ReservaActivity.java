@@ -24,10 +24,14 @@ import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 import com.example.visualizadorapp.utils.TurnoUtil;
+import com.example.visualizadorapp.utils.FiltroVisibilidadeCardapio;
+import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.NotificationHelper;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 public class ReservaActivity extends AppCompatActivity {
@@ -42,10 +46,23 @@ public class ReservaActivity extends AppCompatActivity {
     private FirebaseAuth mAuth;
     private DatabaseReference database;
     private String dataHoje;
-    private Reserva reservaAtual;
+    
+    // Dados do Usuário
     private String setorUsuario;
+    private String horarioUsuario;
+    private String plantaoUsuario;
     private String escolhaUsuario;
-    private String horarioUsuario; // horário de trabalho para filtro de reserva
+    private String empresaIdAtual = EmpresaContext.EMPRESA_PADRAO_ID;
+    
+    // Controle de Reservas (Permite uma por turno)
+    private Reserva reservaAlmoco;
+    private Reserva reservaJanta;
+
+    // Dados dinâmicos de plantão e estado de carregamento
+    private TextView txtInfoReserva;
+    private String dataRef;
+    private String plantaoRef;
+    private boolean dadosCarregados = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -57,283 +74,322 @@ public class ReservaActivity extends AppCompatActivity {
             database = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/").getReference();
             dataHoje = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
 
-            // Inicializar ViewModels usando o factory padrão do Android (AndroidViewModelFactory)
-            // O CardapioViewModel já gerencia internamente o CardapioRepository
             cardapioViewModel = new ViewModelProvider(this).get(CardapioViewModel.class);
             reservaViewModel = new ViewModelProvider(this).get(ReservaViewModel.class);
 
-            // Inicializar componentes
-            txtPratoPrincipal = findViewById(R.id.txtPratoPrincipal);
-            txtGuarnicao = findViewById(R.id.txtGuarnicao);
-            txtAcompanhamento = findViewById(R.id.txtAcompanhamento);
-            txtSalada = findViewById(R.id.txtSalada);
-            txtSobremesa = findViewById(R.id.txtSobremesa);
-            txtReservaAtiva = findViewById(R.id.txtReservaAtiva);
-            edtObservacao = findViewById(R.id.edtObservacao);
-            btnReservar = findViewById(R.id.btnReservar);
-            btnCancelarReserva = findViewById(R.id.btnCancelarReserva);
-            btnVoltar = findViewById(R.id.btnVoltar);
-            cardMinhasReservas = findViewById(R.id.cardMinhasReservas);
+            inicializarComponentes();
+            carregarDadosUsuarioEReservas();
 
-            if (txtPratoPrincipal == null || btnReservar == null) {
-                Toast.makeText(this, "Erro ao carregar interface", Toast.LENGTH_SHORT).show();
-                finish();
-                return;
-            }
-
-            loadCardapio();
-            checkReservaAtiva();
-            carregarDadosUsuario();
-
-            btnReservar.setOnClickListener(v -> fazerReserva());
-            btnCancelarReserva.setOnClickListener(v -> cancelarReserva());
+            btnReservar.setOnClickListener(v -> prepararReserva());
+            btnCancelarReserva.setOnClickListener(v -> confirmarCancelamento());
             btnVoltar.setOnClickListener(v -> finish());
+            
         } catch (Exception e) {
-            android.util.Log.e("ReservaActivity", "❌ ERRO no onCreate: " + e.getMessage(), e);
-            Toast.makeText(this, "Erro ao inicializar: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            android.util.Log.e("ReservaActivity", "❌ ERRO: " + e.getMessage());
             finish();
         }
     }
 
-    private void carregarDadosUsuario() {
+    private void inicializarComponentes() {
+        txtPratoPrincipal = findViewById(R.id.txtPratoPrincipal);
+        txtGuarnicao = findViewById(R.id.txtGuarnicao);
+        txtAcompanhamento = findViewById(R.id.txtAcompanhamento);
+        txtSalada = findViewById(R.id.txtSalada);
+        txtSobremesa = findViewById(R.id.txtSobremesa);
+        txtReservaAtiva = findViewById(R.id.txtReservaAtiva);
+        txtInfoReserva = findViewById(R.id.txtInfoReserva);
+        edtObservacao = findViewById(R.id.edtObservacao);
+        btnReservar = findViewById(R.id.btnReservar);
+        btnCancelarReserva = findViewById(R.id.btnCancelarReserva);
+        btnVoltar = findViewById(R.id.btnVoltar);
+        cardMinhasReservas = findViewById(R.id.cardMinhasReservas);
+        // Desativa até que os dados do usuário sejam carregados
+        btnReservar.setEnabled(false);
+        txtInfoReserva.setText("⏳ Carregando informações do seu plantão...");
+    }
+
+    private void carregarDadosUsuarioEReservas() {
         FirebaseUser user = mAuth.getCurrentUser();
         if (user == null) return;
 
-        String uid = user.getUid();
-
-        database.child("usuarios").child(uid).addListenerForSingleValueEvent(new ValueEventListener() {
+        // 1. Carregar perfil para validar escala/plantão
+        database.child("usuarios").child(user.getUid()).addListenerForSingleValueEvent(new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
                 setorUsuario = snapshot.child("setor").getValue(String.class);
                 horarioUsuario = snapshot.child("horario").getValue(String.class);
+                plantaoUsuario = snapshot.child("plantao").getValue(String.class);
+                empresaIdAtual = EmpresaContext.normalizarEmpresaId(snapshot.child("empresaId").getValue(String.class));
+                cardapioViewModel.configurarEmpresa(empresaIdAtual);
+                reservaViewModel.configurarEmpresa(empresaIdAtual);
+                loadCardapio();
+
+                // 2. Após dados do usuário, carrega referência de plantão para cálculo 12x36
+                carregarReferenciaPlantao(() -> {
+                    dadosCarregados = true;
+                    atualizarInfoReserva();
+                    btnReservar.setEnabled(true);
+                    observarReservas(user.getUid());
+                });
             }
             @Override
-            public void onCancelled(@NonNull DatabaseError error) {}
+            public void onCancelled(@NonNull DatabaseError error) {
+                dadosCarregados = true;
+                btnReservar.setEnabled(true);
+            }
         });
 
-        database.child("escolhas").child(dataHoje).child(uid).child("escolha")
-            .addListenerForSingleValueEvent(new ValueEventListener() {
-                @Override
-                public void onDataChange(@NonNull DataSnapshot snapshot) {
-                    escolhaUsuario = snapshot.getValue(String.class);
+        // Carregar escolha (voto) do prato
+        EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
+            empresaIdAtual = EmpresaContext.normalizarEmpresaId(empresaId);
+            empresaNode(FirebaseConstants.NODE_ESCOLHAS).child(dataHoje).child(user.getUid()).child("escolha")
+                .addListenerForSingleValueEvent(new ValueEventListener() {
+                    @Override
+                    public void onDataChange(@NonNull DataSnapshot snapshot) {
+                        escolhaUsuario = snapshot.getValue(String.class);
+                    }
+                    @Override public void onCancelled(@NonNull DatabaseError error) {}
+                });
+        });
+    }
+
+    private void observarReservas(String uid) {
+        reservaViewModel.getReservasByData(dataHoje).observe(this, reservas -> {
+            reservaAlmoco = null;
+            reservaJanta = null;
+            
+            if (reservas != null) {
+                for (Reserva r : reservas) {
+                    if (uid.equals(r.getUserId()) && "ATIVA".equals(r.getStatusReserva())) {
+                        if (TurnoUtil.TURNO_ALMOCO.equals(r.getTurno())) reservaAlmoco = r;
+                        if (TurnoUtil.TURNO_JANTA.equals(r.getTurno())) reservaJanta = r;
+                    }
                 }
-                @Override
-                public void onCancelled(@NonNull DatabaseError error) {}
-            });
+            }
+            atualizarInterfaceReservas();
+        });
+    }
+
+    private void atualizarInterfaceReservas() {
+        if (reservaAlmoco != null || reservaJanta != null) {
+            cardMinhasReservas.setVisibility(View.VISIBLE);
+            StringBuilder sb = new StringBuilder("Suas Reservas para hoje:\n");
+            if (reservaAlmoco != null) sb.append("• Almoço ✅ (Confirmado)\n");
+            if (reservaJanta != null) sb.append("• Jantar ✅ (Confirmado)");
+            txtReservaAtiva.setText(sb.toString().trim());
+        } else {
+            cardMinhasReservas.setVisibility(View.GONE);
+        }
+
+        // Desativa botão se usuário já fez todas as reservas possíveis para seu turno
+        if (dadosCarregados && horarioUsuario != null) {
+            String h = horarioUsuario.trim();
+            boolean isNoite = h.equals("18:00-06:00") || h.equalsIgnoreCase("NOITE");
+            boolean podeAindaReservar = isNoite ? (reservaJanta == null) : (reservaAlmoco == null);
+            btnReservar.setEnabled(podeAindaReservar);
+        }
     }
 
     private void loadCardapio() {
-        try {
-            cardapioViewModel.getCardapioByData(dataHoje).observe(this, cardapio -> {
-                if (cardapio != null) {
-                    if (txtPratoPrincipal != null) {
-                        txtPratoPrincipal.setText("🍗 Prato: " + (cardapio.getPratoPrincipal() != null ? cardapio.getPratoPrincipal() : "---"));
-                    }
-                    if (txtGuarnicao != null) {
-                        txtGuarnicao.setText("🍖 Guarnição: " + (cardapio.getGuarnicao() != null ? cardapio.getGuarnicao() : "---"));
-                    }
-                    if (txtAcompanhamento != null) {
-                        txtAcompanhamento.setText("🍚 Acompanhamento: " + (cardapio.getAcompanhamento() != null ? cardapio.getAcompanhamento() : "---"));
-                    }
-                    if (txtSalada != null) {
-                        txtSalada.setText("🥗 Salada: " + (cardapio.getSalada() != null ? cardapio.getSalada() : "---"));
-                    }
-                    if (txtSobremesa != null) {
-                        txtSobremesa.setText("🍮 Sobremesa: " + (cardapio.getSobremesa() != null ? cardapio.getSobremesa() : "---"));
-                    }
-                } else {
-                    Toast.makeText(ReservaActivity.this, "Cardápio do dia não disponível", Toast.LENGTH_LONG).show();
-                }
-            });
-        } catch (Exception e) {
-            android.util.Log.e("ReservaActivity", "Erro ao exibir cardápio: " + e.getMessage());
-        }
+        txtPratoPrincipal.setText("🍗 Prato: Carregando...");
+        cardapioViewModel.getCardapioByData(dataHoje).observe(this, cardapio -> {
+            if (cardapio != null && cardapio.getPratoPrincipal() != null && !cardapio.getPratoPrincipal().isEmpty()) {
+                txtPratoPrincipal.setText("🍗 Prato: " + cardapio.getPratoPrincipal());
+                txtGuarnicao.setText("🍖 Guarnição: " + (cardapio.getGuarnicao() != null ? cardapio.getGuarnicao() : "---"));
+                txtAcompanhamento.setText("🍚 Acompanhamento: " + (cardapio.getAcompanhamento() != null ? cardapio.getAcompanhamento() : "---"));
+                txtSalada.setText("🥗 Salada: " + (cardapio.getSalada() != null ? cardapio.getSalada() : "---"));
+                txtSobremesa.setText("🍮 Sobremesa: " + (cardapio.getSobremesa() != null ? cardapio.getSobremesa() : "---"));
+            } else {
+                txtPratoPrincipal.setText("🍗 Prato: ---");
+                txtGuarnicao.setText("🍖 Guarnição: ---");
+                txtAcompanhamento.setText("🍚 Acompanhamento: ---");
+                txtSalada.setText("🥗 Salada: ---");
+                txtSobremesa.setText("🍮 Sobremesa: ---");
+            }
+        });
     }
 
-    private void checkReservaAtiva() {
-        FirebaseUser user = mAuth.getCurrentUser();
-        if (user != null) {
-            reservaViewModel.getReservasByData(dataHoje).observe(this, reservas -> {
-                Reserva reservaEncontrada = null;
-                if (reservas != null) {
-                    for (Reserva r : reservas) {
-                        if (r != null && user.getUid().equals(r.getUserId()) && "ATIVA".equals(r.getStatusReserva())) {
-                            reservaEncontrada = r;
-                            break;
-                        }
-                    }
-                }
-                
-                if (reservaEncontrada != null) {
-                    reservaAtual = reservaEncontrada;
-                    mostrarReservaAtiva(reservaEncontrada);
-                } else {
-                    reservaAtual = null;
-                    if (cardMinhasReservas != null) cardMinhasReservas.setVisibility(View.GONE);
-                    if (btnReservar != null) {
-                        btnReservar.setEnabled(true);
-                        btnReservar.setText("Fazer Reserva");
-                    }
-                }
-            });
+    private void prepararReserva() {
+        if (!dadosCarregados) {
+            Toast.makeText(this, "⏳ Aguarde, carregando dados...", Toast.LENGTH_SHORT).show();
+            return;
         }
-    }
-
-    private void mostrarReservaAtiva(Reserva reserva) {
-        if (cardMinhasReservas != null) cardMinhasReservas.setVisibility(View.VISIBLE);
-        if (btnReservar != null) {
-            btnReservar.setEnabled(false);
-            btnReservar.setText("Você já tem uma reserva");
-        }
-        if (txtReservaAtiva != null) {
-            String turno = reserva.getTurno() != null ? reserva.getTurno() : "Não especificado";
-            txtReservaAtiva.setText("Reserva ativa para " + turno + "\nStatus: " + reserva.getStatusReserva());
-        }
-    }
-
-    private void fazerReserva() {
-        FirebaseUser user = mAuth.getCurrentUser();
-        if (user == null) {
-            Toast.makeText(this, "Você precisa estar logado", Toast.LENGTH_SHORT).show();
+        if (horarioUsuario == null) {
+            Toast.makeText(this, "⚠️ Seu horário de trabalho não está configurado. Fale com o administrador.", Toast.LENGTH_LONG).show();
             return;
         }
 
-        // Filtro baseado no horário de trabalho do usuário
-        boolean ehManha = horarioUsuario != null && horarioUsuario.contains("06:00-18:00");
-        boolean ehNoite = horarioUsuario != null && horarioUsuario.contains("18:00-06:00");
-        boolean eh5x2   = horarioUsuario != null && horarioUsuario.contains("07:00-17:00");
-
-        // 5x2: bloquear reserva em fins de semana
-        if (eh5x2) {
-            java.util.Calendar cal = java.util.Calendar.getInstance();
-            int dia = cal.get(java.util.Calendar.DAY_OF_WEEK);
-            if (dia == java.util.Calendar.SATURDAY || dia == java.util.Calendar.SUNDAY) {
-                Toast.makeText(this, "📅 Você não trabalha hoje (5x2). Reservas disponíveis de segunda a sexta.", Toast.LENGTH_LONG).show();
-                return;
-            }
-        }
-
-        boolean podeAlmoco;
-        boolean podeJanta;
-
-        if (ehManha || eh5x2) {
-            // Turno manhã/5x2: apenas ALMOÇO
-            podeAlmoco = TurnoUtil.podeReservar(TurnoUtil.TURNO_ALMOCO);
-            podeJanta = false;
-        } else if (ehNoite) {
-            // Turno noite: apenas JANTA
-            podeAlmoco = false;
-            podeJanta = TurnoUtil.podeReservar(TurnoUtil.TURNO_JANTA);
+        boolean podeAlmoco, podeJanta;
+        if (dataRef != null && plantaoRef != null) {
+            // Cálculo dinâmico: correto para escala 12x36 (MANHA e NOITE)
+            podeAlmoco = TurnoUtil.podeReservar(TurnoUtil.TURNO_ALMOCO) &&
+                         FiltroVisibilidadeCardapio.podeVerCardapio(horarioUsuario, TurnoUtil.TURNO_ALMOCO, dataHoje, plantaoUsuario, dataRef, plantaoRef) &&
+                         reservaAlmoco == null;
+            podeJanta = TurnoUtil.podeReservar(TurnoUtil.TURNO_JANTA) &&
+                        FiltroVisibilidadeCardapio.podeVerCardapio(horarioUsuario, TurnoUtil.TURNO_JANTA, dataHoje, plantaoUsuario, dataRef, plantaoRef) &&
+                        reservaJanta == null;
         } else {
-            // Sem horário definido (USUARIO_COMUM genérico): ambos conforme horário
-            podeAlmoco = TurnoUtil.podeReservar(TurnoUtil.TURNO_ALMOCO);
-            podeJanta = TurnoUtil.podeReservar(TurnoUtil.TURNO_JANTA);
+            // Fallback: usa dias fixos de semana (5x2) ou plantão estático
+            int[] diasTrabalho = FiltroVisibilidadeCardapio.obterDiasTrabalho(horarioUsuario, plantaoUsuario);
+            podeAlmoco = TurnoUtil.podeReservar(TurnoUtil.TURNO_ALMOCO) &&
+                         FiltroVisibilidadeCardapio.podeVerCardapio(horarioUsuario, TurnoUtil.TURNO_ALMOCO, dataHoje, diasTrabalho) &&
+                         reservaAlmoco == null;
+            podeJanta = TurnoUtil.podeReservar(TurnoUtil.TURNO_JANTA) &&
+                        FiltroVisibilidadeCardapio.podeVerCardapio(horarioUsuario, TurnoUtil.TURNO_JANTA, dataHoje, diasTrabalho) &&
+                        reservaJanta == null;
         }
 
         if (!podeAlmoco && !podeJanta) {
-            String msg = (ehManha || eh5x2)
-                ? "⏰ Almoço disponível para reserva das 11:00 às 14:30."
-                : ehNoite
-                    ? "⏰ Janta disponível para reserva das 18:00 às 22:00."
-                    : "Fora do horário de reserva";
-            Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+            String motivo;
+            if (reservaAlmoco != null && reservaJanta != null) {
+                motivo = "Você já reservou para todos os seus turnos de hoje. ✅";
+            } else if (reservaAlmoco != null || reservaJanta != null) {
+                motivo = "Você já fez sua reserva para hoje. ✅";
+            } else {
+                boolean foraHorario = !TurnoUtil.podeReservar(TurnoUtil.TURNO_ALMOCO)
+                        && !TurnoUtil.podeReservar(TurnoUtil.TURNO_JANTA);
+                if (foraHorario) {
+                    boolean isNoite = horarioUsuario.contains("18:00-06:00")
+                            || horarioUsuario.equalsIgnoreCase("NOITE");
+                    motivo = "Fora do horário de reserva.\n"
+                            + TurnoUtil.getHorarioFuncionamento(isNoite ? TurnoUtil.TURNO_JANTA : TurnoUtil.TURNO_ALMOCO);
+                } else {
+                    motivo = "Hoje é dia de folga para seu plantão.\n" + calcularSituacaoHoje();
+                }
+            }
+            Toast.makeText(this, "🚫 " + motivo, Toast.LENGTH_LONG).show();
             return;
         }
 
-        String[] turnos;
-        String[] mensagens;
-
         if (podeAlmoco && podeJanta) {
-            turnos = new String[]{TurnoUtil.TURNO_ALMOCO, TurnoUtil.TURNO_JANTA};
-            mensagens = new String[]{
-                "🍽️ ALMOÇO (11:00 às 14:30)\nRetirada até 18:00",
-                "🍽️ JANTA (18:00 às 22:00)\nRetirada até 00:00"
-            };
-        } else if (podeAlmoco) {
-            turnos = new String[]{TurnoUtil.TURNO_ALMOCO};
-            mensagens = new String[]{"🍽️ ALMOÇO (11:00 às 14:30)\nRetirada até 18:00"};
-        } else {
-            turnos = new String[]{TurnoUtil.TURNO_JANTA};
-            mensagens = new String[]{"🍽️ JANTA (18:00 às 22:00)\nRetirada até 00:00"};
-        }
-
-        if (turnos.length == 1) {
-            confirmarReserva(user, turnos[0]);
-        } else {
+            String[] opcoes = {TurnoUtil.TURNO_ALMOCO, TurnoUtil.TURNO_JANTA};
             new AlertDialog.Builder(this)
-                .setTitle("Escolha o Turno")
-                .setItems(mensagens, (dialog, which) -> confirmarReserva(user, turnos[which]))
-                .setNegativeButton("Cancelar", null)
+                .setTitle("Para qual turno deseja reservar?")
+                .setItems(opcoes, (d, which) -> efetivarReserva(opcoes[which]))
                 .show();
+        } else {
+            efetivarReserva(podeAlmoco ? TurnoUtil.TURNO_ALMOCO : TurnoUtil.TURNO_JANTA);
         }
     }
 
-    private void confirmarReserva(FirebaseUser user, String turno) {
+    private void efetivarReserva(String turno) {
+        FirebaseUser user = mAuth.getCurrentUser();
+        if (user == null) return;
+
         new AlertDialog.Builder(this)
             .setTitle("Confirmar Reserva")
-            .setMessage("Deseja reservar para o " + turno + "?")
-            .setPositiveButton("Confirmar", (dialog, which) -> {
+            .setMessage("Deseja confirmar sua reserva para o " + turno + "?\n⏰ Válida até às " + TurnoUtil.getHoraLimiteRetirada(turno))
+            .setPositiveButton("Sim, Reservar", (dialog, which) -> {
                 Reserva r = new Reserva();
                 r.setUserId(user.getUid());
                 r.setData(dataHoje);
                 r.setNomeUsuario(user.getDisplayName() != null ? user.getDisplayName() : "Usuário");
                 r.setEmailUsuario(user.getEmail());
-                r.setObservacao(edtObservacao.getText() != null ? edtObservacao.getText().toString() : "");
-                r.setStatusReserva("ATIVA");
-                r.setSetor(setorUsuario != null ? setorUsuario : "Não informado");
-                r.setEscolhaPrato(escolhaUsuario != null ? escolhaUsuario : "Não votou");
                 r.setTurno(turno);
+                r.setSetor(setorUsuario != null ? setorUsuario : "Não informado");
+                r.setEscolhaPrato(escolhaUsuario != null ? escolhaUsuario : "Padrão");
+                r.setObservacao(edtObservacao.getText().toString());
                 
                 reservaViewModel.insert(r, () -> {
-                    Toast.makeText(ReservaActivity.this, "Reserva realizada!", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "✅ Reserva concluída com sucesso!", Toast.LENGTH_SHORT).show();
                     edtObservacao.setText("");
-                    enviarNotificacaoReservaSegura(r.getNomeUsuario(), turno, r.getEscolhaPrato());
-                    checkReservaAtiva();
+                    NotificationHelper.notificarNovaReserva(this, "Confirmação", turno, "Sua reserva está garantida.");
                 });
             })
-            .setNegativeButton("Cancelar", null)
+            .setNegativeButton("Voltar", null)
             .show();
     }
 
-    private void enviarNotificacaoReservaSegura(String nome, String turno, String prato) {
-        // Notificar usuário que fez a reserva
-        NotificationHelper.notificarNovaReserva(ReservaActivity.this, 
-            "Você (confirmação)", turno, "✅ Sua reserva foi confirmada!");
-        
-        // Notificar equipe de cozinha/copa
-        database.child("usuarios").addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                for (DataSnapshot userSnapshot : snapshot.getChildren()) {
-                    String cargo = userSnapshot.child("cargo").getValue(String.class);
-                    
-                    // Notificar se cargo contém "COZINHA", "COPEI", "MEIO_OFICIAL" ou "AUXILIAR"
-                    if (cargo != null && (
-                        cargo.contains("COZINHA") || 
-                        cargo.contains("COPEI") || 
-                        cargo.contains("MEIO_OFICIAL") ||
-                        cargo.contains("AUXILIAR") ||
-                        cargo.equals("LIDER_COZINHA"))) {
-                        
-                        NotificationHelper.notificarNovaReserva(ReservaActivity.this, nome, turno, prato);
+    private void carregarReferenciaPlantao(Runnable onComplete) {
+        empresaNode(FirebaseConstants.NODE_CONFIGURACOES).child("plantaoReferencia")
+            .addListenerForSingleValueEvent(new ValueEventListener() {
+                @Override
+                public void onDataChange(@NonNull DataSnapshot snapshot) {
+                    if (snapshot.exists()) {
+                        dataRef = snapshot.child("data").getValue(String.class);
+                        plantaoRef = snapshot.child("plantao").getValue(String.class);
                     }
+                    if (onComplete != null) onComplete.run();
                 }
-            }
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {}
-        });
+                @Override
+                public void onCancelled(@NonNull DatabaseError error) {
+                    android.util.Log.w("ReservaActivity", "Não foi possível carregar referência de plantão: " + error.getMessage());
+                    if (onComplete != null) onComplete.run();
+                }
+            });
     }
 
-    private void cancelarReserva() {
-        if (reservaAtual == null) return;
+    private void atualizarInfoReserva() {
+        if (txtInfoReserva == null) return;
+        if (horarioUsuario == null) {
+            txtInfoReserva.setText("⚠️ Seu horário de trabalho não está configurado. Fale com o administrador.");
+            return;
+        }
+        String h = horarioUsuario.trim();
+        boolean isManha = h.equals("06:00-18:00") || h.equalsIgnoreCase("MANHA") || h.equalsIgnoreCase("MANHÃ");
+        boolean isNoite = h.equals("18:00-06:00") || h.equalsIgnoreCase("NOITE");
+        boolean is5x2   = h.equals("07:00-17:00") || h.equalsIgnoreCase("5X2") || h.equalsIgnoreCase("5x2");
+
+        StringBuilder info = new StringBuilder();
+        if (is5x2) {
+            info.append("🕐 Turno: Segunda a Sexta (07:00–17:00)\n");
+            info.append("🍽️ Refeição: Almoço\n");
+            info.append("⏰ Reservas abertas: 06:00 às 14:00");
+        } else if (isManha) {
+            info.append("🌅 Turno: Manhã (06:00–18:00)\n");
+            if (plantaoUsuario != null)
+                info.append("👥 Seu Plantão: ").append(plantaoUsuario.toUpperCase()).append("\n");
+            info.append(calcularSituacaoHoje()).append("\n");
+            info.append("🍽️ Refeição: Almoço | ⏰ Reserve: 06:00 às 14:00");
+        } else if (isNoite) {
+            info.append("🌙 Turno: Noite (18:00–06:00)\n");
+            if (plantaoUsuario != null)
+                info.append("👥 Seu Plantão: ").append(plantaoUsuario.toUpperCase()).append("\n");
+            info.append(calcularSituacaoHoje()).append("\n");
+            info.append("🍽️ Refeição: Jantar | ⏰ Reserve: 19:00 às 22:00");
+        } else {
+            info.append("ℹ️ ").append(FiltroVisibilidadeCardapio.getDescricaoRegras(horarioUsuario));
+        }
+        txtInfoReserva.setText(info.toString());
+    }
+
+    private String calcularSituacaoHoje() {
+        if (plantaoUsuario == null) return "📅 Plantão não configurado";
+        if (dataRef != null && plantaoRef != null) {
+            String plantaoHoje = FiltroVisibilidadeCardapio.calcularPlantaoNaData(dataRef, plantaoRef, dataHoje);
+            if (FiltroVisibilidadeCardapio.eDiaDoPlantao(plantaoUsuario, plantaoHoje)) {
+                return "✅ Hoje: Seu dia de TRABALHO (Plantão " + plantaoHoje + ")";
+            } else {
+                return "🏠 Hoje: Dia de FOLGA (Trabalha: Plantão " + plantaoHoje + ")";
+            }
+        }
+        return "📅 Referência de plantão não configurada pelo admin";
+    }
+
+    private DatabaseReference empresaNode(String node) {
+        return database.child(FirebaseConstants.NODE_EMPRESAS)
+                .child(EmpresaContext.normalizarEmpresaId(empresaIdAtual))
+                .child(node);
+    }
+
+    private void confirmarCancelamento() {
+        String[] opcoes;
+        if (reservaAlmoco != null && reservaJanta != null) {
+            opcoes = new String[]{"Cancelar Almoço", "Cancelar Jantar"};
+        } else if (reservaAlmoco != null) {
+            opcoes = new String[]{"Cancelar Almoço"};
+        } else {
+            opcoes = new String[]{"Cancelar Jantar"};
+        }
+
         new AlertDialog.Builder(this)
-            .setTitle("Cancelar Reserva")
-            .setMessage("Tem certeza?")
-            .setPositiveButton("Sim", (dialog, which) -> {
-                reservaViewModel.updateStatus(reservaAtual.getId(), "CANCELADA");
-                checkReservaAtiva();
+            .setTitle("Qual reserva deseja cancelar?")
+            .setItems(opcoes, (d, which) -> {
+                Reserva paraCancelar = (opcoes[which].contains("Almoço")) ? reservaAlmoco : reservaJanta;
+                reservaViewModel.updateStatus(paraCancelar.getId(), "CANCELADA");
+                Toast.makeText(this, "Reserva cancelada.", Toast.LENGTH_SHORT).show();
             })
-            .setNegativeButton("Não", null)
+            .setNegativeButton("Voltar", null)
             .show();
     }
 }

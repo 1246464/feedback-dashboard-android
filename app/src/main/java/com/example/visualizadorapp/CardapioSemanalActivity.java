@@ -14,6 +14,8 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.example.visualizadorapp.model.TarefaPreparo;
 import com.example.visualizadorapp.utils.AutoTaskGenerator;
+import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.NotificationHelper;
 import com.example.visualizadorapp.viewmodel.GestaoPreparoViewModel;
 import com.google.firebase.database.DataSnapshot;
@@ -53,6 +55,7 @@ public class CardapioSemanalActivity extends AppCompatActivity {
     private final EditText[] edtSobremesaNoite = new EditText[7];
     
     private final String[] datasProximos7Dias = new String[7];
+    private String empresaIdAtual = EmpresaContext.EMPRESA_PADRAO_ID;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -61,6 +64,11 @@ public class CardapioSemanalActivity extends AppCompatActivity {
 
         database = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/").getReference();
         tarefaViewModel = new ViewModelProvider(this).get(GestaoPreparoViewModel.class);
+        EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
+            empresaIdAtual = EmpresaContext.normalizarEmpresaId(empresaId);
+            tarefaViewModel.configurarEmpresa(empresaIdAtual);
+            carregarCardapiosSemana();
+        });
         
         containerSemanal = findViewById(R.id.containerCardapioSemanal);
         btnSalvarSemana = findViewById(R.id.btnSalvarSemana);
@@ -71,7 +79,6 @@ public class CardapioSemanalActivity extends AppCompatActivity {
 
         calcularDatasProximos7Dias();
         criarFormulariosSemana();
-        carregarCardapiosSemana();
 
         btnSalvarSemana.setOnClickListener(v -> salvarCardapiosSemana());
         btnListaCompras.setOnClickListener(v -> abrirListaCompras());
@@ -79,7 +86,7 @@ public class CardapioSemanalActivity extends AppCompatActivity {
         btnGerarTarefasProximos3Dias.setOnClickListener(v -> gerarTarefasProximos3Dias());
         
         btnVoltarAdmin.setOnClickListener(v -> {
-            finish(); // Volta para a activity anterior (AdminActivity)
+            finish(); 
         });
     }
 
@@ -104,7 +111,6 @@ public class CardapioSemanalActivity extends AppCompatActivity {
             TextView txtDia  = diaView.findViewById(R.id.txtDiaSemana);
             TextView txtData = diaView.findViewById(R.id.txtDataCardapio);
             
-            // Derivar nome e data formatada a partir da data calculada
             try {
                 java.util.Date date = sdfParse.parse(datasProximos7Dias[i]);
                 if (date != null) {
@@ -117,14 +123,12 @@ public class CardapioSemanalActivity extends AppCompatActivity {
                 txtData.setText(datasProximos7Dias[i]);
             }
             
-            // Salvar referências dos EditTexts — TARDE
             edtPrincipal[i]      = diaView.findViewById(R.id.edtPrincipal);
             edtGuarnicao[i]      = diaView.findViewById(R.id.edtGuarnicao);
             edtAcompanhamento[i] = diaView.findViewById(R.id.edtAcompanhamento);
             edtSalada[i]         = diaView.findViewById(R.id.edtSalada);
             edtSobremesa[i]      = diaView.findViewById(R.id.edtSobremesa);
 
-            // Salvar referências dos EditTexts — NOITE
             edtPrincipalNoite[i]      = diaView.findViewById(R.id.edtPrincipalNoite);
             edtGuarnicaoNoite[i]      = diaView.findViewById(R.id.edtGuarnicaoNoite);
             edtAcompanhamentoNoite[i] = diaView.findViewById(R.id.edtAcompanhamentoNoite);
@@ -135,27 +139,15 @@ public class CardapioSemanalActivity extends AppCompatActivity {
         }
     }
 
-    private String formatarDataParaExibicao(String data) {
-        try {
-            SimpleDateFormat sdfOriginal = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
-            SimpleDateFormat sdfFormatado = new SimpleDateFormat("dd/MM/yyyy", Locale.getDefault());
-            Date date = sdfOriginal.parse(data);
-            return date != null ? sdfFormatado.format(date) : data;
-        } catch (Exception e) {
-            return data;
-        }
-    }
-
     private void carregarCardapiosSemana() {
         for (int i = 0; i < 7; i++) {
             final int index = i;
-            database.child("cardapios").child(datasProximos7Dias[i])
+            empresaNode(FirebaseConstants.NODE_CARDAPIOS).child(datasProximos7Dias[i])
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
                         if (!snapshot.exists()) return;
 
-                        // Nova estrutura: cardapios/{date}/tarde e /noite
                         DataSnapshot tarde = snapshot.child("tarde");
                         DataSnapshot noite = snapshot.child("noite");
 
@@ -165,13 +157,6 @@ public class CardapioSemanalActivity extends AppCompatActivity {
                             edtAcompanhamento[index].setText(tarde.child("acompanhamento").getValue(String.class));
                             edtSalada[index].setText(tarde.child("salada").getValue(String.class));
                             edtSobremesa[index].setText(tarde.child("sobremesa").getValue(String.class));
-                        } else if (snapshot.child("pratoPrincipal").exists()) {
-                            // Fallback: estrutura antiga plana
-                            edtPrincipal[index].setText(snapshot.child("pratoPrincipal").getValue(String.class));
-                            edtGuarnicao[index].setText(snapshot.child("guarnicao").getValue(String.class));
-                            edtAcompanhamento[index].setText(snapshot.child("acompanhamento").getValue(String.class));
-                            edtSalada[index].setText(snapshot.child("salada").getValue(String.class));
-                            edtSobremesa[index].setText(snapshot.child("sobremesa").getValue(String.class));
                         }
 
                         if (noite.exists()) {
@@ -193,7 +178,6 @@ public class CardapioSemanalActivity extends AppCompatActivity {
         btnSalvarSemana.setText("Salvando...");
         
         int diasSalvos = 0;
-        StringBuilder cardapiosNovos = new StringBuilder();
         
         for (int i = 0; i < 7; i++) {
             String principal = edtPrincipal[i].getText().toString().trim();
@@ -208,153 +192,122 @@ public class CardapioSemanalActivity extends AppCompatActivity {
             String saladaN = edtSaladaNoite[i].getText().toString().trim();
             String sobremesaN = edtSobremesaNoite[i].getText().toString().trim();
 
-            boolean temTarde = !principal.isEmpty() || !guarnicao.isEmpty() || !acompanhamento.isEmpty()
-                    || !salada.isEmpty() || !sobremesa.isEmpty();
-            boolean temNoite = !principalN.isEmpty() || !guarnicaoN.isEmpty() || !acompanhamentoN.isEmpty()
-                    || !saladaN.isEmpty() || !sobremesaN.isEmpty();
-
-            if (temTarde || temNoite) {
-                if (temTarde) {
-                    Map<String, Object> tarde = new HashMap<>();
-                    tarde.put("pratoPrincipal", principal);
-                    tarde.put("guarnicao", guarnicao);
-                    tarde.put("acompanhamento", acompanhamento);
-                    tarde.put("salada", salada);
-                    tarde.put("sobremesa", sobremesa);
-                    database.child("cardapios").child(datasProximos7Dias[i]).child("tarde").setValue(tarde);
-                }
-
-                if (temNoite) {
-                    Map<String, Object> noite = new HashMap<>();
-                    noite.put("pratoPrincipal", principalN);
-                    noite.put("guarnicao", guarnicaoN);
-                    noite.put("acompanhamento", acompanhamentoN);
-                    noite.put("salada", saladaN);
-                    noite.put("sobremesa", sobremesaN);
-                    database.child("cardapios").child(datasProximos7Dias[i]).child("noite").setValue(noite);
-                }
-
-                diasSalvos++;
-                
-                if (cardapiosNovos.length() > 0) cardapiosNovos.append(", ");
-                try {
-                    SimpleDateFormat sdfDia = new SimpleDateFormat("EEEE", new java.util.Locale("pt", "BR"));
-                    String nomeDia = sdfDia.format(new SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).parse(datasProximos7Dias[i]));
-                    cardapiosNovos.append(nomeDia.substring(0, 1).toUpperCase()).append(nomeDia.substring(1));
-                } catch (Exception e) {
-                    cardapiosNovos.append(datasProximos7Dias[i]);
-                }
+            if (!principal.isEmpty() || !guarnicao.isEmpty() || !acompanhamento.isEmpty() || !salada.isEmpty() || !sobremesa.isEmpty()) {
+                Map<String, Object> tarde = new HashMap<>();
+                tarde.put("pratoPrincipal", principal);
+                tarde.put("guarnicao", guarnicao);
+                tarde.put("acompanhamento", acompanhamento);
+                tarde.put("salada", salada);
+                tarde.put("sobremesa", sobremesa);
+                empresaNode(FirebaseConstants.NODE_CARDAPIOS).child(datasProximos7Dias[i]).child("tarde").setValue(tarde);
             }
+
+            if (!principalN.isEmpty() || !guarnicaoN.isEmpty() || !acompanhamentoN.isEmpty() || !saladaN.isEmpty() || !sobremesaN.isEmpty()) {
+                Map<String, Object> noite = new HashMap<>();
+                noite.put("pratoPrincipal", principalN);
+                noite.put("guarnicao", guarnicaoN);
+                noite.put("acompanhamento", acompanhamentoN);
+                noite.put("salada", saladaN);
+                noite.put("sobremesa", sobremesaN);
+                empresaNode(FirebaseConstants.NODE_CARDAPIOS).child(datasProximos7Dias[i]).child("noite").setValue(noite);
+            }
+            diasSalvos++;
         }
         
         final int totalSalvos = diasSalvos;
-        final String diasCardapio = cardapiosNovos.toString();
-        
-        containerSemanal.postDelayed(() -> {
+        btnSalvarSemana.postDelayed(() -> {
             btnSalvarSemana.setEnabled(true);
             btnSalvarSemana.setText("💾 Salvar Cardápios da Semana");
-            Toast.makeText(this, "✓ " + totalSalvos + " cardápio(s) salvos com sucesso!", Toast.LENGTH_SHORT).show();
-            
-            if (totalSalvos > 0) {
-                NotificationHelper.notificarNovoCardapio(CardapioSemanalActivity.this,
-                    "Novos cardápios disponíveis: " + diasCardapio);
-            }
+            Toast.makeText(this, "✓ " + totalSalvos + " dias processados!", Toast.LENGTH_SHORT).show();
         }, 1000);
     }
     
     private void abrirListaCompras() {
-        Intent intent = new Intent(this, ListaComprasActivity.class);
-        startActivity(intent);
+        startActivity(new Intent(this, ListaComprasActivity.class));
     }
     
     private void abrirVisaoConsolidada() {
-        Intent intent = new Intent(this, VisaoSemanalActivity.class);
-        startActivity(intent);
+        startActivity(new Intent(this, VisaoSemanalActivity.class));
     }
     
     private void gerarTarefasProximos3Dias() {
         btnGerarTarefasProximos3Dias.setEnabled(false);
         btnGerarTarefasProximos3Dias.setText("Gerando...");
         
-        final int[] diasProcessados = {0};
         final int[] tarefasGeradas = {0};
-        
-        // Gerar apenas para os próximos 3 dias (mais urgentes)
+        final int[] diasProcessados = {0};
+
         for (int i = 0; i < 3; i++) {
-            final int diaIndex = i;
+            final String data = datasProximos7Dias[i];
             
-            database.child("cardapios").child(datasProximos7Dias[i])
+            // Primeiro verifica se já existem tarefas para esta data para evitar duplicidade
+            empresaNode(FirebaseConstants.NODE_TAREFAS).orderByChild("dataCardapio").equalTo(data)
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
-                    public void onDataChange(@NonNull DataSnapshot snapshot) {
-                        if (snapshot.exists()) {
-                            String principal = snapshot.child("pratoPrincipal").getValue(String.class);
-                            String guarnicao = snapshot.child("guarnicao").getValue(String.class);
-                            String acompanhamento = snapshot.child("acompanhamento").getValue(String.class);
-                            String salada = snapshot.child("salada").getValue(String.class);
-                            String sobremesa = snapshot.child("sobremesa").getValue(String.class);
-                            
-                            if (principal != null || guarnicao != null || acompanhamento != null || 
-                                salada != null || sobremesa != null) {
-                                
-                                // Gerar tarefas para este dia
-                                List<TarefaPreparo> tarefas = AutoTaskGenerator.gerarTarefasDoCardapio(
-                                    datasProximos7Dias[diaIndex],
-                                    principal != null ? principal : "",
-                                    guarnicao != null ? guarnicao : "",
-                                    acompanhamento != null ? acompanhamento : "",
-                                    salada != null ? salada : "",
-                                    sobremesa != null ? sobremesa : ""
-                                );
-                                
-                                // Inserir no banco de dados local
-                                for (TarefaPreparo tarefa : tarefas) {
-                                    tarefaViewModel.inserirTarefa(tarefa);
+                    public void onDataChange(@NonNull DataSnapshot tasksSnapshot) {
+                        if (tasksSnapshot.exists()) {
+                            // Se já existem tarefas, pula a geração para este dia
+                            finalizarProcessamento(diasProcessados, tarefasGeradas);
+                            return;
+                        }
+
+                        // Se não existem, busca o cardápio para gerar
+                        empresaNode(FirebaseConstants.NODE_CARDAPIOS).child(data).addListenerForSingleValueEvent(new ValueEventListener() {
+                            @Override
+                            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                                if (snapshot.exists()) {
+                                    // Processar Almoço (Tarde)
+                                    DataSnapshot tarde = snapshot.child("tarde");
+                                    if (tarde.exists()) {
+                                        tarefasGeradas[0] += gerarEInserir(data, "tarde", tarde);
+                                    }
+                                    
+                                    // Processar Jantar (Noite)
+                                    DataSnapshot noite = snapshot.child("noite");
+                                    if (noite.exists()) {
+                                        tarefasGeradas[0] += gerarEInserir(data, "noite", noite);
+                                    }
                                 }
-                                
-                                tarefasGeradas[0] += tarefas.size();
+                                finalizarProcessamento(diasProcessados, tarefasGeradas);
                             }
-                        }
-                        
-                        diasProcessados[0]++;
-                        
-                        if (diasProcessados[0] == 3) {
-                            // Terminou de processar os 3 dias
-                            btnGerarTarefasProximos3Dias.setEnabled(true);
-                            btnGerarTarefasProximos3Dias.setText("⚡ Gerar Tarefas (3 dias)");
-                            
-                            if (tarefasGeradas[0] > 0) {
-                                Toast.makeText(CardapioSemanalActivity.this, 
-                                    "✓ " + tarefasGeradas[0] + " tarefas geradas para os próximos 3 dias!", 
-                                    Toast.LENGTH_LONG).show();
-                                
-                                // Enviar notificação usando o helper corrigido
-                                NotificationHelper.notificarTarefasGeradas(
-                                    CardapioSemanalActivity.this,
-                                    "Tarefas Geradas",
-                                    tarefasGeradas[0] + " novas tarefas foram criadas para os próximos 3 dias"
-                                );
-                            } else {
-                                Toast.makeText(CardapioSemanalActivity.this, 
-                                    "⚠ Nenhum cardápio encontrado para os próximos 3 dias", 
-                                    Toast.LENGTH_SHORT).show();
-                            }
-                        }
+                            @Override public void onCancelled(@NonNull DatabaseError error) { finalizarProcessamento(diasProcessados, tarefasGeradas); }
+                        });
                     }
-                    
-                    @Override
-                    public void onCancelled(@NonNull DatabaseError error) {
-                        diasProcessados[0]++;
-                        
-                        if (diasProcessados[0] == 3) {
-                            btnGerarTarefasProximos3Dias.setEnabled(true);
-                            btnGerarTarefasProximos3Dias.setText("⚡ Gerar Tarefas (3 dias)");
-                            Toast.makeText(CardapioSemanalActivity.this, 
-                                "Erro ao carregar cardápios", 
-                                Toast.LENGTH_SHORT).show();
-                        }
-                    }
+                    @Override public void onCancelled(@NonNull DatabaseError error) { finalizarProcessamento(diasProcessados, tarefasGeradas); }
                 });
+        }
+    }
+
+    private DatabaseReference empresaNode(String node) {
+        return database.child(FirebaseConstants.NODE_EMPRESAS)
+                .child(EmpresaContext.normalizarEmpresaId(empresaIdAtual))
+                .child(node);
+    }
+
+    private int gerarEInserir(String data, String turno, DataSnapshot dataSnap) {
+        String p = dataSnap.child("pratoPrincipal").getValue(String.class);
+        String g = dataSnap.child("guarnicao").getValue(String.class);
+        String a = dataSnap.child("acompanhamento").getValue(String.class);
+        String s = dataSnap.child("salada").getValue(String.class);
+        String so = dataSnap.child("sobremesa").getValue(String.class);
+
+        List<TarefaPreparo> tarefas = AutoTaskGenerator.gerarTarefasDoCardapio(data, turno, p, g, a, s, so);
+        for (TarefaPreparo t : tarefas) {
+            tarefaViewModel.inserirTarefa(t);
+        }
+        return tarefas.size();
+    }
+
+    private void finalizarProcessamento(int[] diasProcessados, int[] tarefasGeradas) {
+        diasProcessados[0]++;
+        if (diasProcessados[0] == 3) {
+            btnGerarTarefasProximos3Dias.setEnabled(true);
+            btnGerarTarefasProximos3Dias.setText("⚡ Gerar Tarefas (3 dias)");
+            if (tarefasGeradas[0] > 0) {
+                Toast.makeText(this, "✓ " + tarefasGeradas[0] + " novas tarefas geradas!", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Nenhuma tarefa nova necessária.", Toast.LENGTH_SHORT).show();
+            }
         }
     }
 }

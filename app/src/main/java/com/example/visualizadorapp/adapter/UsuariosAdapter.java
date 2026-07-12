@@ -71,6 +71,7 @@ public class UsuariosAdapter extends RecyclerView.Adapter<UsuariosAdapter.Usuari
         holder.txtNome.setText(usuario.getNome());
         holder.txtEmail.setText(usuario.getEmail());
         holder.txtCargo.setText(usuario.getDescricaoCompleta());
+        holder.btnDeletar.setText(usuario.isAtivo() ? "Desativar" : "Reativar");
 
         holder.btnEditar.setOnClickListener(v -> {
             if (listener != null) {

@@ -29,16 +29,112 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="Para qual turno?"
+            android:text="Enviar para:"
             android:textSize="15sp"
             android:textStyle="bold"/>
 
         <Spinner
-            android:id="@+id/spinnerTurnoDestino"
+            android:id="@+id/spinnerTipoDestinatario"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:minHeight="48dp"/>
+
+        <!-- Visível quando: Plantão inteiro -->
+        <LinearLayout
+            android:id="@+id/layoutPlantao"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginTop="12dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Plantão de destino:"
+                android:textSize="13sp"
+                android:textColor="#666666"/>
+
+            <Spinner
+                android:id="@+id/spinnerTurnoDestino"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:minHeight="48dp"/>
+        </LinearLayout>
+
+        <!-- Visível quando: Cargo específico ou Funcionário específico -->
+        <LinearLayout
+            android:id="@+id/layoutCargo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginTop="12dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Cargo:"
+                android:textSize="13sp"
+                android:textColor="#666666"/>
+
+            <Spinner
+                android:id="@+id/spinnerCargo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:minHeight="48dp"/>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Plantão do cargo:"
+                android:textSize="13sp"
+                android:textColor="#666666"/>
+
+            <Spinner
+                android:id="@+id/spinnerPlantaoCargo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:minHeight="48dp"/>
+        </LinearLayout>
+
+        <!-- Visível quando: Funcionário específico -->
+        <LinearLayout
+            android:id="@+id/layoutFuncionario"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginTop="12dp"
+            android:visibility="gone">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Funcionário:"
+                android:textSize="13sp"
+                android:textColor="#666666"/>
+
+            <Spinner
+                android:id="@+id/spinnerFuncionario"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:minHeight="48dp"/>
+
+            <TextView
+                android:id="@+id/textFuncionarioHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Selecione cargo e plantão primeiro"
+                android:textSize="11sp"
+                android:textColor="#999999"
+                android:visibility="gone"/>
+        </LinearLayout>
 
         <TextView
             android:layout_width="wrap_content"

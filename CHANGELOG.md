@@ -2,6 +2,21 @@
 
 Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 
+## [2.2.0] - 2026-07-07
+
+### Multiempresa e Firebase
+- Telas principais passam a usar o contexto da empresa atual ao ler e gravar dados operacionais.
+- Regras do Firebase reforçadas para lista de compras e movimentações de estoque validarem `empresaId` no registro gravado.
+- Lista de compras agora grava `empresaId` junto aos itens e ao histórico de recebimento.
+
+### Estoque e lista de compras
+- Lista semanal limpa os dados calculados antes de recarregar, evitando itens antigos ao recriar a tela ou trocar de contexto.
+- Estado vazio da lista agora atualiza total, marcados e resumo visual de forma consistente.
+
+### Release
+- Versionamento Android atualizado para `versionName 2.2.0` e `versionCode 22`.
+- Preparado checklist de validação em aparelho para cadastro/login, dashboards, estoque, lista de compras e isolamento entre empresas.
+
 ## [2.1.0] - 2026-03-02
 
 ### 🎉 Sistema de Gestão de Pré-Preparo e Passagem de Turno

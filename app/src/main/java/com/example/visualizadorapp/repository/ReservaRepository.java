@@ -5,23 +5,39 @@ import androidx.lifecycle.LiveData;
 import com.example.visualizadorapp.database.AppDatabase;
 import com.example.visualizadorapp.database.ReservaDao;
 import com.example.visualizadorapp.model.Reserva;
+import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.google.firebase.database.*;
 import java.util.List;
 
 public class ReservaRepository {
     private ReservaDao reservaDao;
     private DatabaseReference firebaseRef;
+    private ValueEventListener firebaseListener;
     
     public ReservaRepository(Application application) {
         AppDatabase database = AppDatabase.getDatabase(application);
         reservaDao = database.reservaDao();
-        firebaseRef = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/")
-                .getReference("reservas");
+        firebaseRef = criarRefEmpresa(EmpresaContext.EMPRESA_PADRAO_ID);
+    }
+
+    public void configurarEmpresa(String empresaId) {
+        if (firebaseRef != null && firebaseListener != null) {
+            firebaseRef.removeEventListener(firebaseListener);
+        }
+        firebaseRef = criarRefEmpresa(empresaId);
+        syncFromFirebase();
+    }
+
+    private DatabaseReference criarRefEmpresa(String empresaId) {
+        return FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL)
+                .getReference(FirebaseConstants.NODE_EMPRESAS)
+                .child(EmpresaContext.normalizarEmpresaId(empresaId))
+                .child(FirebaseConstants.NODE_RESERVAS);
     }
     
     // LiveData operations
     public LiveData<List<Reserva>> getAllReservas() {
-        syncFromFirebase();
         return reservaDao.getAllReservas();
     }
     
@@ -116,10 +132,17 @@ public class ReservaRepository {
     public void updateStatus(int id, String status) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             try {
+                Reserva reserva = reservaDao.getReservaByIdSync(id);
                 reservaDao.updateStatus(id, status);
-                // Nota: Este método não tem acesso à data. Será necessário passar a data como parâmetro
-                // Por enquanto, apenas atualiza no banco local
-                android.util.Log.d("ReservaRepository", "Status atualizado localmente para ID: " + id);
+                if (reserva != null && reserva.getData() != null) {
+                    firebaseRef.child(reserva.getData())
+                            .child(String.valueOf(id))
+                            .child("statusReserva")
+                            .setValue(status)
+                            .addOnFailureListener(e -> android.util.Log.e(
+                                    "FirebaseError",
+                                    "Erro ao atualizar status da reserva: " + e.getMessage()));
+                }
             } catch (Exception e) {
                 android.util.Log.e("ReservaRepository", "Erro ao atualizar status: " + e.getMessage(), e);
             }
@@ -128,26 +151,28 @@ public class ReservaRepository {
     
     // Sync operations
     private void syncFromFirebase() {
-        firebaseRef.addValueEventListener(new ValueEventListener() {
+        firebaseListener = new ValueEventListener() {
             @Override
             public void onDataChange(DataSnapshot snapshot) {
                 AppDatabase.databaseWriteExecutor.execute(() -> {
                     try {
-                        for (DataSnapshot child : snapshot.getChildren()) {
-                            try {
-                                Reserva reserva = child.getValue(Reserva.class);
-                                // Validar dados obrigatórios antes de inserir
-                                if (reserva != null && reserva.getUserId() != null && 
-                                    reserva.getData() != null) {
-                                    reservaDao.insert(reserva);
-                                } else {
-                                    android.util.Log.w("ReservaRepository", 
-                                        "Ignorando reserva inválida do Firebase: " + child.getKey());
+                        reservaDao.deleteAll();
+                        // Firebase structure: reservas/{data}/{id}/{fields}
+                        for (DataSnapshot dateSnap : snapshot.getChildren()) {
+                            for (DataSnapshot reservaSnap : dateSnap.getChildren()) {
+                                try {
+                                    Reserva reserva = reservaSnap.getValue(Reserva.class);
+                                    if (reserva != null && reserva.getUserId() != null &&
+                                        reserva.getData() != null) {
+                                        reservaDao.insert(reserva);
+                                    } else {
+                                        android.util.Log.w("ReservaRepository",
+                                            "Ignorando reserva inválida do Firebase: " + reservaSnap.getKey());
+                                    }
+                                } catch (Exception e) {
+                                    android.util.Log.e("ReservaRepository",
+                                        "Erro ao processar reserva do Firebase: " + e.getMessage(), e);
                                 }
-                            } catch (Exception e) {
-                                android.util.Log.e("ReservaRepository", 
-                                    "Erro ao processar reserva do Firebase: " + e.getMessage(), e);
-                                // Continua processando as outras
                             }
                         }
                     } catch (Exception e) {
@@ -162,7 +187,8 @@ public class ReservaRepository {
                 android.util.Log.e("ReservaRepository", 
                     "Erro ao sincronizar Firebase: " + error.getMessage());
             }
-        });
+        };
+        firebaseRef.addValueEventListener(firebaseListener);
     }
     
     public void deleteOlderThan(String data) {

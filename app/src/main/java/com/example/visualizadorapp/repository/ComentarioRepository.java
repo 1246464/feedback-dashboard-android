@@ -5,6 +5,8 @@ import androidx.lifecycle.LiveData;
 import com.example.visualizadorapp.database.AppDatabase;
 import com.example.visualizadorapp.database.ComentarioDao;
 import com.example.visualizadorapp.model.Comentario;
+import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.google.firebase.database.*;
 import java.util.List;
 
@@ -15,8 +17,15 @@ public class ComentarioRepository {
     public ComentarioRepository(Application application) {
         AppDatabase database = AppDatabase.getDatabase(application);
         comentarioDao = database.comentarioDao();
-        firebaseRef = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/")
-                .getReference("comentarios");
+        firebaseRef = FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL)
+                .getReference(FirebaseConstants.NODE_EMPRESAS)
+                .child(EmpresaContext.EMPRESA_PADRAO_ID)
+                .child(FirebaseConstants.NODE_COMENTARIOS);
+        EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId ->
+                firebaseRef = FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL)
+                        .getReference(FirebaseConstants.NODE_EMPRESAS)
+                        .child(EmpresaContext.normalizarEmpresaId(empresaId))
+                        .child(FirebaseConstants.NODE_COMENTARIOS));
     }
     
     // LiveData operations

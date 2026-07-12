@@ -4,6 +4,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.ListView;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -12,10 +13,16 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.ExcelExportHelper;
 import com.example.visualizadorapp.viewmodel.ComentariosViewModel;
+
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -25,12 +32,15 @@ public class ComentariosActivity extends AppCompatActivity {
     private ComentariosViewModel viewModel;
 
     private Spinner spinnerData;
+    private Button btnExportar;
     private ListView listViewComentarios;
     private TextView txtSemComentarios;
     private ArrayAdapter<String> spinnerAdapter;
     private ArrayAdapter<String> comentariosAdapter;
     private List<String> datasDisponiveis = new ArrayList<>();
     private List<String> comentariosFormatados = new ArrayList<>();
+    private List<ComentariosViewModel.ComentarioItem> comentariosAtuais = new ArrayList<>();
+    private String dataSelecionadaAtual;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -40,12 +50,15 @@ public class ComentariosActivity extends AppCompatActivity {
         viewModel = new ViewModelProvider(this).get(ComentariosViewModel.class);
 
         spinnerData = findViewById(R.id.spinnerDataComentarios);
+        btnExportar = findViewById(R.id.btnExportarComentarios);
         listViewComentarios = findViewById(R.id.listViewComentarios);
         txtSemComentarios = findViewById(R.id.txtSemComentarios);
 
         configurarSpinner();
+        configurarExportacao();
         configurarListView();
         observarViewModel();
+        EmpresaContext.carregarEmpresaIdUsuarioAtual(viewModel::configurarEmpresa);
     }
 
     // -----------------------------------------------------------------------
@@ -78,6 +91,10 @@ public class ComentariosActivity extends AppCompatActivity {
 
         viewModel.getComentarios().observe(this, items -> {
             comentariosFormatados.clear();
+            comentariosAtuais.clear();
+            if (items != null) {
+                comentariosAtuais.addAll(items);
+            }
             SimpleDateFormat sdf = new SimpleDateFormat("HH:mm", Locale.getDefault());
 
             for (ComentariosViewModel.ComentarioItem item : items) {
@@ -120,7 +137,8 @@ public class ComentariosActivity extends AppCompatActivity {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 if (!datasDisponiveis.isEmpty()) {
-                    viewModel.carregarComentarios(datasDisponiveis.get(position));
+                    dataSelecionadaAtual = datasDisponiveis.get(position);
+                    viewModel.carregarComentarios(dataSelecionadaAtual);
                 }
             }
             @Override
@@ -131,6 +149,42 @@ public class ComentariosActivity extends AppCompatActivity {
     private void configurarListView() {
         comentariosAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, comentariosFormatados);
         listViewComentarios.setAdapter(comentariosAdapter);
+    }
+
+    private void configurarExportacao() {
+        btnExportar.setOnClickListener(v -> exportarComentarios());
+    }
+
+    private void exportarComentarios() {
+        if (comentariosAtuais.isEmpty()) {
+            Toast.makeText(this, "Nenhum comentário carregado para exportar", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        try (Workbook workbook = new XSSFWorkbook()) {
+            ExcelExportHelper.adicionarAba(workbook, "Comentarios", montarLinhasComentarios());
+            String destino = ExcelExportHelper.salvarEmDownloads(this, workbook,
+                    "comentarios_" + (dataSelecionadaAtual != null ? dataSelecionadaAtual : "geral"));
+            Toast.makeText(this, "Excel salvo em " + destino, Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Erro ao exportar: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private List<List<String>> montarLinhasComentarios() {
+        List<List<String>> linhas = new ArrayList<>();
+        linhas.add(Arrays.asList("Data", "Horário", "Nível", "Setor", "Comentário"));
+        SimpleDateFormat hora = new SimpleDateFormat("HH:mm", Locale.getDefault());
+        for (ComentariosViewModel.ComentarioItem item : comentariosAtuais) {
+            linhas.add(Arrays.asList(
+                    dataSelecionadaAtual != null ? dataSelecionadaAtual : "",
+                    item.timestamp != null ? hora.format(new Date(item.timestamp)) : "",
+                    item.nivel != null ? item.nivel : "",
+                    item.setor != null ? item.setor : "",
+                    item.comentario != null ? item.comentario : ""
+            ));
+        }
+        return linhas;
     }
 
     // -----------------------------------------------------------------------

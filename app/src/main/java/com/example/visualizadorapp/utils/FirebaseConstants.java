@@ -14,16 +14,24 @@ public final class FirebaseConstants {
 
     // Nós raiz
     public static final String NODE_USUARIOS        = "usuarios";
+    public static final String NODE_FUNCIONARIOS    = "funcionarios";
+    public static final String NODE_EMPRESAS        = "empresas";
+    public static final String NODE_CODIGOS_EMPRESA = "codigosEmpresa";
     public static final String NODE_CARDAPIOS       = "cardapios";
+    public static final String NODE_CARDAPIOS_TURNO = "cardapios_turno";
     public static final String NODE_AVALIACOES      = "avaliacoes";
+    public static final String NODE_ESCOLHAS        = "escolhas";
     public static final String NODE_RESERVAS        = "reservas";
     public static final String NODE_INGREDIENTES    = "ingredientes";
     public static final String NODE_TAREFAS         = "tarefasPreparo";
     public static final String NODE_PASSAGEM_TURNO  = "passagemTurno";
-    public static final String NODE_MUDANCAS        = "mudancasCardapio";
+    public static final String NODE_MUDANCAS        = "mudancas_cardapio";
     public static final String NODE_SUGESTOES       = "sugestoes";
     public static final String NODE_COMENTARIOS     = "comentarios";
     public static final String NODE_CONFIGURACOES   = "configuracoes";
+    public static final String NODE_LISTA_COMPRAS   = "listaCompras";
+    public static final String NODE_MOVIMENTACOES_ESTOQUE = "movimentacoesEstoque";
+    public static final String NODE_PLANEJAMENTO_DESPERDICIO = "planejamentoDesperdicio";
 
     // Campos comuns de usuário
     public static final String FIELD_NOME      = "nome";
@@ -33,6 +41,9 @@ public final class FirebaseConstants {
     public static final String FIELD_HORARIO   = "horario";
     public static final String FIELD_PLANTAO   = "plantao";
     public static final String FIELD_SETOR     = "setor";
+    public static final String FIELD_EMPRESA_ID = "empresaId";
+    public static final String FIELD_EMPRESA_NOME = "empresaNome";
+    public static final String FIELD_CODIGO_CADASTRO = "codigoCadastro";
     public static final String FIELD_TIPO      = "tipo";
     public static final String FIELD_FCM_TOKEN = "fcmToken";
     public static final String FIELD_ATIVO     = "ativo";
@@ -66,6 +77,11 @@ public final class FirebaseConstants {
         return getRef(NODE_USUARIOS);
     }
 
+    /** Referência ao nó /empresas */
+    public static DatabaseReference empresasRef() {
+        return getRef(NODE_EMPRESAS);
+    }
+
     /** Referência ao nó /cardapios */
     public static DatabaseReference cardapiosRef() {
         return getRef(NODE_CARDAPIOS);
@@ -74,6 +90,11 @@ public final class FirebaseConstants {
     /** Referência ao nó /avaliacoes */
     public static DatabaseReference avaliacoesRef() {
         return getRef(NODE_AVALIACOES);
+    }
+
+    /** Referência ao nó /escolhas */
+    public static DatabaseReference escolhasRef() {
+        return getRef(NODE_ESCOLHAS);
     }
 
     /** Referência ao nó /ingredientes */

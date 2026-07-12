@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.example.visualizadorapp.model.Reserva;
+import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.viewmodel.ReservaViewModel;
 
 import java.text.SimpleDateFormat;
@@ -37,7 +38,10 @@ public class ListaReservasActivity extends AppCompatActivity {
         reservaViewModel = new ViewModelProvider(this).get(ReservaViewModel.class);
 
         inicializarComponentes();
-        carregarReservas();
+        EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
+            reservaViewModel.configurarEmpresa(empresaId);
+            carregarReservas();
+        });
     }
 
     private void inicializarComponentes() {

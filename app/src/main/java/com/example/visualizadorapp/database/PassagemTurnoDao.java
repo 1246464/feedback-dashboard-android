@@ -40,7 +40,7 @@ public interface PassagemTurnoDao {
     LiveData<List<PassagemTurno>> getPassagensUrgentes();
     
     @Query("UPDATE passagem_turno SET lida = 1 WHERE id = :id")
-    void marcarComoLida(int id);
+    void marcarComoLida(String id);
     
     @Query("UPDATE passagem_turno SET lida = 1 WHERE turnoDestino = :turno")
     void marcarTodasComoLidas(String turno);

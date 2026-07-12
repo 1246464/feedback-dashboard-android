@@ -17,6 +17,10 @@ public class MudancaCardapioViewModel extends AndroidViewModel {
         super(application);
         repository = new MudancaCardapioRepository(application);
     }
+
+    public void configurarEmpresa(String empresaId) {
+        repository.configurarEmpresa(empresaId);
+    }
     
     // Observar mudanças
     public LiveData<List<MudancaCardapio>> getMudancasPorData(String data) {

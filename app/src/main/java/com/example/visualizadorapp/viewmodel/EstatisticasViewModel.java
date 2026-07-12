@@ -6,6 +6,7 @@ import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
 import com.example.visualizadorapp.model.EstatisticasDados;
+import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
@@ -36,6 +37,7 @@ public class EstatisticasViewModel extends ViewModel {
     }};
 
     private final DatabaseReference db;
+    private String empresaIdAtual = EmpresaContext.EMPRESA_PADRAO_ID;
 
     private final MutableLiveData<List<String>> datasDisponiveis = new MutableLiveData<>(new ArrayList<>());
     private final MutableLiveData<Boolean> carregando = new MutableLiveData<>(false);
@@ -48,6 +50,14 @@ public class EstatisticasViewModel extends ViewModel {
 
     public EstatisticasViewModel() {
         db = FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL).getReference();
+    }
+
+    public void configurarEmpresa(String empresaId) {
+        String empresaNormalizada = EmpresaContext.normalizarEmpresaId(empresaId);
+        if (!empresaNormalizada.equals(empresaIdAtual)) {
+            empresaIdAtual = empresaNormalizada;
+            estatisticas.setValue(null);
+        }
         carregarTotalFuncionarios();
         buscarDatasDisponiveis();
     }
@@ -76,7 +86,7 @@ public class EstatisticasViewModel extends ViewModel {
     // -----------------------------------------------------------------------
 
     private void carregarTotalFuncionarios() {
-        db.child(FirebaseConstants.NODE_USUARIOS)
+        empresaNode(FirebaseConstants.NODE_USUARIOS)
           .addListenerForSingleValueEvent(new ValueEventListener() {
               @Override
               public void onDataChange(@NonNull DataSnapshot snapshot) {
@@ -91,7 +101,7 @@ public class EstatisticasViewModel extends ViewModel {
      * Busca as datas com avaliações disponíveis (últimas 30) e atualiza o LiveData.
      */
     public void buscarDatasDisponiveis() {
-        db.child(FirebaseConstants.NODE_AVALIACOES)
+        empresaNode(FirebaseConstants.NODE_AVALIACOES)
           .limitToLast(30)
           .addListenerForSingleValueEvent(new ValueEventListener() {
               @Override
@@ -118,11 +128,11 @@ public class EstatisticasViewModel extends ViewModel {
         carregando.setValue(true);
         semDados.setValue(false);
 
-        db.child(FirebaseConstants.NODE_AVALIACOES).child(data)
+        empresaNode(FirebaseConstants.NODE_AVALIACOES).child(data)
           .addListenerForSingleValueEvent(new ValueEventListener() {
               @Override
               public void onDataChange(@NonNull DataSnapshot avaliacoesSnap) {
-                  db.child("escolhas").child(data)
+                  empresaNode(FirebaseConstants.NODE_ESCOLHAS).child(data)
                     .addListenerForSingleValueEvent(new ValueEventListener() {
                         @Override
                         public void onDataChange(@NonNull DataSnapshot escolhasSnap) {
@@ -166,7 +176,7 @@ public class EstatisticasViewModel extends ViewModel {
                     historico[0], historico[1], historico[2]);
         };
 
-        db.child(FirebaseConstants.NODE_AVALIACOES).limitToLast(30)
+        empresaNode(FirebaseConstants.NODE_AVALIACOES).limitToLast(30)
           .addListenerForSingleValueEvent(new ValueEventListener() {
               @Override
               public void onDataChange(@NonNull DataSnapshot snapshot) {
@@ -181,7 +191,7 @@ public class EstatisticasViewModel extends ViewModel {
               }
           });
 
-        db.child("escolhas").limitToLast(30)
+        empresaNode(FirebaseConstants.NODE_ESCOLHAS).limitToLast(30)
           .addListenerForSingleValueEvent(new ValueEventListener() {
               @Override
               public void onDataChange(@NonNull DataSnapshot snapshot) {
@@ -196,7 +206,7 @@ public class EstatisticasViewModel extends ViewModel {
               }
           });
 
-        db.child(FirebaseConstants.NODE_CARDAPIOS).limitToLast(30)
+        empresaNode(FirebaseConstants.NODE_CARDAPIOS).limitToLast(30)
           .addListenerForSingleValueEvent(new ValueEventListener() {
               @Override
               public void onDataChange(@NonNull DataSnapshot snapshot) {
@@ -448,5 +458,11 @@ public class EstatisticasViewModel extends ViewModel {
     private String normalizar(String nivel) {
         if (nivel == null) return null;
         return nivel.replaceAll("[^a-zA-Z\u00c0-\u00ff\\s]", "").trim();
+    }
+
+    private DatabaseReference empresaNode(String node) {
+        return db.child(FirebaseConstants.NODE_EMPRESAS)
+                .child(empresaIdAtual)
+                .child(node);
     }
 }

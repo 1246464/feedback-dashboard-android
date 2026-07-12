@@ -67,4 +67,16 @@
         android:textColor="#FFFFFF"
         android:backgroundTint="#6A55A3" />
 
+    <TextView
+        android:id="@+id/txtAcessoEmpresa"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Área da empresa"
+        android:textColor="#777777"
+        android:textSize="12sp"
+        android:padding="12dp"
+        android:clickable="true"
+        android:focusable="true"
+        android:layout_marginTop="20dp" />
+
 </LinearLayout>

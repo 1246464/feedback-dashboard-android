@@ -25,6 +25,15 @@
         android:textColor="#757575"
         android:paddingBottom="8dp"/>
 
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="☀️ Almoço (TARDE)"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:textColor="#1976D2"
+        android:paddingBottom="4dp"/>
+
     <EditText
         android:id="@+id/edtPrincipal"
         android:layout_width="match_parent"
@@ -62,6 +71,63 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:hint="🍮 Sobremesa"
+        android:textSize="14sp"
+        android:inputType="text"/>
+
+    <!-- Separador NOITE -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#BDBDBD"
+        android:layout_marginTop="12dp"
+        android:layout_marginBottom="8dp"/>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="🌙 Jantar (NOITE)"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:textColor="#5C35A0"
+        android:paddingBottom="4dp"/>
+
+    <EditText
+        android:id="@+id/edtPrincipalNoite"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="🍗 Prato principal (NOITE)"
+        android:textSize="14sp"
+        android:inputType="text"/>
+
+    <EditText
+        android:id="@+id/edtGuarnicaoNoite"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="🍖 Guarnição (NOITE)"
+        android:textSize="14sp"
+        android:inputType="text"/>
+
+    <EditText
+        android:id="@+id/edtAcompanhamentoNoite"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="🍚 Acompanhamento (NOITE)"
+        android:textSize="14sp"
+        android:inputType="text"/>
+
+    <EditText
+        android:id="@+id/edtSaladaNoite"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="🥗 Salada (NOITE)"
+        android:textSize="14sp"
+        android:inputType="text"/>
+
+    <EditText
+        android:id="@+id/edtSobremesaNoite"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="🍮 Sobremesa (NOITE)"
         android:textSize="14sp"
         android:inputType="text"/>
 

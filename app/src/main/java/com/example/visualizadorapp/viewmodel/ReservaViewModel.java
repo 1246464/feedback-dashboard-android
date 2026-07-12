@@ -21,6 +21,10 @@ public class ReservaViewModel extends AndroidViewModel {
     public LiveData<List<Reserva>> getAllReservas() {
         return allReservas;
     }
+
+    public void configurarEmpresa(String empresaId) {
+        repository.configurarEmpresa(empresaId);
+    }
     
     public LiveData<List<Reserva>> getReservasByUser(String userId) {
         return repository.getReservasByUser(userId);

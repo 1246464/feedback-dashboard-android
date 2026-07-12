@@ -31,6 +31,36 @@
             android:layout_marginBottom="24dp"
             android:textColor="@android:color/darker_gray" />
 
+        <!-- ===== EMPRESA ===== -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/rounded_background"
+            android:padding="16dp"
+            android:layout_marginBottom="24dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Código da Empresa"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:layout_marginBottom="8dp"
+                android:textColor="@android:color/black" />
+
+            <EditText
+                android:id="@+id/edtCodigoEmpresaCadastro"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:inputType="textCapCharacters"
+                android:hint="Digite o código fornecido pela empresa"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:background="@drawable/edit_text_background" />
+
+        </LinearLayout>
+
         <!-- ===== SEÇÃO 1: DADOS PESSOAIS ===== -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -48,6 +78,18 @@
                 android:textStyle="bold"
                 android:layout_marginBottom="12dp"
                 android:textColor="@android:color/black" />
+
+            <!-- Nome Completo -->
+            <EditText
+                android:id="@+id/edtNome"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:inputType="textPersonName"
+                android:hint="Nome Completo"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:background="@drawable/edit_text_background"
+                android:layout_marginBottom="12dp" />
 
             <!-- Email -->
             <EditText

@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="MenuGestor organiza cardápios, estoque, compras e rotina da cozinha em um só lugar.">
+  <title>MenuGestor - Gestão para cozinhas profissionais</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#inicio" aria-label="MenuGestor">
+      <span class="brand-mark">M</span>
+      <span>MenuGestor</span>
+    </a>
+    <nav class="nav" aria-label="Principal">
+      <a href="#produto">Produto</a>
+      <a href="#planos">Planos</a>
+      <a href="#checkout">Assinar</a>
+    </nav>
+    <a class="top-cta" href="#checkout">Começar agora</a>
+  </header>
+
+  <main id="inicio">
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">Gestão para cozinhas profissionais</p>
+        <h1>Controle cardápios, estoque, compras e equipe sem bagunça.</h1>
+        <p class="hero-text">
+          Um sistema simples para restaurantes, cozinhas industriais e refeitórios organizarem a operação em tempo real, com dados separados por empresa.
+        </p>
+        <div class="hero-actions">
+          <a class="button primary" href="#planos">Ver planos</a>
+          <a class="button secondary" href="#checkout">Contratar agora</a>
+        </div>
+        <dl class="hero-metrics" aria-label="Resumo do produto">
+          <div>
+            <dt>Multiempresa</dt>
+            <dd>cada cliente isolado</dd>
+          </div>
+          <div>
+            <dt>Compra semanal</dt>
+            <dd>sugestões automáticas</dd>
+          </div>
+          <div>
+            <dt>Código único</dt>
+            <dd>liberado após pagamento</dd>
+          </div>
+        </dl>
+      </div>
+
+      <div class="product-showcase" aria-label="Prévia do aplicativo MenuGestor">
+        <img class="showcase-main" src="../screenshots/painel_admin.jpg" alt="Painel administrativo do MenuGestor">
+        <div class="floating-panel">
+          <span class="panel-label">Assinatura ativa</span>
+          <strong id="heroCode">MG-7842-ALFA</strong>
+          <small>Código usado para criar a empresa dentro do app.</small>
+        </div>
+      </div>
+    </section>
+
+    <section id="produto" class="section product-section">
+      <div class="section-heading">
+        <p class="eyebrow">Como funciona</p>
+        <h2>O cliente assina, recebe um código e ativa a própria empresa no app.</h2>
+        <p>O site pode ser integrado depois com Mercado Pago, Stripe, Asaas ou outro gateway. Nesta versão, o pagamento é simulado para validar o fluxo comercial.</p>
+      </div>
+
+      <div class="steps-grid">
+        <article>
+          <span>01</span>
+          <h3>Escolha do plano</h3>
+          <p>O cliente escolhe a mensalidade conforme tamanho da operação e recursos necessários.</p>
+        </article>
+        <article>
+          <span>02</span>
+          <h3>Cadastro da empresa</h3>
+          <p>Responsável, CNPJ, WhatsApp e nome da empresa ficam preparados para criar a conta.</p>
+        </article>
+        <article>
+          <span>03</span>
+          <h3>Pagamento simulado</h3>
+          <p>A tela imita cartão ou Pix para demonstrar a experiência antes da integração real.</p>
+        </article>
+        <article>
+          <span>04</span>
+          <h3>Código de ativação</h3>
+          <p>Após a confirmação, o cliente recebe o código para usar no cadastro da empresa no app.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section screens-section" aria-label="Telas do aplicativo">
+      <div class="screen-copy">
+        <p class="eyebrow">Produto pronto para demonstrar</p>
+        <h2>Telas reais ajudam o cliente a entender o valor antes de assinar.</h2>
+        <p>Use os prints para mostrar a rotina: publicação de cardápio, painel administrativo, estoque, lista de compras e operação por cargo.</p>
+      </div>
+      <div class="screen-strip">
+        <img src="../screenshots/cardapio_dia.jpg" alt="Tela de cardápio do dia">
+        <img src="../screenshots/atualizar_cardapio.jpg" alt="Tela para atualizar cardápio">
+      </div>
+    </section>
+
+    <section id="planos" class="section pricing-section">
+      <div class="section-heading compact">
+        <p class="eyebrow">Planos</p>
+        <h2>Mensalidade simples para começar a vender.</h2>
+      </div>
+
+      <div class="pricing-grid">
+        <article class="price-card">
+          <h3>Inicial</h3>
+          <p class="price">R$ 149<span>/mês</span></p>
+          <p>Para operações pequenas saindo das planilhas.</p>
+          <ul>
+            <li>Cardápio do dia</li>
+            <li>Usuários básicos</li>
+            <li>Reservas e sugestões</li>
+          </ul>
+          <button class="button secondary plan-button" type="button" data-plan="Inicial" data-price="149">Assinar Inicial</button>
+        </article>
+        <article class="price-card featured">
+          <p class="tag">Mais indicado</p>
+          <h3>Profissional</h3>
+          <p class="price">R$ 297<span>/mês</span></p>
+          <p>Para cozinhas que precisam controlar rotina e estoque.</p>
+          <ul>
+            <li>Estoque e lista de compras</li>
+            <li>Dashboards por cargo</li>
+            <li>Multiempresa</li>
+          </ul>
+          <button class="button primary plan-button" type="button" data-plan="Profissional" data-price="297">Assinar Profissional</button>
+        </article>
+        <article class="price-card">
+          <h3>Operação</h3>
+          <p class="price">R$ 497<span>/mês</span></p>
+          <p>Para empresas com mais usuários e suporte próximo.</p>
+          <ul>
+            <li>Treinamento da equipe</li>
+            <li>Acompanhamento mensal</li>
+            <li>Prioridade no suporte</li>
+          </ul>
+          <button class="button secondary plan-button" type="button" data-plan="Operação" data-price="497">Assinar Operação</button>
+        </article>
+      </div>
+    </section>
+
+    <section id="checkout" class="checkout-section">
+      <div class="checkout-copy">
+        <p class="eyebrow">Contratação</p>
+        <h2>Cadastre a empresa e simule o pagamento.</h2>
+        <p>Depois da confirmação, o site gera o código que será usado no app para liberar a criação da empresa.</p>
+
+        <div class="checkout-summary" aria-live="polite">
+          <span>Plano selecionado</span>
+          <strong id="selectedPlan">Profissional</strong>
+          <small><span id="selectedPrice">R$ 297</span>/mês</small>
+        </div>
+      </div>
+
+      <form id="checkoutForm" class="checkout-form">
+        <fieldset>
+          <legend>Dados da empresa</legend>
+          <label>
+            Nome da empresa
+            <input id="companyName" name="companyName" type="text" placeholder="Ex: Restaurante Sabor Central" required>
+          </label>
+          <label>
+            CNPJ
+            <input id="companyDocument" name="companyDocument" type="text" inputmode="numeric" placeholder="00.000.000/0001-00" required>
+          </label>
+          <label>
+            Cidade
+            <input id="companyCity" name="companyCity" type="text" placeholder="Ex: São Paulo" required>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Responsável</legend>
+          <label>
+            Nome completo
+            <input id="ownerName" name="ownerName" type="text" placeholder="Nome do responsável" required>
+          </label>
+          <label>
+            E-mail
+            <input id="ownerEmail" name="ownerEmail" type="email" placeholder="email@empresa.com" required>
+          </label>
+          <label>
+            WhatsApp
+            <input id="ownerPhone" name="ownerPhone" type="tel" placeholder="(00) 00000-0000" required>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Pagamento simulado</legend>
+          <div class="payment-tabs" role="radiogroup" aria-label="Forma de pagamento">
+            <label>
+              <input type="radio" name="paymentMethod" value="Cartão" checked>
+              Cartão
+            </label>
+            <label>
+              <input type="radio" name="paymentMethod" value="Pix">
+              Pix
+            </label>
+          </div>
+          <label>
+            Número do cartão ou chave Pix
+            <input id="paymentReference" name="paymentReference" type="text" placeholder="Use qualquer valor para simular" required>
+          </label>
+          <p class="form-note">Ambiente demonstrativo. Nenhuma cobrança será realizada.</p>
+        </fieldset>
+
+        <button class="button primary submit-button" type="submit">Simular pagamento e gerar código</button>
+      </form>
+    </section>
+
+    <section id="activationResult" class="result-section hidden" aria-live="polite">
+      <div>
+        <p class="eyebrow">Pagamento aprovado</p>
+        <h2>Código de ativação gerado.</h2>
+        <p>Envie este código para o cliente usar no cadastro da empresa dentro do app MenuGestor.</p>
+      </div>
+      <div class="code-card">
+        <span>Código da empresa</span>
+        <strong id="activationCode">MG-0000-TEST</strong>
+        <button id="copyCode" class="button secondary" type="button">Copiar código</button>
+      </div>
+      <div class="receipt-card">
+        <h3>Resumo da contratação</h3>
+        <p id="receiptText">Plano Profissional confirmado para a empresa.</p>
+      </div>
+    </section>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>

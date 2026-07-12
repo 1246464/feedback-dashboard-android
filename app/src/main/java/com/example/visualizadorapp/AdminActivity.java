@@ -14,6 +14,8 @@ import com.example.visualizadorapp.model.MudancaCardapio;
 import com.example.visualizadorapp.model.PassagemTurno;
 import com.example.visualizadorapp.model.TarefaPreparo;
 import com.example.visualizadorapp.utils.AutoTaskGenerator;
+import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.NotificationHelper;
 import com.example.visualizadorapp.viewmodel.AdminViewModel;
 import com.example.visualizadorapp.viewmodel.GestaoPreparoViewModel;
@@ -31,6 +33,7 @@ import java.util.Map;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import java.util.UUID;
 
 public class AdminActivity extends AppCompatActivity {
     private EditText edtPrincipal, edtAcompanhamento, edtSalada, edtSobremesa, edtGuarnicao;
@@ -38,6 +41,7 @@ public class AdminActivity extends AppCompatActivity {
     private Button btnSalvar, btnSair, btnLimpar, btnVoltar;
     private DatabaseReference database;
     private String dataHoje;
+    private String empresaIdAtual = EmpresaContext.EMPRESA_PADRAO_ID;
 
     // ViewModels
     private AdminViewModel adminViewModel;
@@ -87,6 +91,8 @@ public class AdminActivity extends AppCompatActivity {
         Button btnDashboardPreparo = findViewById(R.id.btnDashboardPreparo);
         Button btnListaReservas = findViewById(R.id.btnListaReservas);
         Button btnGerenciarUsuarios = findViewById(R.id.btnGerenciarUsuarios);
+        Button btnGerenciarSugestoes = findViewById(R.id.btnGerenciarSugestoes);
+        Button btnCodigoEmpresa = findViewById(R.id.btnCodigoEmpresa);
         
         // Inicializar ViewModels
         adminViewModel = new ViewModelProvider(this).get(AdminViewModel.class);
@@ -94,8 +100,14 @@ public class AdminActivity extends AppCompatActivity {
         mudancaCardapioViewModel = new ViewModelProvider(this).get(MudancaCardapioViewModel.class);
         passagemTurnoViewModel = new ViewModelProvider(this).get(PassagemTurnoViewModel.class);
 
-        // Iniciar listeners do AdminViewModel
-        adminViewModel.iniciarListeners(dataHoje);
+        EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
+            empresaIdAtual = EmpresaContext.normalizarEmpresaId(empresaId);
+            adminViewModel.configurarEmpresa(empresaIdAtual);
+            gestaoPreparoViewModel.configurarEmpresa(empresaIdAtual);
+            mudancaCardapioViewModel.configurarEmpresa(empresaIdAtual);
+            passagemTurnoViewModel.configurarEmpresa(empresaIdAtual);
+            adminViewModel.iniciarListeners(dataHoje);
+        });
 
         // Observar cardápio via ViewModel
         adminViewModel.getCardapio().observe(this, c -> {
@@ -180,6 +192,15 @@ public class AdminActivity extends AppCompatActivity {
             startActivity(new Intent(AdminActivity.this, GerenciarUsuariosActivity.class));
         });
 
+        btnGerenciarSugestoes.setOnClickListener(v -> {
+            startActivity(new Intent(AdminActivity.this, SugestoesActivity.class));
+        });
+
+        btnCodigoEmpresa.setOnClickListener(v -> abrirDialogCodigoEmpresa());
+
+        Button btnPublicarAtualizacao = findViewById(R.id.btnPublicarAtualizacao);
+        btnPublicarAtualizacao.setOnClickListener(v -> abrirDialogPublicarAtualizacao());
+
         Button btnConfigurarPlantao = findViewById(R.id.btnConfigurarPlantao);
         btnConfigurarPlantao.setOnClickListener(v -> abrirDialogConfigurarPlantao());
 
@@ -232,7 +253,7 @@ public class AdminActivity extends AppCompatActivity {
         cardapio.put("guarnicao", guarnicao);
 
         // Salva em /tarde (nova estrutura) — compatível com filtros de plantão
-        database.child("cardapios").child(dataHoje).child("tarde").setValue(cardapio).addOnSuccessListener(aVoid -> {
+        empresaNode(FirebaseConstants.NODE_CARDAPIOS).child(dataHoje).child("tarde").setValue(cardapio).addOnSuccessListener(aVoid -> {
                 // ========== INTEGRAÇÃO AUTOMÁTICA ==========
                 processarIntegracaoAutomatica(
                     pratoPrincipal, guarnicao, acompanhamento, salada, sobremesa,
@@ -244,17 +265,6 @@ public class AdminActivity extends AppCompatActivity {
                 Toast.makeText(this, "Erro ao salvar: " + e.getMessage(), Toast.LENGTH_SHORT).show());
     }
     
-    /**
-     * Processa toda a lógica de integração automática:
-     * 1. Detecta mudanças no cardápio
-     * 2. Registra histórico de mudanças
-     * 3. Gera tarefas de preparo automaticamente
-     * 4. Cria passagem de turno
-     * 5. Envia notificações
-     *
-     * Os valores "anterior*" devem ser capturados ANTES do setValue para garantir
-     * que a comparação seja feita contra o estado real pré-edição.
-     */
     private void processarIntegracaoAutomatica(
             String pratoPrincipal,
             String guarnicao,
@@ -305,9 +315,9 @@ public class AdminActivity extends AppCompatActivity {
             houveMudanca = true;
         }
         
-        // 2. GERAR TAREFAS AUTOMATICAMENTE
+        // 2. GERAR TAREFAS AUTOMATICAMENTE (CORRIGIDO: 7 ARGUMENTOS)
         List<TarefaPreparo> tarefasGeradas = AutoTaskGenerator.gerarTarefasDoCardapio(
-            dataHoje, pratoPrincipal, guarnicao, acompanhamento, salada, sobremesa
+            dataHoje, "tarde", pratoPrincipal, guarnicao, acompanhamento, salada, sobremesa
         );
         
         for (TarefaPreparo tarefa : tarefasGeradas) {
@@ -333,9 +343,6 @@ public class AdminActivity extends AppCompatActivity {
             Toast.LENGTH_LONG).show();
     }
     
-    /**
-     * Registra mudança no histórico
-     */
     private void registrarMudanca(String itemAlterado, String valorAnterior, 
                                   String valorNovo, String usuario) {
         MudancaCardapio mudanca = new MudancaCardapio();
@@ -350,9 +357,6 @@ public class AdminActivity extends AppCompatActivity {
         mudancaCardapioViewModel.inserirMudanca(mudanca);
     }
     
-    /**
-     * Cria passagem de turno alertando sobre mudanças
-     */
     private void criarPassagemTurnoAutomatica(String mensagem) {
         PassagemTurno passagem = new PassagemTurno();
         passagem.setData(dataHoje);
@@ -367,43 +371,105 @@ public class AdminActivity extends AppCompatActivity {
         passagemTurnoViewModel.inserirPassagem(passagem);
     }
     
-    /**
-     * Envia notificação push via Firebase Cloud Messaging
-     */
     private void enviarNotificacaoMudanca(String titulo, String corpo) {
-        // Enviar para tópico "kitchen_staff"
         try {
             Map<String, String> data = new HashMap<>();
             data.put("tipo", "mudanca_cardapio");
             data.put("data", dataHoje);
             data.put("titulo", titulo);
             data.put("mensagem", corpo);
-            
-            // Publicar no tópico
-            database.child("notifications").child("mudancas").push().setValue(data);
-            
-            // Enviar notificação local também
+            empresaNode("notifications").child("mudancas").push().setValue(data);
             NotificationHelper.notificarMudancaCardapio(this, corpo);
-            
-            Log.d("AdminActivity", "Notificação enviada: " + titulo);
         } catch (Exception e) {
             Log.e("AdminActivity", "Erro ao enviar notificação: " + e.getMessage());
         }
     }
 
+    private DatabaseReference empresaNode(String node) {
+        return database.child(FirebaseConstants.NODE_EMPRESAS)
+                .child(EmpresaContext.normalizarEmpresaId(empresaIdAtual))
+                .child(node);
+    }
+
+    private void abrirDialogCodigoEmpresa() {
+        DatabaseReference empresaRef = database.child(FirebaseConstants.NODE_EMPRESAS)
+                .child(EmpresaContext.normalizarEmpresaId(empresaIdAtual));
+
+        empresaRef.addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(DataSnapshot snapshot) {
+                String codigoAtual = snapshot.child(FirebaseConstants.FIELD_CODIGO_CADASTRO).getValue(String.class);
+                String nomeEmpresa = snapshot.child(FirebaseConstants.FIELD_EMPRESA_NOME).getValue(String.class);
+                if (nomeEmpresa == null || nomeEmpresa.trim().isEmpty()) {
+                    nomeEmpresa = snapshot.child("nome").getValue(String.class);
+                }
+                if (codigoAtual != null && !codigoAtual.trim().isEmpty()) {
+                    mostrarDialogCodigoExistente(codigoAtual.trim());
+                } else {
+                    gerarCodigoEmpresaAntiga(empresaRef, nomeEmpresa);
+                }
+            }
+
+            @Override
+            public void onCancelled(DatabaseError error) {
+                Toast.makeText(AdminActivity.this, "Não foi possível carregar a empresa.", Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void mostrarDialogCodigoExistente(String codigo) {
+        new AlertDialog.Builder(this)
+                .setTitle("Código da empresa")
+                .setMessage("Use este código no cadastro dos usuários:\n\n" + codigo)
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    private void gerarCodigoEmpresaAntiga(DatabaseReference empresaRef, String nomeEmpresa) {
+        String codigo = gerarCodigoCadastroEmpresa(nomeEmpresa);
+        long agora = System.currentTimeMillis();
+
+        Map<String, Object> codigoEmpresa = new HashMap<>();
+        codigoEmpresa.put(FirebaseConstants.FIELD_EMPRESA_ID, empresaIdAtual);
+        codigoEmpresa.put(FirebaseConstants.FIELD_EMPRESA_NOME,
+                nomeEmpresa != null && !nomeEmpresa.trim().isEmpty()
+                        ? nomeEmpresa.trim() : EmpresaContext.EMPRESA_PADRAO_NOME);
+        codigoEmpresa.put("ativo", true);
+        codigoEmpresa.put("criadoEm", agora);
+        if (FirebaseAuth.getInstance().getCurrentUser() != null) {
+            codigoEmpresa.put("criadoPor", FirebaseAuth.getInstance().getCurrentUser().getUid());
+        }
+
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("/" + FirebaseConstants.NODE_EMPRESAS + "/" + empresaIdAtual
+                + "/" + FirebaseConstants.FIELD_CODIGO_CADASTRO, codigo);
+        updates.put("/" + FirebaseConstants.NODE_CODIGOS_EMPRESA + "/" + codigo, codigoEmpresa);
+
+        database.updateChildren(updates)
+                .addOnSuccessListener(v -> mostrarDialogCodigoExistente(codigo))
+                .addOnFailureListener(e -> Toast.makeText(this,
+                        "Erro ao gerar código: " + e.getMessage(), Toast.LENGTH_LONG).show());
+    }
+
+    private String gerarCodigoCadastroEmpresa(String nomeEmpresa) {
+        String base = nomeEmpresa == null ? "EMP" : nomeEmpresa
+                .toUpperCase(Locale.ROOT)
+                .replaceAll("[^A-Z0-9]", "");
+        if (base.length() > 4) base = base.substring(0, 4);
+        if (base.length() < 3) base = "EMP";
+        String sufixo = UUID.randomUUID().toString()
+                .replace("-", "")
+                .substring(0, 6)
+                .toUpperCase(Locale.ROOT);
+        return base + sufixo;
+    }
+
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        // Firebase listeners are managed by AdminViewModel — no manual cleanup needed here
     }
 
-    /**
-     * Abre diálogo para configurar a referência de plantão no Firebase.
-     * O admin informa uma data e qual plantão (A ou B) estava em serviço nessa data.
-     * O sistema usa essa referência para calcular automaticamente qual plantão trabalha em cada dia.
-     */
     private void abrirDialogConfigurarPlantao() {
-        // Usar um LinearLayout dinâmico para o dialog
         android.widget.LinearLayout layout = new android.widget.LinearLayout(this);
         layout.setOrientation(android.widget.LinearLayout.VERTICAL);
         layout.setPadding(48, 32, 48, 16);
@@ -434,8 +500,7 @@ public class AdminActivity extends AppCompatActivity {
         rgPlantao.setPadding(0, 12, 0, 0);
         layout.addView(rgPlantao);
 
-        // Carregar valor atual do Firebase
-        database.child("configuracoes").child("plantaoReferencia")
+        empresaNode(FirebaseConstants.NODE_CONFIGURACOES).child("plantaoReferencia")
             .addListenerForSingleValueEvent(new ValueEventListener() {
                 @Override
                 public void onDataChange(DataSnapshot snap) {
@@ -463,11 +528,80 @@ public class AdminActivity extends AppCompatActivity {
                 Map<String, Object> ref = new HashMap<>();
                 ref.put("data", data);
                 ref.put("plantao", plantao);
-                database.child("configuracoes").child("plantaoReferencia").setValue(ref)
+                empresaNode(FirebaseConstants.NODE_CONFIGURACOES).child("plantaoReferencia").setValue(ref)
                     .addOnSuccessListener(v2 -> Toast.makeText(this,
                         "✓ Referência salva: " + data + " = Plantão " + plantao, Toast.LENGTH_SHORT).show())
                     .addOnFailureListener(e -> Toast.makeText(this,
                         "Erro ao salvar: " + e.getMessage(), Toast.LENGTH_SHORT).show());
+            })
+            .setNegativeButton("Cancelar", null)
+            .show();
+    }
+
+    private void abrirDialogPublicarAtualizacao() {
+        android.view.LayoutInflater inflater = android.view.LayoutInflater.from(this);
+        android.view.View view = inflater.inflate(android.R.layout.activity_list_item, null);
+
+        android.widget.LinearLayout layout = new android.widget.LinearLayout(this);
+        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+        layout.setPadding(48, 32, 48, 16);
+
+        final EditText edtVersionCode = new EditText(this);
+        edtVersionCode.setHint("versionCode (ex: 2)");
+        edtVersionCode.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        layout.addView(edtVersionCode);
+
+        final EditText edtVersionName = new EditText(this);
+        edtVersionName.setHint("versionName (ex: 1.1)");
+        layout.addView(edtVersionName);
+
+        final EditText edtDownloadUrl = new EditText(this);
+        edtDownloadUrl.setHint("URL de download do APK");
+        layout.addView(edtDownloadUrl);
+
+        final android.widget.CheckBox chkObrigatorio = new android.widget.CheckBox(this);
+        chkObrigatorio.setText("Atualização obrigatória");
+        layout.addView(chkObrigatorio);
+
+        // Carregar valores atuais
+        database.child("configuracoes").child("versao")
+            .addListenerForSingleValueEvent(new ValueEventListener() {
+                @Override
+                public void onDataChange(@androidx.annotation.NonNull DataSnapshot snapshot) {
+                    if (snapshot.child("versionCode").getValue(Long.class) != null)
+                        edtVersionCode.setText(String.valueOf(snapshot.child("versionCode").getValue(Long.class)));
+                    if (snapshot.child("versionName").getValue(String.class) != null)
+                        edtVersionName.setText(snapshot.child("versionName").getValue(String.class));
+                    if (snapshot.child("downloadUrl").getValue(String.class) != null)
+                        edtDownloadUrl.setText(snapshot.child("downloadUrl").getValue(String.class));
+                    if (Boolean.TRUE.equals(snapshot.child("obrigatorio").getValue(Boolean.class)))
+                        chkObrigatorio.setChecked(true);
+                }
+                @Override
+                public void onCancelled(@androidx.annotation.NonNull DatabaseError error) {}
+            });
+
+        new AlertDialog.Builder(this)
+            .setTitle("📦 Publicar nova versão")
+            .setView(layout)
+            .setPositiveButton("Salvar", (d, w) -> {
+                String codeStr = edtVersionCode.getText().toString().trim();
+                String name = edtVersionName.getText().toString().trim();
+                String url = edtDownloadUrl.getText().toString().trim();
+                if (codeStr.isEmpty() || url.isEmpty()) {
+                    Toast.makeText(this, "Preencha o versionCode e a URL.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Map<String, Object> versao = new HashMap<>();
+                versao.put("versionCode", Long.parseLong(codeStr));
+                versao.put("versionName", name);
+                versao.put("downloadUrl", url);
+                versao.put("obrigatorio", chkObrigatorio.isChecked());
+                database.child("configuracoes").child("versao").setValue(versao)
+                    .addOnSuccessListener(v -> Toast.makeText(this,
+                        "✅ Versão publicada! Usuários serão notificados ao abrir o app.", Toast.LENGTH_LONG).show())
+                    .addOnFailureListener(e -> Toast.makeText(this,
+                        "Erro: " + e.getMessage(), Toast.LENGTH_SHORT).show());
             })
             .setNegativeButton("Cancelar", null)
             .show();

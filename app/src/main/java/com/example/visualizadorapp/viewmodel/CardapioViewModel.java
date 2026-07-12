@@ -21,6 +21,10 @@ public class CardapioViewModel extends AndroidViewModel {
     public LiveData<List<Cardapio>> getAllCardapios() {
         return allCardapios;
     }
+
+    public void configurarEmpresa(String empresaId) {
+        repository.configurarEmpresa(empresaId);
+    }
     
     public LiveData<Cardapio> getCardapioByData(String data) {
         return repository.getCardapioByData(data);

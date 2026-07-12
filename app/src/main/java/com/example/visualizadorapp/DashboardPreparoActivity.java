@@ -13,10 +13,13 @@ import androidx.cardview.widget.CardView;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.example.visualizadorapp.model.CardapioTurno;
+import com.example.visualizadorapp.model.Ingrediente;
+import com.example.visualizadorapp.model.PassagemTurno;
 import com.example.visualizadorapp.repository.CardapioTurnoRepository;
 import com.example.visualizadorapp.repository.FuncionarioRepository;
 import com.example.visualizadorapp.utils.NotificationHelper;
 import com.example.visualizadorapp.viewmodel.CardapiosViewModel;
+import com.example.visualizadorapp.viewmodel.CardapiosViewModelFactory;
 import com.example.visualizadorapp.viewmodel.GestaoPreparoViewModel;
 import com.example.visualizadorapp.viewmodel.IngredienteViewModel;
 import com.example.visualizadorapp.viewmodel.MudancaCardapioViewModel;
@@ -182,7 +185,7 @@ public class DashboardPreparoActivity extends AppCompatActivity {
                 int total = ingredientes.size();
                 int faltando = 0;
                 
-                for (var ing : ingredientes) {
+                for (Ingrediente ing : ingredientes) {
                     if ("FALTANDO".equals(ing.getStatus()) || "PARCIAL".equals(ing.getStatus())) {
                         faltando++;
                     }
@@ -208,7 +211,7 @@ public class DashboardPreparoActivity extends AppCompatActivity {
                 int total = passagens.size();
                 int novas = 0;
                 
-                for (var passagem : passagens) {
+                for (PassagemTurno passagem : passagens) {
                     if (!passagem.isLida()) {
                         novas++;
                     }

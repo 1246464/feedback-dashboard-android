@@ -4,8 +4,11 @@ import android.app.AlertDialog;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
+import android.util.Log;
+import android.util.Patterns;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -22,8 +25,11 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.example.visualizadorapp.adapter.UsuariosAdapter;
 import com.example.visualizadorapp.model.Cargo;
 import com.example.visualizadorapp.model.Usuario;
+import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.ValidadorCPF;
 import com.example.visualizadorapp.utils.ValidadorTelefone;
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.FirebaseOptions;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
@@ -38,78 +44,108 @@ import java.util.Map;
 
 public class GerenciarUsuariosActivity extends AppCompatActivity implements UsuariosAdapter.OnUsuarioActionListener {
 
+    private static final String PERFIL_FUNCIONARIO = "FUNCIONARIO";
+    private static final String[] CARGOS_FUNCIONARIOS = {
+            "GERENTE", "TECNICA", "LIDER_COZINHA", "COZINHEIRO", "AUXILIAR",
+            "MEIO_OFICIAL_PLANTAO", "MEIO_OFICIAL_5X2", "ESTOQUISTA",
+            "COPEIRA", "COPEIRA_5X2", "COPEIRO_NOTURNO"
+    };
+    private static final String[] SETORES_PADRAO = {
+            "Cozinha", "Copa", "Estoque", "MATERNIDADE", "SAMU",
+            "Zoonoses", "Hemade", "GCM", "Autarquia", "PS Central"
+    };
+    private static final String[] TURNOS_PADRAO = {"MANHA", "NOITE", "5X2"};
+    private static final String[] PLANTOES_PADRAO = {"Nenhum", "Plantão A", "Plantão B"};
+    private static final String[] HORARIOS_PADRAO = {
+            "06:00-18:00 (Manhã)", "18:00-06:00 (Noite)", "07:00-17:00 (5x2)"
+    };
+
     private RecyclerView recyclerUsuarios;
     private ProgressBar progressBar;
-    private TextView txtSemUsuarios;
+    private TextView txtSemUsuarios, txtEmpresaFuncionarios;
     private Button btnAdicionarUsuario, btnVoltar;
 
     private UsuariosAdapter adapter;
     private List<Usuario> listaUsuarios;
     private DatabaseReference usuariosRef;
-    private FirebaseAuth auth;
+    private DatabaseReference funcionariosRef;
+    private DatabaseReference funcionariosEmpresaRef;
     private ValueEventListener usuariosListener;
+    private boolean usandoFallbackFuncionariosGlobal = false;
+    private String empresaIdAtual = EmpresaContext.EMPRESA_PADRAO_ID;
+    private String empresaNomeAtual = EmpresaContext.EMPRESA_PADRAO_NOME;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_gerenciar_usuarios);
 
-        // Inicializar Firebase
-        auth = FirebaseAuth.getInstance();
+        // Aponta para o nó específico para evitar erro de permissão na raiz
         usuariosRef = FirebaseDatabase.getInstance().getReference("usuarios");
+        funcionariosRef = FirebaseDatabase.getInstance().getReference("funcionarios");
 
-        // Inicializar views
         recyclerUsuarios = findViewById(R.id.recyclerUsuarios);
         progressBar = findViewById(R.id.progressBarUsuarios);
         txtSemUsuarios = findViewById(R.id.txtSemUsuarios);
+        txtEmpresaFuncionarios = findViewById(R.id.txtEmpresaFuncionarios);
         btnAdicionarUsuario = findViewById(R.id.btnAdicionarUsuario);
         btnVoltar = findViewById(R.id.btnVoltarGerenciar);
 
-        // Configurar RecyclerView
         listaUsuarios = new ArrayList<>();
         adapter = new UsuariosAdapter(listaUsuarios, this);
         recyclerUsuarios.setLayoutManager(new LinearLayoutManager(this));
         recyclerUsuarios.setAdapter(adapter);
 
-        // Listeners
         btnAdicionarUsuario.setOnClickListener(v -> mostrarDialogCriarUsuario());
         btnVoltar.setOnClickListener(v -> finish());
 
-        // Carregar usuários
-        carregarUsuarios();
+        carregarEmpresaAtual();
+    }
+
+    private void carregarEmpresaAtual() {
+        EmpresaContext.carregarEmpresaUsuarioAtual((empresaId, empresaNome) -> {
+            empresaIdAtual = EmpresaContext.normalizarEmpresaId(empresaId);
+            empresaNomeAtual = empresaNome != null && !empresaNome.trim().isEmpty()
+                    ? empresaNome.trim()
+                    : EmpresaContext.EMPRESA_PADRAO_NOME;
+            if (txtEmpresaFuncionarios != null) {
+                txtEmpresaFuncionarios.setText("Empresa: " + empresaNomeAtual);
+            }
+            funcionariosEmpresaRef = EmpresaContext.empresaNodeRef(empresaIdAtual, "usuarios");
+            carregarUsuarios();
+        });
     }
 
     private void carregarUsuarios() {
-        progressBar.setVisibility(View.VISIBLE);
-        recyclerUsuarios.setVisibility(View.GONE);
-        txtSemUsuarios.setVisibility(View.GONE);
-
+        if (progressBar != null) progressBar.setVisibility(View.VISIBLE);
+        
         usuariosListener = new ValueEventListener() {
             @Override
             public void onDataChange(DataSnapshot snapshot) {
                 listaUsuarios.clear();
-
                 for (DataSnapshot userSnap : snapshot.getChildren()) {
                     try {
-                        Usuario usuario = new Usuario();
-                        usuario.setUid(userSnap.getKey());
-                        usuario.setNome(userSnap.child("nome").getValue(String.class));
-                        usuario.setEmail(userSnap.child("email").getValue(String.class));
-                        usuario.setCargo(userSnap.child("cargo").getValue(String.class));
-                        usuario.setPlantao(userSnap.child("plantao").getValue(String.class));
-                        usuario.setTurno(userSnap.child("turno").getValue(String.class));
-                        usuario.setHorario(userSnap.child("horario").getValue(String.class));
-                        usuario.setSetor(userSnap.child("setor").getValue(String.class));
-                        usuario.setTipo(userSnap.child("tipo").getValue(String.class));
-
-                        listaUsuarios.add(usuario);
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                    }
+                        Usuario usuario = userSnap.getValue(Usuario.class);
+                        if (usuario != null) {
+                            usuario.setUid(userSnap.getKey());
+                            String empresaFuncionario = EmpresaContext.normalizarEmpresaId(usuario.getEmpresaId());
+                            if (empresaIdAtual.equals(empresaFuncionario)) {
+                                listaUsuarios.add(usuario);
+                            }
+                        }
+                    } catch (Exception e) { Log.e("Gerenciar", "Erro parse: " + e.getMessage()); }
                 }
+                if (progressBar != null) progressBar.setVisibility(View.GONE);
 
-                progressBar.setVisibility(View.GONE);
-
+                if (listaUsuarios.isEmpty()
+                        && funcionariosEmpresaRef != null
+                        && !usandoFallbackFuncionariosGlobal) {
+                    usandoFallbackFuncionariosGlobal = true;
+                    funcionariosEmpresaRef.removeEventListener(this);
+                    funcionariosRef.addValueEventListener(this);
+                    return;
+                }
+                
                 if (listaUsuarios.isEmpty()) {
                     txtSemUsuarios.setVisibility(View.VISIBLE);
                     recyclerUsuarios.setVisibility(View.GONE);
@@ -119,24 +155,14 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
                     adapter.setUsuarios(listaUsuarios);
                 }
             }
-
-            @Override
-            public void onCancelled(DatabaseError error) {
-                progressBar.setVisibility(View.GONE);
-                Toast.makeText(GerenciarUsuariosActivity.this, 
-                    "Erro ao carregar usuários: " + error.getMessage(), 
-                    Toast.LENGTH_SHORT).show();
+            @Override public void onCancelled(DatabaseError error) { 
+                if (progressBar != null) progressBar.setVisibility(View.GONE);
+                Log.e("Gerenciar", "Erro Firebase: " + error.getMessage());
             }
         };
-        usuariosRef.addValueEventListener(usuariosListener);
-    }
-
-    @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        if (usuariosListener != null && usuariosRef != null) {
-            usuariosRef.removeEventListener(usuariosListener);
-        }
+        usandoFallbackFuncionariosGlobal = false;
+        DatabaseReference refLeitura = funcionariosEmpresaRef != null ? funcionariosEmpresaRef : funcionariosRef;
+        refLeitura.addValueEventListener(usuariosListener);
     }
 
     private void mostrarDialogCriarUsuario() {
@@ -146,440 +172,518 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
         EditText edtNome = view.findViewById(R.id.edtNomeNovoUsuario);
         EditText edtEmail = view.findViewById(R.id.edtEmailNovoUsuario);
         EditText edtSenha = view.findViewById(R.id.edtSenhaNovoUsuario);
+        EditText edtConfirmaSenha = view.findViewById(R.id.edtConfirmaSenhaNovoUsuario);
         EditText edtCpf = view.findViewById(R.id.edtCpfNovoUsuario);
         EditText edtTelefone = view.findViewById(R.id.edtTelefoneNovoUsuario);
-        Spinner spinnerCargo = view.findViewById(R.id.spinnerCargoNovoUsuario);
-        Spinner spinnerPlantao = view.findViewById(R.id.spinnerPlantaoNovoUsuario);
-        Spinner spinnerTurno = view.findViewById(R.id.spinnerTurnoNovoUsuario);
-        Spinner spinnerHorario = view.findViewById(R.id.spinnerHorarioNovoUsuario);
-        Spinner spinnerSetor = view.findViewById(R.id.spinnerSetorNovoUsuario);
+        Spinner spCargo = view.findViewById(R.id.spinnerCargoNovoUsuario);
+        Spinner spPlantao = view.findViewById(R.id.spinnerPlantaoNovoUsuario);
+        Spinner spTurno = view.findViewById(R.id.spinnerTurnoNovoUsuario);
+        Spinner spHorario = view.findViewById(R.id.spinnerHorarioNovoUsuario);
+        Spinner spSetor = view.findViewById(R.id.spinnerSetorNovoUsuario);
         LinearLayout layoutPlantao = view.findViewById(R.id.layoutPlantaoNovoUsuario);
+        TextView txtResumoAcesso = view.findViewById(R.id.txtResumoAcessoFuncionario);
 
-        // Máscara CPF
-        edtCpf.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+        setupMascaras(edtCpf, edtTelefone);
+        
+        configurarSpinnersFuncionario(spCargo, spSetor, spTurno, spPlantao, spHorario);
+
+        AdapterView.OnItemSelectedListener listenerControle = new AdapterView.OnItemSelectedListener() {
             @Override
-            public void afterTextChanged(Editable s) {
-                String digits = s.toString().replaceAll("\\D", "");
-                if (digits.length() <= 11) {
-                    edtCpf.removeTextChangedListener(this);
-                    edtCpf.setText(ValidadorCPF.formatar(digits));
-                    edtCpf.setSelection(edtCpf.getText().length());
-                    edtCpf.addTextChangedListener(this);
-                }
-            }
-        });
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (spTurno == null || spCargo == null || spHorario == null || spPlantao == null) return;
 
-        // Máscara Telefone
-        edtTelefone.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override
-            public void afterTextChanged(Editable s) {
-                String digits = s.toString().replaceAll("\\D", "");
-                if (digits.length() <= 11) {
-                    edtTelefone.removeTextChangedListener(this);
-                    edtTelefone.setText(ValidadorTelefone.formatar(digits));
-                    edtTelefone.setSelection(edtTelefone.getText().length());
-                    edtTelefone.addTextChangedListener(this);
-                }
-            }
-        });
+                Object selectedTurno = spTurno.getSelectedItem();
+                Object selectedCargo = spCargo.getSelectedItem();
+                
+                if (selectedTurno == null || selectedCargo == null) return;
 
-        // Spinner de cargos
-        List<String> cargos = new ArrayList<>();
-        cargos.add("GERENTE");
-        cargos.add("TECNICA");
-        cargos.add("LIDER_COZINHA");
-        cargos.add("COZINHEIRO");
-        cargos.add("AUXILIAR");
-        cargos.add("MEIO_OFICIAL_PLANTAO");
-        cargos.add("MEIO_OFICIAL_5X2");
-        cargos.add("ESTOQUISTA");
-        cargos.add("COPEIRA");
-        cargos.add("COPEIRA_5X2");
-        cargos.add("COPEIRO_NOTURNO");
-        cargos.add("USUARIO_COMUM");
-        ArrayAdapter<String> cargoAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, cargos);
-        cargoAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerCargo.setAdapter(cargoAdapter);
+                String turnoSel = selectedTurno.toString();
+                String cargoSel = selectedCargo.toString();
+                Cargo cargo = Cargo.fromString(cargoSel);
+                atualizarResumoAcesso(txtResumoAcesso, cargo);
 
-        // Spinner de plantão
-        List<String> plantoes = new ArrayList<>();
-        plantoes.add("Nenhum");
-        plantoes.add("A");
-        plantoes.add("B");
-        ArrayAdapter<String> plantaoAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, plantoes);
-        plantaoAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerPlantao.setAdapter(plantaoAdapter);
-
-        // Spinner de turno
-        List<String> turnos = new ArrayList<>();
-        turnos.add("MANHA");
-        turnos.add("NOITE");
-        turnos.add("5X2");
-        ArrayAdapter<String> turnoAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, turnos);
-        turnoAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerTurno.setAdapter(turnoAdapter);
-
-        // Spinner de horário (3 opções fixas)
-        List<String> horarios = new ArrayList<>();
-        horarios.add("07:00-17:00 (5x2)");
-        horarios.add("06:00-18:00 (Manhã)");
-        horarios.add("18:00-06:00 (Noite)");
-        ArrayAdapter<String> horarioAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, horarios);
-        horarioAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerHorario.setAdapter(horarioAdapter);
-
-        // Spinner de setor
-        List<String> setores = new ArrayList<>();
-        setores.add("Cozinha");
-        setores.add("Copa");
-        setores.add("Estoque");
-        setores.add("MATERNIDADE");
-        setores.add("SAMU");
-        setores.add("Zoonoses");
-        setores.add("Hemade");
-        setores.add("GCM");
-        setores.add("Autarquia");
-        setores.add("PS Central");
-        ArrayAdapter<String> setorAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, setores);
-        setorAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerSetor.setAdapter(setorAdapter);
-
-        // Mostrar/ocultar plantão e ajustar turno/horário conforme cargo
-        spinnerCargo.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(android.widget.AdapterView<?> parent, View v, int position, long id) {
-                String cargoSelecionado = cargos.get(position);
-                Cargo cargo = Cargo.fromString(cargoSelecionado);
-                if (cargo != null && cargo.isPlantao()) {
-                    layoutPlantao.setVisibility(View.VISIBLE);
-                    spinnerTurno.setSelection(0); // MANHA
-                    spinnerHorario.setSelection(1); // 06:00-18:00
-                } else if (cargo != null && cargo.is5x2()) {
-                    layoutPlantao.setVisibility(View.GONE);
-                    spinnerTurno.setSelection(2); // 5X2
-                    spinnerHorario.setSelection(0); // 07:00-17:00
+                if (turnoSel.equals("5X2") || (cargo != null && cargo.is5x2())) {
+                    if (layoutPlantao != null) layoutPlantao.setVisibility(View.GONE);
+                    spPlantao.setSelection(0);
                 } else {
-                    layoutPlantao.setVisibility(View.GONE);
+                    if (layoutPlantao != null) layoutPlantao.setVisibility(View.VISIBLE);
+                }
+                
+                if (turnoSel.equals("MANHA")) spHorario.setSelection(0);
+                else if (turnoSel.equals("NOITE")) spHorario.setSelection(1);
+                else if (turnoSel.equals("5X2")) spHorario.setSelection(2);
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        };
+
+        spTurno.setOnItemSelectedListener(listenerControle);
+        spCargo.setOnItemSelectedListener(listenerControle);
+
+        builder.setView(view).setTitle("Novo Funcionário").setPositiveButton("Criar", null).setNegativeButton("Sair", (d, w) -> d.dismiss());
+        AlertDialog dialog = builder.create();
+        dialog.show();
+
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (spCargo.getSelectedItem() == null || spTurno.getSelectedItem() == null) {
+                Toast.makeText(this, "Aguarde o carregamento das opções", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            String email = edtEmail.getText().toString().trim().toLowerCase();
+            String senha = edtSenha.getText().toString().trim();
+            String confirmaSenha = edtConfirmaSenha.getText().toString().trim();
+            String cpf = ValidadorCPF.removerFormatacao(edtCpf.getText().toString());
+            
+            String nome = edtNome.getText().toString().trim();
+            String telefone = ValidadorTelefone.removerFormatacao(edtTelefone.getText().toString());
+
+            String erroValidacao = validarCadastroFuncionario(nome, email, senha, confirmaSenha, cpf, telefone);
+            if (erroValidacao != null) {
+                Toast.makeText(this, erroValidacao, Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            if (existeFuncionarioComEmail(email, null)) {
+                Toast.makeText(this, "Já existe funcionário com esse email", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            if (existeFuncionarioComCpf(cpf, null)) {
+                Toast.makeText(this, "Já existe funcionário com esse CPF", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            Map<String, Object> data = new HashMap<>();
+            data.put("nome", nome);
+            data.put("email", email);
+            data.put("cargo", spCargo.getSelectedItem().toString());
+            data.put("turno", spTurno.getSelectedItem().toString());
+            data.put("setor", spSetor.getSelectedItem().toString());
+            data.put("cpf", cpf);
+            data.put("telefone", telefone);
+            data.put("empresaId", empresaIdAtual);
+            data.put("empresaNome", empresaNomeAtual);
+            
+            Object selectedHorario = spHorario.getSelectedItem();
+            if (selectedHorario != null) {
+                data.put("horario", normalizarHorario(selectedHorario));
+            }
+            
+            if (layoutPlantao != null && layoutPlantao.getVisibility() == View.VISIBLE && spPlantao.getSelectedItemPosition() > 0) {
+                data.put("plantao", spPlantao.getSelectedItem().toString());
+            }
+
+            executarCriacaoSegura(email, senha, data, dialog);
+        });
+    }
+
+    private void executarCriacaoSegura(String email, String senha, Map<String, Object> dados, AlertDialog dialog) {
+        if (progressBar != null) progressBar.setVisibility(View.VISIBLE);
+        FirebaseOptions options = FirebaseApp.getInstance().getOptions();
+        String tempAppName = "TempUserCreator_" + System.currentTimeMillis();
+        FirebaseApp tempApp = FirebaseApp.initializeApp(this, options, tempAppName);
+        FirebaseAuth tempAuth = FirebaseAuth.getInstance(tempApp);
+
+        tempAuth.createUserWithEmailAndPassword(email, senha)
+            .addOnCompleteListener(task -> {
+                if (task.isSuccessful()) {
+                    String uid = task.getResult().getUser().getUid();
+                    salvarDadosAtomicos(uid, dados, dialog);
+                } else {
+                    if (progressBar != null) progressBar.setVisibility(View.GONE);
+                    Toast.makeText(this, "Erro Auth: " + task.getException().getMessage(), Toast.LENGTH_LONG).show();
+                }
+                tempApp.delete();
+            });
+    }
+
+    private void salvarDadosAtomicos(String uid, Map<String, Object> d, AlertDialog dialog) {
+        Map<String, Object> updates = new HashMap<>();
+        Map<String, Object> userNode = new HashMap<>();
+        userNode.put("nome", d.get("nome"));
+        userNode.put("email", d.get("email"));
+        userNode.put("cargo", d.get("cargo"));
+        userNode.put("turno", d.get("turno"));
+        userNode.put("horario", d.get("horario"));
+        userNode.put("setor", d.get("setor"));
+        userNode.put("empresaId", d.containsKey("empresaId") ? d.get("empresaId") : empresaIdAtual);
+        userNode.put("empresaNome", d.containsKey("empresaNome") ? d.get("empresaNome") : empresaNomeAtual);
+        if (d.containsKey("plantao")) userNode.put("plantao", d.get("plantao"));
+        
+        Cargo c = Cargo.fromString((String) d.get("cargo"));
+        boolean gestor = c != null && c.isAdmin();
+        userNode.put("tipo", gestor ? "admin" : "usuario");
+        userNode.put("papel", gestor ? "GESTOR" : "FUNCIONARIO");
+        userNode.put("perfil", PERFIL_FUNCIONARIO);
+        userNode.put("funcionario", true);
+        userNode.put("ativo", true);
+        userNode.put("dataRegistro", System.currentTimeMillis());
+        FirebaseAuth auth = FirebaseAuth.getInstance();
+        if (auth.getCurrentUser() != null) {
+            userNode.put("criadoPor", auth.getCurrentUser().getUid());
+        }
+
+        Map<String, Object> funcNode = new HashMap<>(userNode);
+        funcNode.put("cpf", d.get("cpf"));
+        funcNode.put("telefone", d.get("telefone"));
+        funcNode.put("ativo", true);
+        funcNode.put("dataAdmissao", System.currentTimeMillis());
+        funcNode.put("ultimaAtualizacao", System.currentTimeMillis());
+
+        updates.put("/usuarios/" + uid, userNode);
+        updates.put("/funcionarios/" + uid, funcNode);
+        updates.put("/empresas/" + empresaIdAtual + "/usuarios/" + uid, funcNode);
+        updates.put("/empresas/" + empresaIdAtual + "/funcionarios/" + uid, funcNode);
+
+        FirebaseDatabase.getInstance().getReference().updateChildren(updates).addOnCompleteListener(task -> {
+            if (progressBar != null) progressBar.setVisibility(View.GONE);
+            if (task.isSuccessful()) {
+                Toast.makeText(this, "Funcionário criado com sucesso!", Toast.LENGTH_SHORT).show();
+                dialog.dismiss();
+            } else {
+                Toast.makeText(this, "Erro DB: " + task.getException().getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void configurarSpinnersFuncionario(Spinner spCargo, Spinner spSetor, Spinner spTurno,
+                                               Spinner spPlantao, Spinner spHorario) {
+        spCargo.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, CARGOS_FUNCIONARIOS));
+        spSetor.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, SETORES_PADRAO));
+        spTurno.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, TURNOS_PADRAO));
+        spPlantao.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, PLANTOES_PADRAO));
+        spHorario.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, HORARIOS_PADRAO));
+    }
+
+    private String validarCadastroFuncionario(String nome, String email, String senha,
+                                              String confirmaSenha, String cpf, String telefone) {
+        if (!nomeValido(nome)) return "Informe nome e sobrenome";
+        if (!Patterns.EMAIL_ADDRESS.matcher(email).matches()) return "Email inválido";
+        if (senha.length() < 6) return "Senha precisa ter no mínimo 6 caracteres";
+        if (!senha.equals(confirmaSenha)) return "As senhas não conferem";
+        if (!ValidadorCPF.isValido(cpf)) return "CPF inválido";
+        if (!ValidadorTelefone.isValido(telefone)) return "Telefone inválido";
+        return null;
+    }
+
+    private String validarEdicaoFuncionario(String nome, String cpf, String telefone) {
+        if (!nomeValido(nome)) return "Informe nome e sobrenome";
+        if (!ValidadorCPF.isValido(cpf)) return "CPF inválido";
+        if (!ValidadorTelefone.isValido(telefone)) return "Telefone inválido";
+        return null;
+    }
+
+    private boolean nomeValido(String nome) {
+        if (nome == null) return false;
+        String[] partes = nome.trim().split("\\s+");
+        return partes.length >= 2 && partes[0].length() >= 2 && partes[1].length() >= 2;
+    }
+
+    private boolean existeFuncionarioComEmail(String email, String uidIgnorado) {
+        if (email == null) return false;
+        for (Usuario usuario : listaUsuarios) {
+            if (usuario == null || usuario.getEmail() == null) continue;
+            if (uidIgnorado != null && uidIgnorado.equals(usuario.getUid())) continue;
+            if (email.equalsIgnoreCase(usuario.getEmail())) return true;
+        }
+        return false;
+    }
+
+    private boolean existeFuncionarioComCpf(String cpf, String uidIgnorado) {
+        if (cpf == null || cpf.isEmpty()) return false;
+        for (Usuario usuario : listaUsuarios) {
+            if (usuario == null || usuario.getCpf() == null) continue;
+            if (uidIgnorado != null && uidIgnorado.equals(usuario.getUid())) continue;
+            if (cpf.equals(ValidadorCPF.removerFormatacao(usuario.getCpf()))) return true;
+        }
+        return false;
+    }
+
+    private String getEmpresaIdParaUsuario(Usuario usuario) {
+        if (usuario != null && usuario.getEmpresaId() != null && !usuario.getEmpresaId().trim().isEmpty()) {
+            return EmpresaContext.normalizarEmpresaId(usuario.getEmpresaId());
+        }
+        return EmpresaContext.normalizarEmpresaId(empresaIdAtual);
+    }
+
+    private void setupMascaras(EditText cpf, EditText tel) {
+        if (cpf == null || tel == null) return;
+        cpf.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                String d = s.toString().replaceAll("\\D", "");
+                if (d.length() <= 11) {
+                    cpf.removeTextChangedListener(this);
+                    cpf.setText(ValidadorCPF.formatar(d));
+                    cpf.setSelection(cpf.getText().length());
+                    cpf.addTextChangedListener(this);
                 }
             }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
         });
+        tel.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                String d = s.toString().replaceAll("\\D", "");
+                if (d.length() <= 11) {
+                    tel.removeTextChangedListener(this);
+                    tel.setText(ValidadorTelefone.formatar(d));
+                    tel.setSelection(tel.getText().length());
+                    tel.addTextChangedListener(this);
+                }
+            }
+        });
+    }
+
+    @Override public void onEditarCargo(Usuario u) {
+        if (u == null || u.getUid() == null) {
+            Toast.makeText(this, "Funcionário inválido", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        mostrarDialogEditarFuncionario(u);
+    }
+    
+    @Override public void onDeletarUsuario(Usuario u) {
+        if (u == null || u.getUid() == null) {
+            Toast.makeText(this, "Funcionário inválido", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String acao = u.isAtivo() ? "desativar" : "reativar";
+        new AlertDialog.Builder(this)
+                .setTitle(u.isAtivo() ? "Desativar funcionário" : "Reativar funcionário")
+                .setMessage("Confirmar " + acao + " " + u.getNome() + "?")
+                .setPositiveButton("Sim", (d, w) -> atualizarStatusFuncionario(u, !u.isAtivo()))
+                .setNegativeButton("Não", null)
+                .show();
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        if (usuariosListener != null) {
+            if (funcionariosEmpresaRef != null) funcionariosEmpresaRef.removeEventListener(usuariosListener);
+            funcionariosRef.removeEventListener(usuariosListener);
+        }
+    }
+
+    private void mostrarDialogEditarFuncionario(Usuario usuario) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        View view = LayoutInflater.from(this).inflate(R.layout.dialog_criar_usuario, null);
+
+        EditText edtNome = view.findViewById(R.id.edtNomeNovoUsuario);
+        EditText edtEmail = view.findViewById(R.id.edtEmailNovoUsuario);
+        LinearLayout layoutSenha = view.findViewById(R.id.layoutSenhaNovoUsuario);
+        EditText edtCpf = view.findViewById(R.id.edtCpfNovoUsuario);
+        EditText edtTelefone = view.findViewById(R.id.edtTelefoneNovoUsuario);
+        Spinner spCargo = view.findViewById(R.id.spinnerCargoNovoUsuario);
+        Spinner spPlantao = view.findViewById(R.id.spinnerPlantaoNovoUsuario);
+        Spinner spTurno = view.findViewById(R.id.spinnerTurnoNovoUsuario);
+        Spinner spHorario = view.findViewById(R.id.spinnerHorarioNovoUsuario);
+        Spinner spSetor = view.findViewById(R.id.spinnerSetorNovoUsuario);
+        LinearLayout layoutPlantao = view.findViewById(R.id.layoutPlantaoNovoUsuario);
+        TextView txtResumoAcesso = view.findViewById(R.id.txtResumoAcessoFuncionario);
+
+        setupMascaras(edtCpf, edtTelefone);
+
+        configurarSpinnersFuncionario(spCargo, spSetor, spTurno, spPlantao, spHorario);
+
+        edtNome.setText(usuario.getNome());
+        edtEmail.setText(usuario.getEmail());
+        edtEmail.setEnabled(false);
+        if (layoutSenha != null) layoutSenha.setVisibility(View.GONE);
+        edtCpf.setText(ValidadorCPF.formatar(usuario.getCpf() != null ? usuario.getCpf() : ""));
+        edtTelefone.setText(ValidadorTelefone.formatar(usuario.getTelefone() != null ? usuario.getTelefone() : ""));
+
+        selecionarValor(spCargo, CARGOS_FUNCIONARIOS, usuario.getCargo());
+        atualizarResumoAcesso(txtResumoAcesso, Cargo.fromString(usuario.getCargo()));
+        selecionarValor(spSetor, SETORES_PADRAO, usuario.getSetor());
+        selecionarValor(spTurno, TURNOS_PADRAO, usuario.getTurno());
+        selecionarPlantao(spPlantao, usuario.getPlantao());
+        selecionarHorario(spHorario, usuario.getHorario());
+
+        AdapterView.OnItemSelectedListener listenerControle = criarListenerTurnoCargo(spTurno, spCargo, spHorario, spPlantao, layoutPlantao, txtResumoAcesso);
+        spTurno.setOnItemSelectedListener(listenerControle);
+        spCargo.setOnItemSelectedListener(listenerControle);
 
         builder.setView(view)
-            .setTitle("Criar Novo Funcionário")
-            .setPositiveButton("Criar", null)
-            .setNegativeButton("Cancelar", (dialog, which) -> dialog.dismiss());
-
+                .setTitle("Editar Funcionário")
+                .setPositiveButton("Salvar", null)
+                .setNegativeButton("Cancelar", (d, w) -> d.dismiss());
         AlertDialog dialog = builder.create();
         dialog.show();
 
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String nome = edtNome.getText().toString().trim();
-            String email = edtEmail.getText().toString().trim();
-            String senha = edtSenha.getText().toString().trim();
-            String cpf = ValidadorCPF.removerFormatacao(edtCpf.getText().toString().trim());
-            String telefone = ValidadorTelefone.removerFormatacao(edtTelefone.getText().toString().trim());
-            String cargo = cargos.get(spinnerCargo.getSelectedItemPosition());
-            String plantao = spinnerPlantao.getSelectedItemPosition() == 0 ? null :
-                             plantoes.get(spinnerPlantao.getSelectedItemPosition());
-            String turno = turnos.get(spinnerTurno.getSelectedItemPosition());
-            String horarioRaw = horarios.get(spinnerHorario.getSelectedItemPosition());
-            String horario = horarioRaw.contains("5x2") ? "07:00-17:00"
-                           : horarioRaw.contains("Manhã") ? "06:00-18:00"
-                           : "18:00-06:00";
-            String setor = setores.get(spinnerSetor.getSelectedItemPosition());
+            String cpf = ValidadorCPF.removerFormatacao(edtCpf.getText().toString());
+            String telefone = ValidadorTelefone.removerFormatacao(edtTelefone.getText().toString());
 
-            if (nome.isEmpty() || email.isEmpty() || senha.isEmpty()) {
-                Toast.makeText(this, "Preencha nome, email e senha", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            if (senha.length() < 6) {
-                Toast.makeText(this, "Senha deve ter no mínimo 6 caracteres", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            if (!ValidadorCPF.isValido(cpf)) {
-                Toast.makeText(this, "CPF inválido", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            if (!ValidadorTelefone.isValido(telefone)) {
-                Toast.makeText(this, "Telefone inválido (11 dígitos com DDD)", Toast.LENGTH_SHORT).show();
+            String erroValidacao = validarEdicaoFuncionario(nome, cpf, telefone);
+            if (erroValidacao != null) {
+                Toast.makeText(this, erroValidacao, Toast.LENGTH_SHORT).show();
                 return;
             }
 
-            criarUsuario(nome, email, senha, cpf, telefone, cargo, plantao, turno, horario, setor);
-            dialog.dismiss();
+            if (existeFuncionarioComCpf(cpf, usuario.getUid())) {
+                Toast.makeText(this, "Já existe outro funcionário com esse CPF", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            Map<String, Object> dados = new HashMap<>();
+            dados.put("nome", nome);
+            dados.put("cargo", spCargo.getSelectedItem().toString());
+            dados.put("turno", spTurno.getSelectedItem().toString());
+            dados.put("setor", spSetor.getSelectedItem().toString());
+            dados.put("cpf", cpf);
+            dados.put("telefone", telefone);
+            dados.put("empresaId", getEmpresaIdParaUsuario(usuario));
+            dados.put("empresaNome", empresaNomeAtual);
+            dados.put("horario", normalizarHorario(spHorario.getSelectedItem()));
+            if (layoutPlantao != null && layoutPlantao.getVisibility() == View.VISIBLE && spPlantao.getSelectedItemPosition() > 0) {
+                dados.put("plantao", spPlantao.getSelectedItem().toString());
+            } else {
+                dados.put("plantao", null);
+            }
+
+            salvarEdicaoFuncionario(usuario.getUid(), dados, dialog);
         });
     }
 
-    private void criarUsuario(String nome, String email, String senha, String cpf,
-                             String telefone, String cargo, String plantao,
-                             String turno, String horario, String setor) {
-        progressBar.setVisibility(View.VISIBLE);
-
-        auth.createUserWithEmailAndPassword(email, senha)
-            .addOnCompleteListener(task -> {
-                if (task.isSuccessful()) {
-                    String uid = task.getResult().getUser().getUid();
-
-                    // Backward compatibility
-                    Cargo c = Cargo.fromString(cargo);
-                    String tipo = (c != null && c.isAdmin()) ? "admin" : "usuario";
-
-                    // Nó "usuarios" — usado para login e roteamento nos dashboards
-                    Map<String, Object> userData = new HashMap<>();
-                    userData.put("nome", nome);
-                    userData.put("email", email);
-                    userData.put("cargo", cargo);
-                    userData.put("turno", turno);
-                    userData.put("horario", horario);
-                    userData.put("setor", setor);
-                    userData.put("tipo", tipo);
-                    if (plantao != null) userData.put("plantao", plantao);
-
-                    // Nó "funcionarios" — registro completo com CPF e telefone
-                    DatabaseReference funcRef = FirebaseDatabase.getInstance()
-                            .getReference("funcionarios");
-                    Map<String, Object> funcData = new HashMap<>();
-                    funcData.put("uid", uid);
-                    funcData.put("nome", nome);
-                    funcData.put("email", email);
-                    funcData.put("cpf", cpf);
-                    funcData.put("telefone", telefone);
-                    funcData.put("cargo", cargo);
-                    funcData.put("turno", turno);
-                    funcData.put("horario", horario);
-                    funcData.put("setor", setor);
-                    funcData.put("ativo", true);
-                    funcData.put("dataAdmissao", System.currentTimeMillis());
-                    if (plantao != null) funcData.put("plantao", plantao);
-
-                    usuariosRef.child(uid).setValue(userData)
-                        .addOnSuccessListener(aVoid ->
-                            funcRef.child(uid).setValue(funcData)
-                                .addOnSuccessListener(av -> {
-                                    progressBar.setVisibility(View.GONE);
-                                    Toast.makeText(this, "Funcionário criado com sucesso!", Toast.LENGTH_SHORT).show();
-                                })
-                                .addOnFailureListener(e -> {
-                                    progressBar.setVisibility(View.GONE);
-                                    Toast.makeText(this, "Usuário criado, mas erro ao salvar funcionário: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                                }))
-                        .addOnFailureListener(e -> {
-                            progressBar.setVisibility(View.GONE);
-                            Toast.makeText(this, "Erro ao salvar dados: " + e.getMessage(),
-                                Toast.LENGTH_SHORT).show();
-                        });
-
-                } else {
-                    progressBar.setVisibility(View.GONE);
-                    String erro = task.getException() != null ?
-                        task.getException().getMessage() : "Erro desconhecido";
-                    Toast.makeText(this, "Erro ao criar conta: " + erro, Toast.LENGTH_LONG).show();
-                }
-            });
-    }
-
-    @Override
-    public void onEditarCargo(Usuario usuario) {
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        View view = LayoutInflater.from(this).inflate(R.layout.dialog_editar_cargo, null);
-
-        TextView txtNomeUsuario = view.findViewById(R.id.txtNomeUsuarioEditar);
-        Spinner spinnerCargo = view.findViewById(R.id.spinnerCargoEditar);
-        Spinner spinnerPlantao = view.findViewById(R.id.spinnerPlantaoEditar);
-        Spinner spinnerTurno = view.findViewById(R.id.spinnerTurnoEditar);
-        Spinner spinnerHorario = view.findViewById(R.id.spinnerHorarioEditar);
-        Spinner spinnerSetor = view.findViewById(R.id.spinnerSetorEditar);
-        LinearLayout layoutPlantao = view.findViewById(R.id.layoutPlantaoEditar);
-
-        txtNomeUsuario.setText(usuario.getNome() + " (" + usuario.getEmail() + ")");
-
-        // Spinner de cargos
-        List<String> cargos = new ArrayList<>();
-        cargos.add("GERENTE");
-        cargos.add("TECNICA");
-        cargos.add("LIDER_COZINHA");
-        cargos.add("COZINHEIRO");
-        cargos.add("AUXILIAR");
-        cargos.add("MEIO_OFICIAL_PLANTAO");
-        cargos.add("MEIO_OFICIAL_5X2");
-        cargos.add("ESTOQUISTA");
-        cargos.add("COPEIRA");
-        cargos.add("COPEIRA_5X2");
-        cargos.add("COPEIRO_NOTURNO");
-        cargos.add("USUARIO_COMUM");
-        ArrayAdapter<String> cargoAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, cargos);
-        cargoAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerCargo.setAdapter(cargoAdapter);
-        int posicaoCargo = cargos.indexOf(usuario.getCargo());
-        if (posicaoCargo >= 0) spinnerCargo.setSelection(posicaoCargo);
-
-        // Spinner de plantão
-        List<String> plantoes = new ArrayList<>();
-        plantoes.add("Nenhum");
-        plantoes.add("A");
-        plantoes.add("B");
-        ArrayAdapter<String> plantaoAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, plantoes);
-        plantaoAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerPlantao.setAdapter(plantaoAdapter);
-        if (usuario.getPlantao() != null) {
-            // normaliza "Plantão A" → "A" para o spinner
-            String p = usuario.getPlantao().replace("Plantão ", "").trim();
-            int pos = plantoes.indexOf(p);
-            if (pos >= 0) spinnerPlantao.setSelection(pos);
-        }
-
-        // Spinner de turno
-        List<String> turnos = new ArrayList<>();
-        turnos.add("MANHA");
-        turnos.add("NOITE");
-        turnos.add("5X2");
-        ArrayAdapter<String> turnoAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, turnos);
-        turnoAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerTurno.setAdapter(turnoAdapter);
-        if (usuario.getTurno() != null) {
-            int pos = turnos.indexOf(usuario.getTurno());
-            if (pos >= 0) spinnerTurno.setSelection(pos);
-        }
-
-        // Spinner de horário (3 opções fixas)
-        List<String> horarios = new ArrayList<>();
-        horarios.add("07:00-17:00 (5x2)");
-        horarios.add("06:00-18:00 (Manhã)");
-        horarios.add("18:00-06:00 (Noite)");
-        ArrayAdapter<String> horarioAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, horarios);
-        horarioAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerHorario.setAdapter(horarioAdapter);
-        if (usuario.getHorario() != null) {
-            for (int i = 0; i < horarios.size(); i++) {
-                if (horarios.get(i).startsWith(usuario.getHorario())) {
-                    spinnerHorario.setSelection(i);
-                    break;
-                }
-            }
-        }
-
-        // Spinner de setor
-        List<String> setores = new ArrayList<>();
-        setores.add("Cozinha");
-        setores.add("Copa");
-        setores.add("Estoque");
-        setores.add("MATERNIDADE");
-        setores.add("SAMU");
-        setores.add("Zoonoses");
-        setores.add("Hemade");
-        setores.add("GCM");
-        setores.add("Autarquia");
-        setores.add("PS Central");
-        ArrayAdapter<String> setorAdapter = new ArrayAdapter<>(this,
-            android.R.layout.simple_spinner_item, setores);
-        setorAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerSetor.setAdapter(setorAdapter);
-        if (usuario.getSetor() != null) {
-            int pos = setores.indexOf(usuario.getSetor());
-            if (pos >= 0) spinnerSetor.setSelection(pos);
-        }
-
-        // Mostrar/ocultar plantão e sugerir turno/horário conforme cargo
-        spinnerCargo.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+    private AdapterView.OnItemSelectedListener criarListenerTurnoCargo(Spinner spTurno, Spinner spCargo, Spinner spHorario,
+                                                                       Spinner spPlantao, LinearLayout layoutPlantao,
+                                                                       TextView txtResumoAcesso) {
+        return new AdapterView.OnItemSelectedListener() {
             @Override
-            public void onItemSelected(android.widget.AdapterView<?> parent, View v, int position, long id) {
-                Cargo cargo = Cargo.fromString(cargos.get(position));
-                if (cargo != null && cargo.isPlantao()) {
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (spTurno == null || spCargo == null || spHorario == null || spPlantao == null) return;
+                Object selectedTurno = spTurno.getSelectedItem();
+                Object selectedCargo = spCargo.getSelectedItem();
+                if (selectedTurno == null || selectedCargo == null) return;
+
+                String turnoSel = selectedTurno.toString();
+                Cargo cargo = Cargo.fromString(selectedCargo.toString());
+                atualizarResumoAcesso(txtResumoAcesso, cargo);
+                if (turnoSel.equals("5X2") || (cargo != null && cargo.is5x2())) {
+                    if (layoutPlantao != null) layoutPlantao.setVisibility(View.GONE);
+                    spPlantao.setSelection(0);
+                } else if (layoutPlantao != null) {
                     layoutPlantao.setVisibility(View.VISIBLE);
-                } else if (cargo != null && cargo.is5x2()) {
-                    layoutPlantao.setVisibility(View.GONE);
-                    spinnerTurno.setSelection(2); // 5X2
-                    spinnerHorario.setSelection(0); // 07:00-17:00
-                } else {
-                    layoutPlantao.setVisibility(View.GONE);
                 }
+
+                if (turnoSel.equals("MANHA")) spHorario.setSelection(0);
+                else if (turnoSel.equals("NOITE")) spHorario.setSelection(1);
+                else if (turnoSel.equals("5X2")) spHorario.setSelection(2);
             }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
-        });
 
-        builder.setView(view)
-            .setTitle("Editar Funcionário")
-            .setPositiveButton("Salvar", (dialog, which) -> {
-                String novoCargo = cargos.get(spinnerCargo.getSelectedItemPosition());
-                String novoPlantao = spinnerPlantao.getSelectedItemPosition() == 0 ? null :
-                                   plantoes.get(spinnerPlantao.getSelectedItemPosition());
-                String novoTurno = turnos.get(spinnerTurno.getSelectedItemPosition());
-                String horarioRaw = horarios.get(spinnerHorario.getSelectedItemPosition());
-                String novoHorario = horarioRaw.contains("5x2") ? "07:00-17:00"
-                                   : horarioRaw.contains("Manhã") ? "06:00-18:00"
-                                   : "18:00-06:00";
-                String novoSetor = setores.get(spinnerSetor.getSelectedItemPosition());
-                atualizarUsuario(usuario.getUid(), novoCargo, novoPlantao, novoTurno, novoHorario, novoSetor);
-            })
-            .setNegativeButton("Cancelar", null)
-            .show();
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        };
     }
 
-    private void atualizarUsuario(String uid, String cargo, String plantao, String turno, String horario, String setor) {
+    private void atualizarResumoAcesso(TextView txtResumoAcesso, Cargo cargo) {
+        if (txtResumoAcesso == null) return;
+        if (cargo != null && cargo.isAdmin()) {
+            txtResumoAcesso.setText("Gerente: acesso de gestor para administrar funcionários, cardápio, estoque e compras.");
+        } else if (cargo == Cargo.ESTOQUISTA) {
+            txtResumoAcesso.setText("Estoquista: acesso ao dashboard de estoque, ingredientes e lista de compras.");
+        } else if (cargo == Cargo.TECNICA) {
+            txtResumoAcesso.setText("Técnica: acesso ao dashboard técnico, cardápio e rotinas da cozinha.");
+        } else if (cargo != null && cargo.isLider()) {
+            txtResumoAcesso.setText("Líder: acesso ao dashboard de liderança e acompanhamento da cozinha.");
+        } else if (cargo != null && cargo.isCozinha()) {
+            txtResumoAcesso.setText("Cozinha: acesso ao dashboard operacional da cozinha.");
+        } else if (cargo == Cargo.COPEIRA || cargo == Cargo.COPEIRA_5X2 || cargo == Cargo.COPEIRO_NOTURNO) {
+            txtResumoAcesso.setText("Copeiragem: acesso ao dashboard de copeira.");
+        } else {
+            txtResumoAcesso.setText("Acesso conforme o cargo selecionado.");
+        }
+    }
+
+    private void salvarEdicaoFuncionario(String uid, Map<String, Object> dados, AlertDialog dialog) {
+        if (progressBar != null) progressBar.setVisibility(View.VISIBLE);
+
+        Cargo c = Cargo.fromString((String) dados.get("cargo"));
+        boolean gestor = c != null && c.isAdmin();
+        dados.put("tipo", gestor ? "admin" : "usuario");
+        dados.put("papel", gestor ? "GESTOR" : "FUNCIONARIO");
+        dados.put("perfil", PERFIL_FUNCIONARIO);
+        dados.put("funcionario", true);
+        dados.put("ultimaAtualizacao", System.currentTimeMillis());
+
+        Map<String, Object> usuarioUpdates = new HashMap<>(dados);
+        usuarioUpdates.remove("cpf");
+        usuarioUpdates.remove("telefone");
+        usuarioUpdates.remove("ultimaAtualizacao");
+
         Map<String, Object> updates = new HashMap<>();
-        updates.put("cargo", cargo);
-        updates.put("turno", turno);
-        updates.put("horario", horario);
-        updates.put("setor", setor);
-        updates.put("plantao", plantao); // null remove o campo
+        for (Map.Entry<String, Object> entry : usuarioUpdates.entrySet()) {
+            updates.put("/usuarios/" + uid + "/" + entry.getKey(), entry.getValue());
+        }
+        String empresaIdDestino = EmpresaContext.normalizarEmpresaId((String) dados.get("empresaId"));
+        for (Map.Entry<String, Object> entry : dados.entrySet()) {
+            updates.put("/funcionarios/" + uid + "/" + entry.getKey(), entry.getValue());
+            updates.put("/empresas/" + empresaIdDestino + "/usuarios/" + uid + "/" + entry.getKey(), entry.getValue());
+            updates.put("/empresas/" + empresaIdDestino + "/funcionarios/" + uid + "/" + entry.getKey(), entry.getValue());
+        }
 
-        Cargo c = Cargo.fromString(cargo);
-        updates.put("tipo", (c != null && c.isAdmin()) ? "admin" : "usuario");
-
-        usuariosRef.child(uid).updateChildren(updates)
-            .addOnSuccessListener(aVoid ->
-                Toast.makeText(this, "Funcionário atualizado!", Toast.LENGTH_SHORT).show())
-            .addOnFailureListener(e ->
-                Toast.makeText(this, "Erro ao atualizar: " + e.getMessage(), Toast.LENGTH_SHORT).show());
-
-        // Atualiza também no nó "funcionarios"
-        FirebaseDatabase.getInstance().getReference("funcionarios").child(uid)
-            .updateChildren(updates);
+        FirebaseDatabase.getInstance().getReference().updateChildren(updates).addOnCompleteListener(task -> {
+            if (progressBar != null) progressBar.setVisibility(View.GONE);
+            if (task.isSuccessful()) {
+                Toast.makeText(this, "Funcionário atualizado", Toast.LENGTH_SHORT).show();
+                dialog.dismiss();
+            } else {
+                Toast.makeText(this, "Erro ao atualizar: " + task.getException().getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
-    @Override
-    public void onDeletarUsuario(Usuario usuario) {
-        new AlertDialog.Builder(this)
-            .setTitle("Confirmar Exclusão")
-            .setMessage("Tem certeza que deseja deletar o funcionário " + usuario.getNome() + "?\n\n" +
-                       "⚠️ ATENÇÃO: Esta ação é irreversível e removerá:\n" +
-                       "• A conta de acesso ao sistema\n" +
-                       "• Todos os dados do Firebase\n" +
-                       "• Histórico de ações")
-            .setPositiveButton("Deletar", (dialog, which) -> confirmarDelecao(usuario))
-            .setNegativeButton("Cancelar", null)
-            .show();
+    private void atualizarStatusFuncionario(Usuario usuario, boolean ativo) {
+        String empresaIdDestino = getEmpresaIdParaUsuario(usuario);
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("/usuarios/" + usuario.getUid() + "/ativo", ativo);
+        updates.put("/funcionarios/" + usuario.getUid() + "/ativo", ativo);
+        updates.put("/funcionarios/" + usuario.getUid() + "/ultimaAtualizacao", System.currentTimeMillis());
+        updates.put("/empresas/" + empresaIdDestino + "/usuarios/" + usuario.getUid() + "/ativo", ativo);
+        updates.put("/empresas/" + empresaIdDestino + "/usuarios/" + usuario.getUid() + "/ultimaAtualizacao", System.currentTimeMillis());
+        updates.put("/empresas/" + empresaIdDestino + "/funcionarios/" + usuario.getUid() + "/ativo", ativo);
+        updates.put("/empresas/" + empresaIdDestino + "/funcionarios/" + usuario.getUid() + "/ultimaAtualizacao", System.currentTimeMillis());
+
+        FirebaseDatabase.getInstance().getReference().updateChildren(updates).addOnCompleteListener(task -> {
+            if (task.isSuccessful()) {
+                Toast.makeText(this, ativo ? "Funcionário reativado" : "Funcionário desativado", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Erro ao alterar status", Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
-    private void confirmarDelecao(Usuario usuario) {
-        // IMPORTANTE: Para deletar a conta do Authentication, você precisa:
-        // 1. Fazer o usuário fazer login novamente (reautenticação)
-        // 2. Ou usar Firebase Admin SDK no backend
-        // 
-        // Por enquanto, vamos apenas remover do Realtime Database
-        // A conta do Authentication permanecerá, mas sem dados
-        
-        usuariosRef.child(usuario.getUid()).removeValue()
-            .addOnSuccessListener(aVoid -> {
-                Toast.makeText(this, "Funcionário removido do sistema!", Toast.LENGTH_SHORT).show();
-            })
-            .addOnFailureListener(e -> {
-                Toast.makeText(this, "Erro ao deletar: " + e.getMessage(), 
-                    Toast.LENGTH_SHORT).show();
-            });
+    private void selecionarValor(Spinner spinner, String[] valores, String valorAtual) {
+        if (valorAtual == null) return;
+        for (int i = 0; i < valores.length; i++) {
+            if (valorAtual.equalsIgnoreCase(valores[i])) {
+                spinner.setSelection(i);
+                return;
+            }
+        }
+    }
+
+    private void selecionarPlantao(Spinner spinner, String plantao) {
+        if (plantao == null || plantao.trim().isEmpty()) {
+            spinner.setSelection(0);
+            return;
+        }
+        String[] valores = {"Nenhum", "Plantão A", "Plantão B"};
+        selecionarValor(spinner, valores, plantao);
+    }
+
+    private void selecionarHorario(Spinner spinner, String horario) {
+        if (horario == null) return;
+        if (horario.startsWith("06:00-18:00")) spinner.setSelection(0);
+        else if (horario.startsWith("18:00-06:00")) spinner.setSelection(1);
+        else if (horario.startsWith("07:00-17:00")) spinner.setSelection(2);
+    }
+
+    private String normalizarHorario(Object selectedHorario) {
+        if (selectedHorario == null) return null;
+        String hRaw = selectedHorario.toString();
+        return hRaw.substring(0, Math.min(hRaw.length(), 11));
     }
 }

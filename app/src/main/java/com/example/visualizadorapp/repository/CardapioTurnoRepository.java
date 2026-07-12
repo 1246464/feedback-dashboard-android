@@ -9,6 +9,8 @@ import androidx.lifecycle.MutableLiveData;
 import com.example.visualizadorapp.database.AppDatabase;
 import com.example.visualizadorapp.database.CardapioTurnoDao;
 import com.example.visualizadorapp.model.CardapioTurno;
+import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
@@ -27,15 +29,32 @@ import java.util.concurrent.Executors;
 public class CardapioTurnoRepository {
     private static final String TAG = "CardapioTurnoRepository";
     private final CardapioTurnoDao cardapioTurnoDao;
-    private final DatabaseReference firebaseDb;
+    private DatabaseReference firebaseDb;
+    private ValueEventListener firebaseListener;
     private final ExecutorService executorService;
     private final MutableLiveData<String> errorMessage = new MutableLiveData<>();
 
     public CardapioTurnoRepository(Application application) {
         AppDatabase db = AppDatabase.getInstance(application);
         this.cardapioTurnoDao = db.cardapioTurnoDao();
-        this.firebaseDb = FirebaseDatabase.getInstance().getReference("cardapios_turno");
+        this.firebaseDb = criarRefEmpresa(EmpresaContext.EMPRESA_PADRAO_ID);
         this.executorService = Executors.newFixedThreadPool(2);
+        EmpresaContext.carregarEmpresaIdUsuarioAtual(this::configurarEmpresa);
+    }
+
+    public void configurarEmpresa(String empresaId) {
+        if (firebaseDb != null && firebaseListener != null) {
+            firebaseDb.removeEventListener(firebaseListener);
+        }
+        firebaseDb = criarRefEmpresa(empresaId);
+        sincronizarComFirebase();
+    }
+
+    private DatabaseReference criarRefEmpresa(String empresaId) {
+        return FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL)
+                .getReference(FirebaseConstants.NODE_EMPRESAS)
+                .child(EmpresaContext.normalizarEmpresaId(empresaId))
+                .child(FirebaseConstants.NODE_CARDAPIOS_TURNO);
     }
 
     // ===== OPERAÇÕES LOCAIS =====
@@ -208,7 +227,7 @@ public class CardapioTurnoRepository {
      * Sincroniza cardápios do Firebase com o banco local
      */
     public void sincronizarComFirebase() {
-        firebaseDb.addValueEventListener(new ValueEventListener() {
+        firebaseListener = new ValueEventListener() {
             @Override
             public void onDataChange(DataSnapshot dataSnapshot) {
                 executorService.execute(() -> {
@@ -237,7 +256,8 @@ public class CardapioTurnoRepository {
                 Log.e(TAG, "Erro ao ouvir Firebase: " + error.getMessage());
                 errorMessage.postValue("Erro de conexão: " + error.getMessage());
             }
-        });
+        };
+        firebaseDb.addValueEventListener(firebaseListener);
     }
 
     /**

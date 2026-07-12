@@ -40,66 +40,39 @@ public enum Cargo {
         return categoria;
     }
 
-    /**
-     * Verifica se o cargo tem acesso administrativo
-     */
     public boolean isAdmin() {
         return this == GERENTE;
     }
 
-    /**
-     * Verifica se o cargo é de liderança (pode ver dashboards avançados)
-     */
     public boolean isLider() {
         return this == GERENTE || this == LIDER_COZINHA || this == TECNICA;
     }
 
-    /**
-     * Verifica se o cargo trabalha na cozinha (vê tarefas de preparo)
-     */
     public boolean isCozinha() {
         return categoria.equals("COZINHA") || categoria.equals("LIDER") || this == TECNICA;
     }
 
-    /**
-     * Verifica se o cargo cuida de estoque
-     */
     public boolean isEstoque() {
         return this == ESTOQUISTA || this == GERENTE || this == LIDER_COZINHA;
     }
 
-    /**
-     * Verifica se o cargo faz passagem de turno
-     */
-    public boolean fazPassagemTurno() {
-        return this == TECNICA || this == COZINHEIRO || this == LIDER_COZINHA;
-    }
-
-    /**
-     * Verifica se trabalha em plantão 12x36
-     */
-    public boolean isPlantao() {
-        return this == TECNICA || this == COZINHEIRO || this == AUXILIAR || 
-               this == COPEIRA || this == MEIO_OFICIAL_PLANTAO || this == COPEIRO_NOTURNO;
-    }
-
-    /**
-     * Verifica se trabalha 5x2
-     */
     public boolean is5x2() {
         return this == LIDER_COZINHA || this == ESTOQUISTA || 
                this == MEIO_OFICIAL_5X2 || this == COPEIRA_5X2 || this == GERENTE;
     }
 
-    /**
-     * Retorna o cargo a partir do nome
-     */
     public static Cargo fromString(String nome) {
+        if (nome == null) return USUARIO_COMUM;
+        
+        if (nome.equalsIgnoreCase("admin") || nome.equalsIgnoreCase("administrador")) {
+            return GERENTE;
+        }
+
         for (Cargo cargo : Cargo.values()) {
             if (cargo.nome.equalsIgnoreCase(nome) || cargo.name().equalsIgnoreCase(nome)) {
                 return cargo;
             }
         }
-        return USUARIO_COMUM; // Padrão
+        return USUARIO_COMUM;
     }
 }

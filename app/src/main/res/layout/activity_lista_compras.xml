@@ -4,7 +4,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:padding="16dp"
-    android:background="#F5F5F5">
+    android:background="?attr/colorBackground">
 
     <!-- Cabeçalho -->
     <LinearLayout
@@ -32,6 +32,15 @@
             android:textSize="14sp"
             android:layout_marginTop="4dp"
             android:textColor="#666666" />
+
+        <TextView
+            android:id="@+id/txtResumoCompras"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Estoque: 0 | Cardápio: 0"
+            android:textSize="13sp"
+            android:layout_marginTop="6dp"
+            android:textColor="#555555" />
 
         <LinearLayout
             android:layout_width="match_parent"

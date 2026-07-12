@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F5F5F5">
+    android:background="?attr/colorBackground">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -205,7 +205,7 @@
                                 android:text="0"
                                 android:textSize="14sp"
                                 android:textStyle="bold"
-                                android:textColor="@android:color/holo_red_dark"/>
+                                android:textColor="?attr/colorError"/>
                         </LinearLayout>
 
                         <Button
@@ -373,6 +373,64 @@
                             android:layout_height="36dp"
                             android:layout_marginTop="8dp"
                             android:text="Ver Histórico →"
+                            android:textSize="12sp"
+                            style="?attr/materialButtonOutlinedStyle"/>
+                    </LinearLayout>
+                </LinearLayout>
+            </androidx.cardview.widget.CardView>
+
+            <!-- Card Ver Cardápio -->
+            <androidx.cardview.widget.CardView
+                android:id="@+id/cardDashCardapio"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                app:cardElevation="4dp"
+                app:cardCornerRadius="8dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:foreground="?attr/selectableItemBackground">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="📋"
+                        android:textSize="40sp"
+                        android:layout_marginEnd="16dp"/>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Cardápio do Dia"
+                            android:textSize="16sp"
+                            android:textStyle="bold"/>
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Visualizar pratos disponíveis para o seu turno"
+                            android:textSize="13sp"
+                            android:textColor="#666666"
+                            android:layout_marginTop="4dp"/>
+
+                        <Button
+                            android:id="@+id/btnDashVerCardapio"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
+                            android:layout_marginTop="8dp"
+                            android:text="Ver Cardápio →"
                             android:textSize="12sp"
                             style="?attr/materialButtonOutlinedStyle"/>
                     </LinearLayout>

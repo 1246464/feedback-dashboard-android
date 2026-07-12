@@ -1,0 +1,164 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "codigosAtivacao": {
+      "$codigo": {
+        ".read": true,
+        ".write": "auth != null && (!data.exists() || newData.child('usadoPor').val() === auth.uid)"
+      }
+    },
+
+    "codigosEmpresa": {
+      "$codigo": {
+        ".read": true,
+        ".write": "auth != null && (!data.exists() && newData.child('criadoPor').val() === auth.uid || root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin')",
+        ".validate": "newData.hasChildren(['empresaId', 'empresaNome', 'ativo'])"
+      }
+    },
+
+    "usuarios": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || (root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin' && root.child('usuarios').child(auth.uid).child('empresaId').val() === data.child('empresaId').val()))",
+        ".write": "auth != null && ((auth.uid === $uid && ((!data.exists() && root.child('codigosEmpresa').child(newData.child('codigoCadastro').val()).child('ativo').val() === true && root.child('codigosEmpresa').child(newData.child('codigoCadastro').val()).child('empresaId').val() === newData.child('empresaId').val()) || (data.exists() && newData.child('empresaId').val() === data.child('empresaId').val()))) || (root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin' && root.child('usuarios').child(auth.uid).child('empresaId').val() === newData.child('empresaId').val()))",
+        ".validate": "newData.hasChildren(['empresaId', 'email', 'ativo'])"
+      }
+    },
+
+    "funcionarios": {
+      "$uid": {
+        ".read": "auth != null && root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin' && root.child('usuarios').child(auth.uid).child('empresaId').val() === data.child('empresaId').val()",
+        ".write": "auth != null && root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin' && root.child('usuarios').child(auth.uid).child('empresaId').val() === newData.child('empresaId').val()"
+      }
+    },
+
+    "empresas": {
+      "$empresaId": {
+        ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+        ".write": "auth != null && ((!data.exists() && newData.child('criadoPor').val() === auth.uid) || (root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId && root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin'))",
+
+        "usuarios": {
+          "$uid": {
+            ".read": "auth != null && (auth.uid === $uid || root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId && root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin')",
+            ".write": "auth != null && (auth.uid === $uid && newData.child('empresaId').val() === $empresaId || root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId && root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin')"
+          }
+        },
+
+        "funcionarios": {
+          "$uid": {
+            ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId && root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin'",
+            ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId && root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin'"
+          }
+        },
+
+        "configuracoes": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId && root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin'"
+        },
+
+        "cardapios": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId && root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin'",
+          ".indexOn": ["timestamp"]
+        },
+
+        "cardapios_turno": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId && root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin'"
+        },
+
+        "escolhas": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          "$data": {
+            "$uid": {
+              ".write": "auth != null && (auth.uid === $uid || root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId && root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin')"
+            }
+          }
+        },
+
+        "avaliacoes": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          "$data": {
+            "$uid": {
+              ".write": "auth != null && (auth.uid === $uid || root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId && root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin')"
+            }
+          }
+        },
+
+        "comentarios": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId"
+        },
+
+        "reservas": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId"
+        },
+
+        "ingredientes": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId"
+        },
+
+        "tarefasPreparo": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId"
+        },
+
+        "passagemTurno": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId"
+        },
+
+        "mudancas_cardapio": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId"
+        },
+
+        "sugestoes": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          ".indexOn": ["timestamp"]
+        },
+
+        "listaCompras": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          "$periodo": {
+            "$item": {
+              ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+              ".validate": "newData.child('empresaId').val() === $empresaId && newData.child('periodo').val() === $periodo && newData.hasChildren(['nome', 'status', 'empresaId', 'periodo'])"
+            }
+          }
+        },
+
+        "movimentacoesEstoque": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          "$data": {
+            "$movimento": {
+              ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+              ".validate": "newData.child('empresaId').val() === $empresaId && newData.hasChildren(['empresaId', 'timestamp'])"
+            }
+          }
+        },
+
+        "planejamentoDesperdicio": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId"
+        },
+
+        "notifications": {
+          ".read": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId",
+          ".write": "auth != null && root.child('usuarios').child(auth.uid).child('empresaId').val() === $empresaId"
+        }
+      }
+    },
+
+    "configuracoes": {
+      "versao": {
+        ".read": "auth != null",
+        ".write": "auth != null && root.child('usuarios').child(auth.uid).child('tipo').val() === 'admin'"
+      }
+    }
+  }
+}
