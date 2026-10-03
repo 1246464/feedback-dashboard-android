@@ -29,9 +29,12 @@ import com.google.firebase.database.ValueEventListener;
 import com.example.visualizadorapp.utils.FiltroVisibilidadeCardapio;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
+import com.example.visualizadorapp.utils.SessionManager;
 import com.example.visualizadorapp.utils.TurnoUtil;
+import com.example.visualizadorapp.utils.PermissaoAcesso;
 import com.example.visualizadorapp.viewmodel.MainActivityViewModel;
 import java.text.SimpleDateFormat;
+import java.text.Normalizer;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
@@ -45,7 +48,7 @@ public class MainActivity extends AppCompatActivity {
     private ProgressBar progressBar;
     private ScrollView contentScrollView;
     private TextView txtMensagemVoto;
-    private Button btnConfirmarEscolha, btnVerEstatisticas, btnEnviarAvaliacao, btnSugestoes, btnReservarPrato;
+    private Button btnConfirmarEscolha, btnVerEstatisticas, btnEnviarAvaliacao, btnSugestoes, btnReservarPrato, btnSolicitarRefeicaoExtra;
     private RadioGroup radioGrupoEscolha, radioGrupoAvaliacao;
     private EditText edtComentario;
     private LinearLayout cardapioContainer;
@@ -101,11 +104,15 @@ public class MainActivity extends AppCompatActivity {
             viewModel.carregarMensagemDoDia();
             viewModel.verificarVotoHoje(uid, hoje, empresaIdAtual);
             viewModel.verificarAvaliacaoHoje(uid, hoje, empresaIdAtual);
+            configurarAcessoSolicitacoes(uid);
             iniciarCardapioSeCompleto(uid);
         });
 
         // --- Observadores ---
-        viewModel.getSetor().observe(this, s -> setorUsuario = s);
+        viewModel.getSetor().observe(this, s -> {
+            setorUsuario = s;
+            if (empresaCarregada) configurarAcessoSolicitacoes(uid);
+        });
         
         viewModel.getHorario().observe(this, h -> {
             horarioUsuario = h;
@@ -325,6 +332,7 @@ public class MainActivity extends AppCompatActivity {
         btnEnviarAvaliacao = findViewById(R.id.btnEnviarAvaliacao);
         btnSugestoes = findViewById(R.id.btnSugestoes);
         btnReservarPrato = findViewById(R.id.btnReservarPrato);
+        btnSolicitarRefeicaoExtra = findViewById(R.id.btnSolicitarRefeicaoExtra);
         radioGrupoEscolha = findViewById(R.id.radioGrupoEscolha);
         radioGrupoAvaliacao = findViewById(R.id.radioGrupoAvaliacao);
         edtComentario = findViewById(R.id.edtComentario);
@@ -414,8 +422,10 @@ public class MainActivity extends AppCompatActivity {
             if (!trabalhaHoje) return;
             startActivity(new Intent(this, ReservaActivity.class));
         });
+        btnSolicitarRefeicaoExtra.setOnClickListener(v ->
+                startActivity(new Intent(this, SolicitacoesRefeicaoActivity.class)));
         findViewById(R.id.btnSair).setOnClickListener(v -> {
-            FirebaseAuth.getInstance().signOut();
+            SessionManager.signOut(this);
             startActivity(new Intent(this, LoginActivity.class));
             finish();
         });
@@ -425,5 +435,60 @@ public class MainActivity extends AppCompatActivity {
         return database.child(FirebaseConstants.NODE_EMPRESAS)
                 .child(EmpresaContext.normalizarEmpresaId(empresaIdAtual))
                 .child(node);
+    }
+
+    private void configurarAcessoSolicitacoes(String uid) {
+        if (!empresaCarregada || setorUsuario == null || setorUsuario.trim().isEmpty()) return;
+        database.child(FirebaseConstants.NODE_USUARIOS).child(uid)
+                .addListenerForSingleValueEvent(new ValueEventListener() {
+                    @Override
+                    public void onDataChange(@NonNull DataSnapshot user) {
+                        String cargo = value(user.child(FirebaseConstants.FIELD_CARGO));
+                        boolean roleCreate = PermissaoAcesso.permitido(user,
+                                PermissaoAcesso.SOLICITACOES_REFEICAO_CRIAR, cargo);
+                        DataSnapshot explicit = user.child("permissoes")
+                                .child(PermissaoAcesso.SOLICITACOES_REFEICAO_CRIAR);
+                        empresaNode(FirebaseConstants.NODE_CONFIGURACOES)
+                                .child("solicitacoesRefeicao")
+                                .addListenerForSingleValueEvent(new ValueEventListener() {
+                                    @Override
+                                    public void onDataChange(@NonNull DataSnapshot config) {
+                                        boolean active = !config.child("ativo").exists() || boolValue(config.child("ativo"));
+                                        String sectorId = value(user.child(FirebaseConstants.FIELD_SETOR_ID));
+                                        if (sectorId.isEmpty()) sectorId = slugSetor(setorUsuario);
+                                        boolean sectorAllowed = boolValue(config.child("setores").child(sectorId).child("criar"));
+                                        boolean allowed = explicit.exists() ? boolValue(explicit) : (roleCreate || sectorAllowed);
+                                        btnSolicitarRefeicaoExtra.setVisibility(active && allowed
+                                                ? View.VISIBLE : View.GONE);
+                                    }
+
+                                    @Override public void onCancelled(@NonNull DatabaseError error) {
+                                        btnSolicitarRefeicaoExtra.setVisibility(View.GONE);
+                                    }
+                                });
+                    }
+
+                    @Override public void onCancelled(@NonNull DatabaseError error) {
+                        btnSolicitarRefeicaoExtra.setVisibility(View.GONE);
+                    }
+                });
+    }
+
+    private static String value(DataSnapshot snapshot) {
+        Object value = snapshot.getValue();
+        return value == null ? "" : String.valueOf(value).trim();
+    }
+
+    private static boolean boolValue(DataSnapshot snapshot) {
+        Object value = snapshot.getValue();
+        return value instanceof Boolean ? (Boolean) value
+                : value != null && Boolean.parseBoolean(String.valueOf(value));
+    }
+
+    private static String slugSetor(String value) {
+        String normalized = Normalizer.normalize(value == null ? "" : value, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
+        return normalized.isEmpty() ? "nao_informado" : normalized;
     }
 }

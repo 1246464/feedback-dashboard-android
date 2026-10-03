@@ -81,6 +81,51 @@
         <item name="chipBackgroundColor">#F7FAFC</item>
         <item name="android:textColor">#37474F</item>
     </style>
+
+    <style name="ToolPrimaryButton" parent="Widget.Material3.Button">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">50dp</item>
+        <item name="backgroundTint">#F0B54D</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">#17202B</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="cornerRadius">8dp</item>
+    </style>
+
+    <style name="ToolSecondaryButton" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:backgroundTint">#FFFDFB</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">#173A5E</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="strokeColor">#CAD6E0</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cornerRadius">8dp</item>
+    </style>
+
+    <style name="ToolBackButton" parent="Widget.Material3.Button.TextButton">
+        <item name="android:layout_width">48dp</item>
+        <item name="android:layout_height">48dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:padding">0dp</item>
+        <item name="android:backgroundTint">@android:color/transparent</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">28sp</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+
+    <style name="ToolFilterChip" parent="Widget.Material3.Chip.Filter">
+        <item name="android:textSize">12sp</item>
+        <item name="chipMinHeight">38dp</item>
+        <item name="chipCornerRadius">8dp</item>
+        <item name="chipStrokeColor">#C9D6E1</item>
+        <item name="chipStrokeWidth">1dp</item>
+        <item name="chipBackgroundColor">@color/tool_chip_background</item>
+        <item name="android:textColor">#173A5E</item>
+    </style>
     
     <!-- Custom CardView Style -->
     <style name="Widget.App.CardView" parent="Widget.Material3.CardView.Elevated">

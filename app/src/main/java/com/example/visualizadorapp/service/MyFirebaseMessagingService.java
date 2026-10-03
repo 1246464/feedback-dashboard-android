@@ -10,12 +10,12 @@ import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
 import com.example.visualizadorapp.MainActivity;
 import com.example.visualizadorapp.R;
+import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.database.DataSnapshot;
-import com.google.firebase.database.DatabaseError;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
-import com.google.firebase.database.ValueEventListener;
-import com.google.firebase.messaging.FirebaseMessaging;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 
@@ -72,22 +72,32 @@ public class MyFirebaseMessagingService extends FirebaseMessagingService {
         }
     }
 
-    // Gerenciamento Automático de Tópicos para CONTROLE
-    public static void atualizarInscricoesTopicos(String turno, String cargo, String plantao) {
-        FirebaseMessaging fm = FirebaseMessaging.getInstance();
-        
-        // Limpar inscrições antigas (opcional/complexo, ideal é focar nas novas)
-        if (turno != null) fm.subscribeToTopic("turno_" + turno.replace(" ", "_"));
-        if (cargo != null) fm.subscribeToTopic("cargo_" + cargo.replace(" ", "_"));
-        if (plantao != null) fm.subscribeToTopic("plantao_" + plantao.replace(" ", "_"));
-        
-        fm.subscribeToTopic("avisos_gerais");
-    }
-
     @Override
     public void onNewToken(@NonNull String token) {
         super.onNewToken(token);
-        // Salvar token no banco (já implementado na versão anterior)
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (user == null) return;
+
+        String uid = user.getUid();
+        DatabaseReference root = FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL).getReference();
+        root.child(FirebaseConstants.NODE_USUARIOS)
+                .child(uid)
+                .child(FirebaseConstants.FIELD_FCM_TOKEN)
+                .setValue(token);
+        root.child(FirebaseConstants.NODE_USUARIOS)
+                .child(uid)
+                .child(FirebaseConstants.FIELD_EMPRESA_ID)
+                .get()
+                .addOnSuccessListener(snapshot -> {
+                    String empresaId = snapshot.getValue(String.class);
+                    if (empresaId == null || empresaId.trim().isEmpty()) return;
+                    root.child(FirebaseConstants.NODE_EMPRESAS)
+                            .child(empresaId.trim())
+                            .child(FirebaseConstants.NODE_USUARIOS)
+                            .child(uid)
+                            .child(FirebaseConstants.FIELD_FCM_TOKEN)
+                            .setValue(token);
+                });
     }
 
     private void sendNotification(String title, String message, String channelType) {

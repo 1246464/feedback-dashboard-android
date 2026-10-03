@@ -3,8 +3,8 @@ package com.example.visualizadorapp;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.AutoCompleteTextView;
 import android.widget.Button;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -17,6 +17,8 @@ import com.example.visualizadorapp.utils.AutoTaskGenerator;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.NotificationHelper;
+import com.example.visualizadorapp.utils.PadroesOperacionais;
+import com.example.visualizadorapp.utils.SeletorPadronizado;
 import com.example.visualizadorapp.viewmodel.GestaoPreparoViewModel;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
@@ -40,19 +42,18 @@ public class CardapioSemanalActivity extends AppCompatActivity {
     private Button btnSalvarSemana, btnVoltarAdmin, btnListaCompras, 
                    btnVisaoConsolidada, btnGerarTarefasProximos3Dias;
     
-    // Arrays para armazenar os EditTexts de cada dia — TARDE (almoço)
-    private final EditText[] edtPrincipal = new EditText[7];
-    private final EditText[] edtGuarnicao = new EditText[7];
-    private final EditText[] edtAcompanhamento = new EditText[7];
-    private final EditText[] edtSalada = new EditText[7];
-    private final EditText[] edtSobremesa = new EditText[7];
+    private final AutoCompleteTextView[] edtPrincipal = new AutoCompleteTextView[7];
+    private final AutoCompleteTextView[] edtGuarnicao = new AutoCompleteTextView[7];
+    private final AutoCompleteTextView[] edtAcompanhamento = new AutoCompleteTextView[7];
+    private final AutoCompleteTextView[] edtSalada = new AutoCompleteTextView[7];
+    private final AutoCompleteTextView[] edtSobremesa = new AutoCompleteTextView[7];
 
     // Arrays para armazenar os EditTexts de cada dia — NOITE (jantar)
-    private final EditText[] edtPrincipalNoite = new EditText[7];
-    private final EditText[] edtGuarnicaoNoite = new EditText[7];
-    private final EditText[] edtAcompanhamentoNoite = new EditText[7];
-    private final EditText[] edtSaladaNoite = new EditText[7];
-    private final EditText[] edtSobremesaNoite = new EditText[7];
+    private final AutoCompleteTextView[] edtPrincipalNoite = new AutoCompleteTextView[7];
+    private final AutoCompleteTextView[] edtGuarnicaoNoite = new AutoCompleteTextView[7];
+    private final AutoCompleteTextView[] edtAcompanhamentoNoite = new AutoCompleteTextView[7];
+    private final AutoCompleteTextView[] edtSaladaNoite = new AutoCompleteTextView[7];
+    private final AutoCompleteTextView[] edtSobremesaNoite = new AutoCompleteTextView[7];
     
     private final String[] datasProximos7Dias = new String[7];
     private String empresaIdAtual = EmpresaContext.EMPRESA_PADRAO_ID;
@@ -115,7 +116,8 @@ public class CardapioSemanalActivity extends AppCompatActivity {
                 java.util.Date date = sdfParse.parse(datasProximos7Dias[i]);
                 if (date != null) {
                     String nomeDia = sdfDia.format(date);
-                    txtDia.setText(nomeDia.substring(0, 1).toUpperCase() + nomeDia.substring(1));
+                    txtDia.setText(nomeDia.substring(0, 1).toUpperCase(Locale.getDefault())
+                            + nomeDia.substring(1));
                     txtData.setText(sdfExibir.format(date));
                 }
             } catch (Exception e) {
@@ -134,9 +136,47 @@ public class CardapioSemanalActivity extends AppCompatActivity {
             edtAcompanhamentoNoite[i] = diaView.findViewById(R.id.edtAcompanhamentoNoite);
             edtSaladaNoite[i]         = diaView.findViewById(R.id.edtSaladaNoite);
             edtSobremesaNoite[i]      = diaView.findViewById(R.id.edtSobremesaNoite);
+            configurarSeletoresDoDia(i);
             
             containerSemanal.addView(diaView);
         }
+    }
+
+    private void configurarSeletoresDoDia(int index) {
+        SeletorPadronizado.configurar(this, edtPrincipal[index], PadroesOperacionais.PRATOS_PRINCIPAIS);
+        SeletorPadronizado.configurar(this, edtGuarnicao[index], PadroesOperacionais.GUARNICOES);
+        SeletorPadronizado.configurar(this, edtAcompanhamento[index], PadroesOperacionais.ACOMPANHAMENTOS);
+        SeletorPadronizado.configurar(this, edtSalada[index], PadroesOperacionais.SALADAS);
+        SeletorPadronizado.configurar(this, edtSobremesa[index], PadroesOperacionais.SOBREMESAS);
+        SeletorPadronizado.configurar(this, edtPrincipalNoite[index], PadroesOperacionais.PRATOS_PRINCIPAIS);
+        SeletorPadronizado.configurar(this, edtGuarnicaoNoite[index], PadroesOperacionais.GUARNICOES);
+        SeletorPadronizado.configurar(this, edtAcompanhamentoNoite[index], PadroesOperacionais.ACOMPANHAMENTOS);
+        SeletorPadronizado.configurar(this, edtSaladaNoite[index], PadroesOperacionais.SALADAS);
+        SeletorPadronizado.configurar(this, edtSobremesaNoite[index], PadroesOperacionais.SOBREMESAS);
+    }
+
+    private void preencherTurno(int index, boolean noite, DataSnapshot snapshot) {
+        AutoCompleteTextView principal = noite ? edtPrincipalNoite[index] : edtPrincipal[index];
+        AutoCompleteTextView guarnicao = noite ? edtGuarnicaoNoite[index] : edtGuarnicao[index];
+        AutoCompleteTextView acompanhamento = noite ? edtAcompanhamentoNoite[index] : edtAcompanhamento[index];
+        AutoCompleteTextView salada = noite ? edtSaladaNoite[index] : edtSalada[index];
+        AutoCompleteTextView sobremesa = noite ? edtSobremesaNoite[index] : edtSobremesa[index];
+        SeletorPadronizado.configurar(this, principal, PadroesOperacionais.PRATOS_PRINCIPAIS,
+                snapshot.child("pratoPrincipal").getValue(String.class));
+        SeletorPadronizado.configurar(this, guarnicao, PadroesOperacionais.GUARNICOES,
+                snapshot.child("guarnicao").getValue(String.class));
+        SeletorPadronizado.configurar(this, acompanhamento, PadroesOperacionais.ACOMPANHAMENTOS,
+                snapshot.child("acompanhamento").getValue(String.class));
+        SeletorPadronizado.configurar(this, salada, PadroesOperacionais.SALADAS,
+                snapshot.child("salada").getValue(String.class));
+        SeletorPadronizado.configurar(this, sobremesa, PadroesOperacionais.SOBREMESAS,
+                snapshot.child("sobremesa").getValue(String.class));
+    }
+
+    private String valorOuVazio(AutoCompleteTextView campo, List<String> opcoes) {
+        if (campo.getText().toString().trim().isEmpty()) return "";
+        String valor = SeletorPadronizado.valorCanonico(campo, opcoes);
+        return valor != null ? valor : "";
     }
 
     private void carregarCardapiosSemana() {
@@ -152,19 +192,11 @@ public class CardapioSemanalActivity extends AppCompatActivity {
                         DataSnapshot noite = snapshot.child("noite");
 
                         if (tarde.exists()) {
-                            edtPrincipal[index].setText(tarde.child("pratoPrincipal").getValue(String.class));
-                            edtGuarnicao[index].setText(tarde.child("guarnicao").getValue(String.class));
-                            edtAcompanhamento[index].setText(tarde.child("acompanhamento").getValue(String.class));
-                            edtSalada[index].setText(tarde.child("salada").getValue(String.class));
-                            edtSobremesa[index].setText(tarde.child("sobremesa").getValue(String.class));
+                            preencherTurno(index, false, tarde);
                         }
 
                         if (noite.exists()) {
-                            edtPrincipalNoite[index].setText(noite.child("pratoPrincipal").getValue(String.class));
-                            edtGuarnicaoNoite[index].setText(noite.child("guarnicao").getValue(String.class));
-                            edtAcompanhamentoNoite[index].setText(noite.child("acompanhamento").getValue(String.class));
-                            edtSaladaNoite[index].setText(noite.child("salada").getValue(String.class));
-                            edtSobremesaNoite[index].setText(noite.child("sobremesa").getValue(String.class));
+                            preencherTurno(index, true, noite);
                         }
                     }
                     @Override
@@ -180,17 +212,17 @@ public class CardapioSemanalActivity extends AppCompatActivity {
         int diasSalvos = 0;
         
         for (int i = 0; i < 7; i++) {
-            String principal = edtPrincipal[i].getText().toString().trim();
-            String guarnicao = edtGuarnicao[i].getText().toString().trim();
-            String acompanhamento = edtAcompanhamento[i].getText().toString().trim();
-            String salada = edtSalada[i].getText().toString().trim();
-            String sobremesa = edtSobremesa[i].getText().toString().trim();
+            String principal = valorOuVazio(edtPrincipal[i], PadroesOperacionais.PRATOS_PRINCIPAIS);
+            String guarnicao = valorOuVazio(edtGuarnicao[i], PadroesOperacionais.GUARNICOES);
+            String acompanhamento = valorOuVazio(edtAcompanhamento[i], PadroesOperacionais.ACOMPANHAMENTOS);
+            String salada = valorOuVazio(edtSalada[i], PadroesOperacionais.SALADAS);
+            String sobremesa = valorOuVazio(edtSobremesa[i], PadroesOperacionais.SOBREMESAS);
 
-            String principalN = edtPrincipalNoite[i].getText().toString().trim();
-            String guarnicaoN = edtGuarnicaoNoite[i].getText().toString().trim();
-            String acompanhamentoN = edtAcompanhamentoNoite[i].getText().toString().trim();
-            String saladaN = edtSaladaNoite[i].getText().toString().trim();
-            String sobremesaN = edtSobremesaNoite[i].getText().toString().trim();
+            String principalN = valorOuVazio(edtPrincipalNoite[i], PadroesOperacionais.PRATOS_PRINCIPAIS);
+            String guarnicaoN = valorOuVazio(edtGuarnicaoNoite[i], PadroesOperacionais.GUARNICOES);
+            String acompanhamentoN = valorOuVazio(edtAcompanhamentoNoite[i], PadroesOperacionais.ACOMPANHAMENTOS);
+            String saladaN = valorOuVazio(edtSaladaNoite[i], PadroesOperacionais.SALADAS);
+            String sobremesaN = valorOuVazio(edtSobremesaNoite[i], PadroesOperacionais.SOBREMESAS);
 
             if (!principal.isEmpty() || !guarnicao.isEmpty() || !acompanhamento.isEmpty() || !salada.isEmpty() || !sobremesa.isEmpty()) {
                 Map<String, Object> tarde = new HashMap<>();

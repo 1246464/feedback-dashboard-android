@@ -162,10 +162,11 @@
                 android:layout_height="48dp"
                 android:layout_marginBottom="12dp"
                 android:background="@drawable/edit_text_background"
-                android:hint="Ex: Cozinheiro, Técnica, Médico..."
-                android:inputType="text"
+                android:enabled="false"
+                android:inputType="none"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
+                android:text="Usuário comum"
                 android:textSize="14sp" />
 
             <!-- Setor -->

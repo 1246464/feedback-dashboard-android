@@ -1,61 +1,62 @@
-<?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<?xml version='1.0' encoding='utf-8'?>
+<ScrollView
+    xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorBackground">
-
+    android:background="@drawable/manager_screen_background"
+    android:theme="@style/ThemeOverlay.ToolContent">
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="16dp">
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#14532D"
-            android:elevation="3dp"
+            android:background="@android:color/transparent"
+            android:elevation="0dp"
             android:orientation="vertical"
             android:padding="16dp">
-
-            <Button
-                android:id="@+id/btnVoltarPlanejamento"
-                android:layout_width="wrap_content"
-                android:layout_height="38dp"
-                android:backgroundTint="#607D8B"
-                android:text="Voltar"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp" />
-
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center"
-                android:paddingTop="8dp"
-                android:text="Planejamento e Desperdicio"
-                android:textColor="#FFFFFF"
-                android:textSize="24sp"
-                android:textStyle="bold" />
-
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <Button
+                    android:id="@+id/btnVoltarPlanejamento"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:text="‹"
+                    android:contentDescription="Voltar"
+                    style="@style/ToolBackButton" />
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:gravity="start"
+                    android:paddingTop="8dp"
+                    android:text="Planejamento e desperdício"
+                    android:textColor="#FFFFFF"
+                    android:textSize="21sp"
+                    android:textStyle="bold"
+                    android:layout_weight="1" />
+            </LinearLayout>
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:paddingTop="6dp"
-                android:text="Separacao por turno com base no cardapio e historico"
-                android:textColor="#DCFCE7"
+                android:text="Separação por turno com base no cardápio e histórico"
+                android:textColor="#C9D7E4"
                 android:textSize="14sp" />
         </LinearLayout>
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:background="@android:color/white"
+            android:background="@drawable/manager_card_background"
             android:elevation="2dp"
             android:orientation="vertical"
             android:padding="14dp">
-
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -63,7 +64,6 @@
                 android:textColor="#222222"
                 android:textSize="18sp"
                 android:textStyle="bold" />
-
             <EditText
                 android:id="@+id/edtDataPlanejamento"
                 android:layout_width="match_parent"
@@ -71,13 +71,11 @@
                 android:hint="Data: yyyy-MM-dd"
                 android:inputType="date"
                 android:textSize="15sp" />
-
             <Spinner
                 android:id="@+id/spinnerTurnoPlanejamento"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:layout_marginTop="8dp" />
-
             <EditText
                 android:id="@+id/edtPessoasPlanejamento"
                 android:layout_width="match_parent"
@@ -85,70 +83,74 @@
                 android:hint="Quantidade de pessoas a servir"
                 android:inputType="number"
                 android:textSize="15sp" />
-
             <Button
                 android:id="@+id/btnCarregarCardapioPlanejamento"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:backgroundTint="#1976D2"
-                android:text="Carregar itens do cardapio"
-                android:textColor="#FFFFFF" />
+                android:text="Carregar itens do cardápio"
+                style="@style/ToolSecondaryButton"
+                android:minHeight="48dp"
+                android:textAllCaps="false" />
         </LinearLayout>
-
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:text="Itens do turno"
-            android:textColor="#222222"
+            android:textColor="#FFFFFF"
             android:textSize="18sp"
             android:textStyle="bold" />
-
         <LinearLayout
             android:id="@+id/containerItensPlanejamento"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical" />
-
         <Button
             android:id="@+id/btnAdicionarItemPlanejamento"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:backgroundTint="#607D8B"
             android:text="Adicionar item manual"
-            android:textColor="#FFFFFF" />
-
+            style="@style/ToolSecondaryButton"
+            android:minHeight="48dp"
+            android:textAllCaps="false" />
         <Button
             android:id="@+id/btnSalvarPlanejamento"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:backgroundTint="#2E7D32"
-            android:text="Salvar e calcular separacao"
-            android:textColor="#FFFFFF"
-            android:textStyle="bold" />
-
+            android:text="Salvar e calcular separação"
+            android:textStyle="bold"
+            style="@style/ToolPrimaryButton"
+            android:minHeight="48dp"
+            android:textAllCaps="false" />
         <Button
             android:id="@+id/btnPlanoSemanalPlanejamento"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:backgroundTint="#6A1B9A"
             android:text="Ver plano semanal do estoque"
-            android:textColor="#FFFFFF"
-            android:textStyle="bold" />
-
+            android:textStyle="bold"
+            style="@style/ToolSecondaryButton"
+            android:minHeight="48dp"
+            android:textAllCaps="false" />
+        <Button
+            android:id="@+id/btnFecharPlanejamento"
+            style="@style/ToolSecondaryButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="Fechar turno e comparar resultado" />
         <TextView
             android:id="@+id/txtResultadoPlanejamento"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:background="@android:color/white"
+            android:background="@drawable/manager_card_background"
             android:elevation="2dp"
             android:padding="14dp"
-            android:text="Preencha o turno para gerar as sugestoes."
+            android:text="Preencha o turno para gerar as sugestões."
             android:textColor="#222222"
             android:textSize="15sp" />
     </LinearLayout>

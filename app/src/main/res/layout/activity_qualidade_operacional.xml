@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#F4F7FA"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingBottom="28dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#071C31"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="10dp"
+            android:paddingTop="14dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="16dp">
+
+            <TextView
+                android:id="@+id/btnQualityBack"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Voltar"
+                android:gravity="center"
+                android:text="‹"
+                android:textColor="#FFFFFF"
+                android:textSize="32sp" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Qualidade operacional" android:textColor="#FFFFFF" android:textSize="21sp" android:textStyle="bold" />
+                <TextView android:id="@+id/txtQualityContext" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Validando unidade..." android:textColor="#C9D7E4" android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="14dp"
+            android:layout_marginTop="14dp"
+            android:layout_marginEnd="14dp"
+            android:background="@drawable/manager_card_background"
+            android:elevation="2dp"
+            android:orientation="vertical"
+            android:padding="15dp">
+
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Última aferição da unidade" android:textColor="#17202B" android:textSize="17sp" android:textStyle="bold" />
+            <TextView android:id="@+id/txtQualityWasteSummary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Consultando desperdício..." android:textColor="#596674" android:textSize="13sp" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="20dp"
+            android:layout_marginEnd="16dp"
+            android:text="Fichas técnicas da unidade"
+            android:textColor="#17202B"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/txtQualityEmptySheets"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="16dp"
+            android:layout_marginTop="9dp"
+            android:background="@drawable/employee_outline_background"
+            android:padding="14dp"
+            android:text="Nenhuma ficha técnica cadastrada para esta unidade."
+            android:textColor="#68727E"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/qualitySheetsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="14dp"
+            android:layout_marginTop="9dp"
+            android:layout_marginEnd="14dp"
+            android:orientation="vertical" />
+
+        <LinearLayout
+            android:id="@+id/qualityWasteForm"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="14dp"
+            android:layout_marginTop="14dp"
+            android:layout_marginEnd="14dp"
+            android:background="@drawable/manager_card_background"
+            android:elevation="2dp"
+            android:orientation="vertical"
+            android:padding="15dp"
+            android:visibility="gone">
+
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Registrar desperdício" android:textColor="#17202B" android:textSize="18sp" android:textStyle="bold" />
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:layout_marginBottom="10dp" android:text="A aferição ficará disponível no dashboard web da empresa." android:textColor="#68727E" android:textSize="12sp" />
+
+            <Spinner android:id="@+id/spinnerQualityMeal" android:layout_width="match_parent" android:layout_height="48dp" android:background="@drawable/edit_text_background" android:paddingHorizontal="10dp" />
+            <EditText android:id="@+id/edtQualityMeals" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="8dp" android:background="@drawable/edit_text_background" android:hint="Refeições servidas" android:inputType="number" android:paddingHorizontal="12dp" android:textSize="14sp" />
+            <EditText android:id="@+id/edtQualityProduction" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="8dp" android:background="@drawable/edit_text_background" android:hint="Produção total (kg)" android:inputType="numberDecimal" android:paddingHorizontal="12dp" android:textSize="14sp" />
+            <EditText android:id="@+id/edtQualityCleanLeftover" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="8dp" android:background="@drawable/edit_text_background" android:hint="Sobra limpa (kg)" android:inputType="numberDecimal" android:paddingHorizontal="12dp" android:textSize="14sp" />
+            <EditText android:id="@+id/edtQualityPlateWaste" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginTop="8dp" android:background="@drawable/edit_text_background" android:hint="Resto dos pratos (kg)" android:inputType="numberDecimal" android:paddingHorizontal="12dp" android:textSize="14sp" />
+            <EditText android:id="@+id/edtQualityReason" android:layout_width="match_parent" android:layout_height="76dp" android:layout_marginTop="8dp" android:background="@drawable/edit_text_background" android:gravity="top|start" android:hint="Motivo ou observação" android:inputType="textCapSentences|textMultiLine" android:padding="12dp" android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btnQualitySave"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:layout_marginTop="10dp"
+                android:backgroundTint="#F05A32"
+                android:text="Salvar aferição"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

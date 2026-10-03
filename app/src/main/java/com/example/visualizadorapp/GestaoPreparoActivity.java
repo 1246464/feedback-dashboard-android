@@ -54,6 +54,7 @@ public class GestaoPreparoActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_gestao_preparo);
+        findViewById(R.id.btnToolBack).setOnClickListener(v -> finish());
         
         // Receber turno do Intent se disponível
         turnoAtual = getIntent().getStringExtra("turno");

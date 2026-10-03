@@ -36,14 +36,19 @@ public class FuncionarioRepository {
     public FuncionarioRepository(Application application) {
         AppDatabase db = AppDatabase.getInstance(application);
         this.funcionarioDao = db.funcionarioDao();
-        this.firebaseDb = criarRefEmpresa(EmpresaContext.EMPRESA_PADRAO_ID);
+        this.firebaseDb = null;
         this.executorService = Executors.newFixedThreadPool(2);
-        EmpresaContext.carregarEmpresaIdUsuarioAtual(this::configurarEmpresa);
+        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(this::configurarEmpresa);
     }
 
     public void configurarEmpresa(String empresaId) {
         if (firebaseDb != null && firebaseListener != null) {
             firebaseDb.removeEventListener(firebaseListener);
+        }
+        firebaseListener = null;
+        if (empresaId == null || empresaId.trim().isEmpty()) {
+            firebaseDb = null;
+            return;
         }
         firebaseDb = criarRefEmpresa(empresaId);
         sincronizarComFirebase();
@@ -117,6 +122,7 @@ public class FuncionarioRepository {
      * Sincroniza funcionários do Firebase com o banco local
      */
     public void sincronizarComFirebase() {
+        if (firebaseDb == null || firebaseListener != null) return;
         firebaseListener = new ValueEventListener() {
             @Override
             public void onDataChange(DataSnapshot dataSnapshot) {

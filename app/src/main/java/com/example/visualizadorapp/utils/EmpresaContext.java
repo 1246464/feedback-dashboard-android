@@ -54,6 +54,31 @@ public final class EmpresaContext {
                 });
     }
 
+    public static void carregarEmpresaIdUsuarioAtualEstrito(EmpresaCallback callback) {
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (user == null) {
+            callback.onEmpresaCarregada(null);
+            return;
+        }
+
+        FirebaseConstants.usuariosRef()
+                .child(user.getUid())
+                .child(FirebaseConstants.FIELD_EMPRESA_ID)
+                .addListenerForSingleValueEvent(new ValueEventListener() {
+                    @Override
+                    public void onDataChange(@NonNull DataSnapshot snapshot) {
+                        String empresaId = snapshot.getValue(String.class);
+                        callback.onEmpresaCarregada(empresaId == null || empresaId.trim().isEmpty()
+                                ? null : empresaId.trim());
+                    }
+
+                    @Override
+                    public void onCancelled(@NonNull DatabaseError error) {
+                        callback.onEmpresaCarregada(null);
+                    }
+                });
+    }
+
     public static void carregarEmpresaUsuarioAtual(EmpresaInfoCallback callback) {
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         if (user == null) {

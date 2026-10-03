@@ -1,52 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:theme="@style/ThemeOverlay.ToolContent"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@drawable/manager_screen_background"
     android:orientation="vertical"
-    android:padding="16dp"
-    android:background="?attr/colorBackground">
+    android:paddingStart="16dp"
+    android:paddingTop="14dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="16dp">
 
-    <!-- Cabeçalho -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:background="@android:color/white"
-        android:padding="16dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnVoltarCompras"
+            style="@style/ToolBackButton"
+            android:contentDescription="Voltar"
+            android:text="‹" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Lista de compras"
+                android:textColor="#FFFFFF"
+                android:textSize="21sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/txtPeriodoCompras"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Período da semana"
+                android:textColor="#C9D7E4"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:background="@drawable/manager_card_background"
         android:elevation="2dp"
-        android:layout_marginBottom="16dp">
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="🛒 Lista de Compras Semanal"
-            android:textSize="22sp"
-            android:textStyle="bold"
-            android:textColor="#1976D2" />
-
-        <TextView
-            android:id="@+id/txtPeriodoCompras"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Período: 01/01 a 07/01"
-            android:textSize="14sp"
-            android:layout_marginTop="4dp"
-            android:textColor="#666666" />
+        android:orientation="vertical"
+        android:padding="15dp">
 
         <TextView
             android:id="@+id/txtResumoCompras"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Estoque: 0 | Cardápio: 0"
-            android:textSize="13sp"
-            android:layout_marginTop="6dp"
-            android:textColor="#555555" />
+            android:text="Estoque e cardápio sendo consolidados"
+            android:textColor="#68727E"
+            android:textSize="12sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginTop="12dp">
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
 
             <TextView
                 android:id="@+id/txtTotalItens"
@@ -54,72 +76,68 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="0 itens"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:textColor="#4CAF50" />
+                android:textColor="#17202B"
+                android:textSize="20sp"
+                android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/txtItensComprados"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:gravity="end"
                 android:text="0 comprados"
+                android:textColor="#D88913"
                 android:textSize="16sp"
-                android:textColor="#2196F3"
-                android:gravity="end" />
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnMarcarTudo"
+                style="@style/ToolSecondaryButton"
+                android:layout_width="0dp"
+                android:layout_marginEnd="4dp"
+                android:layout_weight="1"
+                android:text="Marcar todos" />
+
+            <Button
+                android:id="@+id/btnLimparTudo"
+                style="@style/ToolSecondaryButton"
+                android:layout_width="0dp"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:text="Limpar seleção" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Botões de ação -->
-    <LinearLayout
+    <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:layout_marginBottom="8dp">
+        android:layout_marginTop="20dp"
+        android:layout_marginBottom="9dp"
+        android:text="Itens necessários"
+        android:textColor="#FFFFFF"
+        android:textSize="17sp"
+        android:textStyle="bold" />
 
-        <Button
-            android:id="@+id/btnMarcarTudo"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="✓ Marcar Todos"
-            android:textSize="12sp"
-            android:backgroundTint="#4CAF50"
-            android:layout_marginEnd="4dp" />
-
-        <Button
-            android:id="@+id/btnLimparTudo"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="✗ Limpar"
-            android:textSize="12sp"
-            android:backgroundTint="#FF9800"
-            android:layout_marginStart="4dp" />
-    </LinearLayout>
-
-    <!-- Lista de compras -->
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:clipToPadding="false"
         android:fillViewport="true">
 
         <LinearLayout
             android:id="@+id/containerListaCompras"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical" />
+            android:orientation="vertical"
+            android:paddingBottom="8dp" />
     </ScrollView>
-
-    <!-- Botão Voltar -->
-    <Button
-        android:id="@+id/btnVoltarCompras"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="← Voltar"
-        android:textSize="16sp"
-        android:backgroundTint="#607D8B"
-        android:layout_marginTop="8dp" />
-
 </LinearLayout>

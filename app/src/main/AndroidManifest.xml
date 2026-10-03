@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" 
         android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
 
     <application
         android:name=".MyApplication"
@@ -199,6 +200,24 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:label="Dashboard Copeiragem" />
+
+        <activity
+            android:name=".QualidadeOperacionalActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:label="Qualidade operacional" />
+
+        <activity
+            android:name=".SolicitacoesRefeicaoActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:label="Refeições extras" />
+
+        <activity
+            android:name=".CensoAlimentarActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:label="Censo alimentar" />
 
         <activity 
             android:name=".GerenciarUsuariosActivity" 

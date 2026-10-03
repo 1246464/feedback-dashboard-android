@@ -25,13 +25,18 @@ public class MudancaCardapioRepository {
     public MudancaCardapioRepository(Application application) {
         AppDatabase db = AppDatabase.getDatabase(application);
         mudancaDao = db.mudancaCardapioDao();
-        firebaseRef = criarRefEmpresa(EmpresaContext.EMPRESA_PADRAO_ID);
-        EmpresaContext.carregarEmpresaIdUsuarioAtual(this::configurarEmpresa);
+        firebaseRef = null;
+        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(this::configurarEmpresa);
     }
 
     public void configurarEmpresa(String empresaId) {
         if (firebaseRef != null && firebaseListener != null) {
             firebaseRef.removeEventListener(firebaseListener);
+        }
+        firebaseListener = null;
+        if (empresaId == null || empresaId.trim().isEmpty()) {
+            firebaseRef = null;
+            return;
         }
         firebaseRef = criarRefEmpresa(empresaId);
         syncFromFirebase();
@@ -45,6 +50,7 @@ public class MudancaCardapioRepository {
     }
     
     private void syncFromFirebase() {
+        if (firebaseRef == null || firebaseListener != null) return;
         firebaseListener = new ValueEventListener() {
             @Override
             public void onDataChange(DataSnapshot dataSnapshot) {
@@ -90,7 +96,7 @@ public class MudancaCardapioRepository {
     public void marcarComoNotificado(int id) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             mudancaDao.marcarComoNotificado(id);
-            firebaseRef.child(String.valueOf(id)).child("notificadoTurnos").setValue(true);
+            executarComFirebase(ref -> ref.child(String.valueOf(id)).child("notificadoTurnos").setValue(true));
         });
     }
     
@@ -103,25 +109,43 @@ public class MudancaCardapioRepository {
             } else {
                 mudancaDao.insert(mudanca);
             }
-            firebaseRef.child(String.valueOf(mudanca.getId())).setValue(mudanca);
+            executarComFirebase(ref -> ref.child(String.valueOf(mudanca.getId())).setValue(mudanca));
         });
     }
     
     public void update(MudancaCardapio mudanca) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             mudancaDao.update(mudanca);
-            firebaseRef.child(String.valueOf(mudanca.getId())).setValue(mudanca);
+            executarComFirebase(ref -> ref.child(String.valueOf(mudanca.getId())).setValue(mudanca));
         });
     }
     
     public void delete(MudancaCardapio mudanca) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             mudancaDao.delete(mudanca);
-            firebaseRef.child(String.valueOf(mudanca.getId())).removeValue();
+            executarComFirebase(ref -> ref.child(String.valueOf(mudanca.getId())).removeValue());
         });
     }
     
     public void deleteMudancasAntigas(String dataLimite) {
         AppDatabase.databaseWriteExecutor.execute(() -> mudancaDao.deleteMudancasAntigas(dataLimite));
+    }
+
+    private void executarComFirebase(RefAction action) {
+        DatabaseReference refAtual = firebaseRef;
+        if (refAtual != null) {
+            action.execute(refAtual);
+            return;
+        }
+        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(empresaId -> {
+            if (empresaId == null || empresaId.trim().isEmpty()) return;
+            configurarEmpresa(empresaId);
+            DatabaseReference refCarregada = firebaseRef;
+            if (refCarregada != null) action.execute(refCarregada);
+        });
+    }
+
+    private interface RefAction {
+        void execute(DatabaseReference ref);
     }
 }

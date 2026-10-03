@@ -1,19 +1,43 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:background="#F5F7FA">
+<LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
     android:orientation="vertical"
     android:gravity="center"
     android:padding="24dp"
-    android:background="#F5F6FA">
+    android:theme="@style/ThemeOverlay.ToolContent">
 
     <!-- LOGO -->
     <ImageView
-        android:layout_width="180dp"
-        android:layout_height="180dp"
-        android:src="@drawable/logo_insights"
-        android:contentDescription="Logo"
-        android:layout_marginBottom="32dp" />
+        android:layout_width="88dp"
+        android:layout_height="88dp"
+        android:src="@drawable/logo_menugestor"
+        android:contentDescription="@string/brand_logo_description"
+        android:layout_marginBottom="12dp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/app_name"
+        android:textColor="#173A5E"
+        android:textSize="32sp"
+        android:textStyle="bold"
+        android:fontFamily="sans-serif" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@string/brand_tagline"
+        android:textColor="#64748B"
+        android:gravity="center"
+        android:textSize="14sp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="28dp" />
 
     <!-- Email -->
     <EditText
@@ -22,7 +46,10 @@
         android:layout_height="wrap_content"
         android:hint="Email"
         android:inputType="textEmailAddress"
-        android:background="@android:drawable/edit_text"
+        android:background="@drawable/menugestor_login_field"
+        android:textColor="#17202B"
+        android:textColorHint="#64748B"
+        android:minHeight="52dp"
         android:padding="12dp"
         android:layout_marginBottom="16dp" />
 
@@ -33,7 +60,10 @@
         android:layout_height="wrap_content"
         android:hint="Senha"
         android:inputType="textPassword"
-        android:background="@android:drawable/edit_text"
+        android:background="@drawable/menugestor_login_field"
+        android:textColor="#17202B"
+        android:textColorHint="#64748B"
+        android:minHeight="52dp"
         android:padding="12dp"
         android:layout_marginBottom="24dp" />
 
@@ -43,6 +73,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="Entrar"
+        android:backgroundTint="#173A5E"
+        android:textColor="#FFFFFF"
+        android:minHeight="52dp"
         android:layout_marginBottom="12dp" />
 
     <!-- Botão Esqueci Senha -->
@@ -51,7 +84,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Esqueci minha senha"
-        android:textColor="#6A55A3"
+        android:textColor="#173A5E"
         android:textSize="14sp"
         android:padding="8dp"
         android:clickable="true"
@@ -61,18 +94,19 @@
     <!-- Link cadastro / recuperação -->
     <Button
         android:id="@+id/btnCriarConta"
+        style="@style/Widget.Material3.Button.OutlinedButton"
         android:layout_width="match_parent"
         android:layout_height="48dp"
         android:text="Criar Conta"
-        android:textColor="#FFFFFF"
-        android:backgroundTint="#6A55A3" />
+        android:textColor="#173A5E"
+        android:backgroundTint="#FFFFFF" />
 
     <TextView
         android:id="@+id/txtAcessoEmpresa"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Área da empresa"
-        android:textColor="#777777"
+        android:textColor="#64748B"
         android:textSize="12sp"
         android:padding="12dp"
         android:clickable="true"
@@ -80,3 +114,4 @@
         android:layout_marginTop="20dp" />
 
 </LinearLayout>
+</ScrollView>

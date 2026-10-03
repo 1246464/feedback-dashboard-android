@@ -24,13 +24,18 @@ public class IngredienteRepository {
     public IngredienteRepository(Application application) {
         AppDatabase db = AppDatabase.getDatabase(application);
         ingredienteDao = db.ingredienteDao();
-        firebaseRef = criarRefEmpresa(EmpresaContext.EMPRESA_PADRAO_ID);
-        EmpresaContext.carregarEmpresaIdUsuarioAtual(this::configurarEmpresa);
+        firebaseRef = null;
+        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(this::configurarEmpresa);
     }
 
     public void configurarEmpresa(String empresaId) {
         if (firebaseRef != null && firebaseListener != null) {
             firebaseRef.removeEventListener(firebaseListener);
+        }
+        firebaseListener = null;
+        if (empresaId == null || empresaId.trim().isEmpty()) {
+            firebaseRef = null;
+            return;
         }
         firebaseRef = criarRefEmpresa(empresaId);
         syncFromFirebase();
@@ -45,6 +50,7 @@ public class IngredienteRepository {
     
     // Sincronizar do Firebase para Room
     private void syncFromFirebase() {
+        if (firebaseRef == null || firebaseListener != null) return;
         firebaseListener = new ValueEventListener() {
             @Override
             public void onDataChange(DataSnapshot dataSnapshot) {
@@ -146,7 +152,7 @@ public class IngredienteRepository {
                 ingrediente.setId((int) id);
                 ingredienteDao.update(ingrediente);
             }
-            firebaseRef.child(String.valueOf(ingrediente.getId())).setValue(ingrediente);
+            executarComFirebase(ref -> ref.child(String.valueOf(ingrediente.getId())).setValue(ingrediente));
         });
     }
     
@@ -154,7 +160,7 @@ public class IngredienteRepository {
     public void update(Ingrediente ingrediente) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             ingredienteDao.update(ingrediente);
-            firebaseRef.child(String.valueOf(ingrediente.getId())).setValue(ingrediente);
+            executarComFirebase(ref -> ref.child(String.valueOf(ingrediente.getId())).setValue(ingrediente));
         });
     }
     
@@ -162,7 +168,7 @@ public class IngredienteRepository {
     public void delete(Ingrediente ingrediente) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             ingredienteDao.delete(ingrediente);
-            firebaseRef.child(String.valueOf(ingrediente.getId())).removeValue();
+            executarComFirebase(ref -> ref.child(String.valueOf(ingrediente.getId())).removeValue());
         });
     }
     
@@ -170,5 +176,23 @@ public class IngredienteRepository {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             ingredienteDao.deleteIngredientesPorData(data);
         });
+    }
+
+    private void executarComFirebase(RefAction action) {
+        DatabaseReference refAtual = firebaseRef;
+        if (refAtual != null) {
+            action.execute(refAtual);
+            return;
+        }
+        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(empresaId -> {
+            if (empresaId == null || empresaId.trim().isEmpty()) return;
+            configurarEmpresa(empresaId);
+            DatabaseReference refCarregada = firebaseRef;
+            if (refCarregada != null) action.execute(refCarregada);
+        });
+    }
+
+    private interface RefAction {
+        void execute(DatabaseReference ref);
     }
 }

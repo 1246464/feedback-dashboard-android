@@ -21,6 +21,7 @@ import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.ExcelExportHelper;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.NotificationHelper;
+import com.example.visualizadorapp.utils.PadroesOperacionais;
 import com.example.visualizadorapp.viewmodel.IngredienteViewModel;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
@@ -330,8 +331,36 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
         return texto != null ? texto : "";
     }
     
+    private android.widget.Spinner configurarUnidadeOperacional(View dialogView, String atual) {
+        android.widget.Spinner spinner = dialogView.findViewById(R.id.spinnerUnidadeOperacionalIngrediente);
+        List<String> ids = new ArrayList<>(); ids.add("");
+        List<String> nomes = new ArrayList<>(); nomes.add("Selecione a unidade");
+        android.widget.ArrayAdapter<String> adapterUnidades = new android.widget.ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, nomes);
+        spinner.setAdapter(adapterUnidades); spinner.setTag(ids);
+        FirebaseConstants.getDatabase().getReference().child("empresas").child(empresaIdAtual).child("unidades").get()
+                .addOnSuccessListener(snapshot -> {
+                    for (com.google.firebase.database.DataSnapshot unidade : snapshot.getChildren()) {
+                        ids.add(unidade.getKey());
+                        String nome = unidade.child("nome").getValue(String.class);
+                        nomes.add(nome != null ? nome : unidade.getKey());
+                    }
+                    adapterUnidades.notifyDataSetChanged();
+                    if (atual != null && ids.contains(atual)) spinner.setSelection(ids.indexOf(atual));
+                }).addOnFailureListener(e -> Toast.makeText(this, "Não foi possível consultar unidades", Toast.LENGTH_LONG).show());
+        return spinner;
+    }
+
+    @SuppressWarnings("unchecked")
+    private String unidadeSelecionada(android.widget.Spinner spinner) {
+        List<String> ids = (List<String>) spinner.getTag();
+        int index = spinner.getSelectedItemPosition();
+        return index > 0 && index < ids.size() ? ids.get(index) : null;
+    }
+
     private void mostrarDialogNovoIngrediente() {
         View dialogView = getLayoutInflater().inflate(R.layout.dialog_ingrediente, null);
+        android.widget.Spinner unidadeOperacional = configurarUnidadeOperacional(dialogView, null);
         
         EditText edtNome = dialogView.findViewById(R.id.edtNomeIngrediente);
         EditText edtQuantidade = dialogView.findViewById(R.id.edtQuantidadeIngrediente);
@@ -348,11 +377,14 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
         configurarCampoValidade(edtValidade);
         EditText edtFornecedor = criarEditTextExtra(container, "Fornecedor (opcional)");
         
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle("Novo Ingrediente")
             .setView(dialogView)
-            .setPositiveButton("Adicionar", (dialog, which) -> {
-                String nome = edtNome.getText().toString().trim();
+            .setPositiveButton("Adicionar", null)
+            .setNegativeButton("Cancelar", null)
+            .create();
+        dialog.setOnShowListener(unused -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String nome = PadroesOperacionais.normalizarNomeLivre(edtNome.getText().toString());
                 String quantidade = edtQuantidade.getText().toString().trim();
                 String observacao = edtObservacao.getText().toString().trim();
                 String unidade = getUnidadeSelecionada(spinnerUnidade);
@@ -364,44 +396,60 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
                     Toast.makeText(this, "Digite o nome do ingrediente", Toast.LENGTH_SHORT).show();
                     return;
                 }
+                if (existeIngredienteComMesmoNome(nome, null, unidadeSelecionada(unidadeOperacional))) {
+                    Toast.makeText(this, "Esse ingrediente já está cadastrado", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+
+                Float qtdNum = PadroesOperacionais.numeroDecimalValido(quantidade);
+                if (qtdNum == null) {
+                    Toast.makeText(this, "Informe uma quantidade numérica válida", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Float qtdMin = qtdMinimaStr.isEmpty() ? 0f
+                        : PadroesOperacionais.numeroDecimalValido(qtdMinimaStr);
+                if (qtdMin == null) {
+                    Toast.makeText(this, "Informe um estoque mínimo válido", Toast.LENGTH_SHORT).show();
+                    return;
+                }
 
                 if (!validade.isEmpty() && !isDataValidadeValida(validade)) {
                     Toast.makeText(this, "Use validade no formato AAAA-MM-DD", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 
+                String unidadeId = unidadeSelecionada(unidadeOperacional);
+                if (unidadeId == null) { Toast.makeText(this, "Selecione a unidade operacional", Toast.LENGTH_LONG).show(); return; }
                 Ingrediente ingrediente = new Ingrediente();
+                ingrediente.setUnidadeId(unidadeId);
                 ingrediente.setDataCardapio(getDataAtual());
                 ingrediente.setNomeIngrediente(nome);
                 ingrediente.setCategoria(spinnerCategoria.getSelectedItem().toString());
                 ingrediente.setUnidade(unidade.isEmpty() ? null : unidade);
 
-                float qtdNum = parseFloat(quantidade);
                 ingrediente.setQuantidadeNumero(qtdNum);
-                // Monta texto descritivo: "2.5 kg" ou só o texto digitado
-                String qtdTexto = quantidade.isEmpty() ? "N/A"
-                        : (unidade.isEmpty() ? quantidade : quantidade + " " + unidade);
+                String qtdTexto = unidade.isEmpty() ? quantidade : quantidade + " " + unidade;
                 ingrediente.setQuantidade(qtdTexto);
 
-                float qtdMin = parseFloat(qtdMinimaStr);
                 ingrediente.setQuantidadeMinima(qtdMin);
 
                 ingrediente.setObservacao(observacao);
                 ingrediente.setDataValidade(validade.isEmpty() ? null : validade);
                 ingrediente.setFornecedor(fornecedor.isEmpty() ? null : fornecedor);
-                ingrediente.setStatus(Ingrediente.STATUS_DISPONIVEL);
+                atualizarStatusAutomatico(ingrediente);
                 ingrediente.setResponsavelVerificacao(getUsuarioAtual());
                 ingrediente.setTimestampVerificacao(System.currentTimeMillis());
                 
                 viewModel.inserirIngrediente(ingrediente);
                 Toast.makeText(this, "✓ Ingrediente adicionado", Toast.LENGTH_SHORT).show();
-            })
-            .setNegativeButton("Cancelar", null)
-            .show();
+                dialog.dismiss();
+            }));
+        dialog.show();
     }
     
     private void mostrarDialogEditarIngrediente(Ingrediente ingrediente) {
         View dialogView = getLayoutInflater().inflate(R.layout.dialog_ingrediente, null);
+        android.widget.Spinner unidadeOperacional = configurarUnidadeOperacional(dialogView, ingrediente.getUnidadeId());
         
         EditText edtNome = dialogView.findViewById(R.id.edtNomeIngrediente);
         EditText edtQuantidade = dialogView.findViewById(R.id.edtQuantidadeIngrediente);
@@ -420,9 +468,7 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
         
         edtNome.setText(ingrediente.getNomeIngrediente());
         // Exibe apenas o número na quantidade para facilitar edição
-        String qtdAtual = ingrediente.getQuantidadeNumero() > 0
-                ? String.valueOf(ingrediente.getQuantidadeNumero())
-                : (ingrediente.getQuantidade() != null ? ingrediente.getQuantidade() : "");
+        String qtdAtual = formatarNumero(ingrediente.getQuantidadeNumero());
         edtQuantidade.setText(qtdAtual);
         edtObservacao.setText(ingrediente.getObservacao());
         selecionarCategoria(spinnerCategoria, ingrediente.getCategoria());
@@ -432,50 +478,80 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
         edtValidade.setText(ingrediente.getDataValidade() != null ? ingrediente.getDataValidade() : "");
         edtFornecedor.setText(ingrediente.getFornecedor() != null ? ingrediente.getFornecedor() : "");
         
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
             .setTitle("Editar Ingrediente")
             .setView(dialogView)
-            .setPositiveButton("Salvar", (dialog, which) -> {
+            .setPositiveButton("Salvar", null)
+            .setNeutralButton("Excluir", null)
+            .setNegativeButton("Cancelar", null)
+            .create();
+        dialog.setOnShowListener(unused -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                 String unidade = getUnidadeSelecionada(spinnerUnidade);
                 String qtdStr = edtQuantidade.getText().toString().trim();
+                String qtdMinimaStr = edtQtdMinima.getText().toString().trim();
                 String validade = edtValidade.getText().toString().trim();
+                String nome = PadroesOperacionais.normalizarNomeLivre(edtNome.getText().toString());
+                if (nome.isEmpty()) {
+                    Toast.makeText(this, "Informe o nome do ingrediente", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (existeIngredienteComMesmoNome(nome, ingrediente.getId(), unidadeSelecionada(unidadeOperacional))) {
+                    Toast.makeText(this, "Já existe outro ingrediente com esse nome", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Float qtdNum = PadroesOperacionais.numeroDecimalValido(qtdStr);
+                if (qtdNum == null) {
+                    Toast.makeText(this, "Informe uma quantidade numérica válida", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Float qtdMinima = qtdMinimaStr.isEmpty() ? 0f
+                        : PadroesOperacionais.numeroDecimalValido(qtdMinimaStr);
+                if (qtdMinima == null) {
+                    Toast.makeText(this, "Informe um estoque mínimo válido", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 if (!validade.isEmpty() && !isDataValidadeValida(validade)) {
                     Toast.makeText(this, "Use validade no formato AAAA-MM-DD", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                float qtdNum = parseFloat(qtdStr);
-                String qtdTexto = qtdStr.isEmpty() ? "N/A"
-                        : (unidade.isEmpty() ? qtdStr : qtdStr + " " + unidade);
+                String qtdTexto = unidade.isEmpty() ? qtdStr : qtdStr + " " + unidade;
 
-                ingrediente.setNomeIngrediente(edtNome.getText().toString().trim());
+                String unidadeId = unidadeSelecionada(unidadeOperacional);
+                if (unidadeId == null) { Toast.makeText(this, "Selecione a unidade operacional", Toast.LENGTH_LONG).show(); return; }
+                ingrediente.setUnidadeId(unidadeId);
+                ingrediente.setNomeIngrediente(nome);
                 ingrediente.setCategoria(spinnerCategoria.getSelectedItem().toString());
                 ingrediente.setQuantidade(qtdTexto);
                 ingrediente.setQuantidadeNumero(qtdNum);
                 ingrediente.setUnidade(unidade.isEmpty() ? null : unidade);
-                ingrediente.setQuantidadeMinima(parseFloat(edtQtdMinima.getText().toString().trim()));
+                ingrediente.setQuantidadeMinima(qtdMinima);
                 ingrediente.setDataValidade(validade.isEmpty() ? null : validade);
                 ingrediente.setFornecedor(edtFornecedor.getText().toString().trim().isEmpty()
                         ? null : edtFornecedor.getText().toString().trim());
                 ingrediente.setObservacao(edtObservacao.getText().toString().trim());
                 ingrediente.setResponsavelVerificacao(getUsuarioAtual());
                 ingrediente.setTimestampVerificacao(System.currentTimeMillis());
+                atualizarStatusAutomatico(ingrediente);
                 
                 viewModel.atualizarIngrediente(ingrediente);
                 Toast.makeText(this, "✓ Ingrediente atualizado", Toast.LENGTH_SHORT).show();
-            })
-            .setNeutralButton("Excluir", (dialog, which) -> {
+                dialog.dismiss();
+            });
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
                 new AlertDialog.Builder(this)
                     .setTitle("Confirmar exclusão")
                     .setMessage("Deseja realmente excluir este ingrediente?")
                     .setPositiveButton("Sim", (d, w) -> {
                         viewModel.deletarIngrediente(ingrediente);
                         Toast.makeText(this, "✓ Ingrediente removido", Toast.LENGTH_SHORT).show();
+                        dialog.dismiss();
                     })
                     .setNegativeButton("Não", null)
                     .show();
-            })
-            .setNegativeButton("Cancelar", null)
-            .show();
+            });
+        });
+        dialog.show();
     }
     
     private void marcarComoDisponivel(Ingrediente ingrediente) {
@@ -516,20 +592,34 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
         EditText edtMotivo = criarEditTextExtra(container, getHintMotivoMovimentacao(tipo));
 
         String titulo = getTituloMovimentacao(tipo, ingrediente);
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(titulo)
                 .setView(container)
-                .setPositiveButton("Salvar", (dialog, which) -> {
-                    float valor = parseFloat(edtQuantidade.getText().toString());
-                    if (valor <= 0) {
-                        Toast.makeText(this, "Informe uma quantidade maior que zero", Toast.LENGTH_SHORT).show();
+                .setPositiveButton("Salvar", null)
+                .setNegativeButton("Cancelar", null)
+                .create();
+        dialog.setOnShowListener(unused -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                    Float valor = PadroesOperacionais.numeroDecimalValido(edtQuantidade.getText().toString());
+                    boolean ajusteValido = "AJUSTE".equals(tipo) && valor != null;
+                    boolean movimentoValido = !"AJUSTE".equals(tipo) && valor != null && valor > 0;
+                    if (!ajusteValido && !movimentoValido) {
+                        Toast.makeText(this, "Informe uma quantidade válida", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if ("SAIDA".equals(tipo) && valor > ingrediente.getQuantidadeNumero()) {
+                        Toast.makeText(this, "A saída não pode ser maior que o saldo atual", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    String motivo = edtMotivo.getText().toString().trim();
+                    if (("SAIDA".equals(tipo) || "AJUSTE".equals(tipo)) && motivo.isEmpty()) {
+                        Toast.makeText(this, "Informe o motivo para manter a auditoria do estoque", Toast.LENGTH_LONG).show();
                         return;
                     }
                     aplicarMovimentacaoEstoque(ingrediente, tipo, valor,
-                            edtMotivo.getText().toString().trim());
-                })
-                .setNegativeButton("Cancelar", null)
-                .show();
+                            motivo);
+                    dialog.dismiss();
+                }));
+        dialog.show();
     }
 
     private void aplicarMovimentacaoEstoque(Ingrediente ingrediente, String tipo, float valor, String motivo) {
@@ -548,13 +638,7 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
         ingrediente.setQuantidade(formatarQuantidadeEstoque(novoValor, ingrediente.getUnidade()));
         ingrediente.setResponsavelVerificacao(getUsuarioAtual());
         ingrediente.setTimestampVerificacao(System.currentTimeMillis());
-        if (novoValor <= 0f) {
-            ingrediente.setStatus(Ingrediente.STATUS_FALTANDO);
-        } else if (ingrediente.getQuantidadeMinima() > 0 && novoValor < ingrediente.getQuantidadeMinima()) {
-            ingrediente.setStatus(Ingrediente.STATUS_DISPONIVEL);
-        } else {
-            ingrediente.setStatus(Ingrediente.STATUS_DISPONIVEL);
-        }
+        atualizarStatusAutomatico(ingrediente);
 
         viewModel.atualizarIngrediente(ingrediente);
         registrarMovimentacaoEstoque(ingrediente, tipo, anterior, novoValor, valor, motivo);
@@ -626,6 +710,28 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
         return "Admin";
     }
 
+    private boolean existeIngredienteComMesmoNome(String nome, Integer idIgnorado, String unidadeId) {
+        String chave = com.example.visualizadorapp.utils.ReceitaIngredientesSugeridos.normalizar(nome);
+        for (Ingrediente item : ingredientesAtuais) {
+            if (idIgnorado != null && item.getId() == idIgnorado) continue;
+            if (!java.util.Objects.equals(unidadeId, item.getUnidadeId())) continue;
+            if (chave.equals(com.example.visualizadorapp.utils.ReceitaIngredientesSugeridos
+                    .normalizar(item.getNomeIngrediente()))) return true;
+        }
+        return false;
+    }
+
+    private void atualizarStatusAutomatico(Ingrediente ingrediente) {
+        if (ingrediente.getQuantidadeNumero() <= 0f) {
+            ingrediente.setStatus(Ingrediente.STATUS_FALTANDO);
+        } else if (ingrediente.getQuantidadeMinima() > 0
+                && ingrediente.getQuantidadeNumero() < ingrediente.getQuantidadeMinima()) {
+            ingrediente.setStatus(Ingrediente.STATUS_BAIXO);
+        } else {
+            ingrediente.setStatus(Ingrediente.STATUS_DISPONIVEL);
+        }
+    }
+
     /** Cria um EditText e o adiciona ao container do dialog (reutilizado nos dois dialogs). */
     private EditText criarEditTextExtra(android.widget.LinearLayout container, String hint) {
         EditText edt = new EditText(this);
@@ -663,17 +769,11 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
     }
 
     private List<String> getCategoriasEstoque() {
-        return java.util.Arrays.asList(
-                "Geral", "Carnes", "Hortifruti", "Secos", "Laticínios",
-                "Bebidas", "Temperos", "Limpeza", "Descartáveis"
-        );
+        return PadroesOperacionais.CATEGORIAS_ESTOQUE;
     }
 
     private List<String> getUnidadesEstoque() {
-        return java.util.Arrays.asList(
-                "Sem unidade", "kg", "g", "L", "ml", "un", "pacote",
-                "caixa", "fardo", "saco", "lata", "garrafa", "bandeja"
-        );
+        return PadroesOperacionais.UNIDADES_MEDIDA;
     }
 
     private String getUnidadeSelecionada(android.widget.Spinner spinner) {
@@ -706,7 +806,8 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
     }
 
     private void configurarCampoValidade(EditText edtValidade) {
-        edtValidade.setFocusable(true);
+        edtValidade.setFocusable(false);
+        edtValidade.setClickable(true);
         edtValidade.setSingleLine(true);
         edtValidade.setOnClickListener(v -> mostrarCalendarioValidade(edtValidade));
         edtValidade.setOnLongClickListener(v -> {

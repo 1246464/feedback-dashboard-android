@@ -15,7 +15,8 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.example.visualizadorapp.model.Ingrediente;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
-import com.example.visualizadorapp.utils.ReceitaIngredientesSugeridos;
+import com.example.visualizadorapp.utils.ComprasPlanejadas;
+import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
@@ -42,12 +43,11 @@ public class ListaComprasActivity extends AppCompatActivity {
     private Map<String, Integer> contagemIngredientes = new HashMap<>();
     private Map<String, List<String>> detalhamentoDias = new HashMap<>();
     private Map<String, String> quantidadeSugerida = new HashMap<>();
-    private Map<String, Float> quantidadeReceita = new HashMap<>();
-    private Map<String, String> unidadeReceita = new HashMap<>();
     private Map<String, String> statusItens = new HashMap<>();
     private Map<String, Boolean> itemGeradoPorEstoque = new HashMap<>();
     private Map<String, Boolean> itemGeradoPorReceita = new HashMap<>();
     private String periodoKey;
+    private String unidadeIdAtual;
     private String empresaIdAtual = EmpresaContext.EMPRESA_PADRAO_ID;
     
     @Override
@@ -62,9 +62,18 @@ public class ListaComprasActivity extends AppCompatActivity {
         periodoKey = datasProximos7Dias[0] + "_" + datasProximos7Dias[6];
         EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
             empresaIdAtual = EmpresaContext.normalizarEmpresaId(empresaId);
-            listaComprasRef = empresaNode(FirebaseConstants.NODE_LISTA_COMPRAS).child(periodoKey);
-            limparDadosCalculados();
-            carregarStatusDaLista();
+            if (FirebaseAuth.getInstance().getCurrentUser() == null) { finish(); return; }
+            database.child("usuarios").child(FirebaseAuth.getInstance().getCurrentUser().getUid()).child("unidadeId").get()
+                    .addOnSuccessListener(snapshot -> {
+                        unidadeIdAtual = snapshot.getValue(String.class);
+                        if (unidadeIdAtual == null || unidadeIdAtual.trim().isEmpty()) {
+                            txtResumoCompras.setText("Vincule sua conta a uma unidade para calcular compras."); return;
+                        }
+                        periodoKey += "_unidade_" + unidadeIdAtual;
+                        listaComprasRef = empresaNode(FirebaseConstants.NODE_LISTA_COMPRAS).child(periodoKey);
+                        limparDadosCalculados();
+                        carregarStatusDaLista();
+                    }).addOnFailureListener(e -> txtResumoCompras.setText("Não foi possível validar a unidade. Reabra a tela."));
         });
     }
     
@@ -123,113 +132,39 @@ public class ListaComprasActivity extends AppCompatActivity {
         contagemIngredientes.clear();
         detalhamentoDias.clear();
         quantidadeSugerida.clear();
-        quantidadeReceita.clear();
-        unidadeReceita.clear();
         statusItens.clear();
         itemGeradoPorEstoque.clear();
         itemGeradoPorReceita.clear();
     }
 
-    private void carregarIngredientesDoEstoque() {
-        empresaNode(FirebaseConstants.NODE_INGREDIENTES).addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                for (DataSnapshot itemSnap : snapshot.getChildren()) {
-                    Ingrediente ingrediente = itemSnap.getValue(Ingrediente.class);
-                    if (ingrediente != null) {
-                        processarIngredienteEstoque(ingrediente);
-                    }
-                }
-                carregarCardapiosDaSemana();
-            }
-
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {
-                carregarCardapiosDaSemana();
-            }
-        });
-    }
-
     private DatabaseReference empresaNode(String node) {
         return database.child(FirebaseConstants.NODE_EMPRESAS)
-                .child(EmpresaContext.normalizarEmpresaId(empresaIdAtual))
-                .child(node);
+                .child(EmpresaContext.normalizarEmpresaId(empresaIdAtual)).child(node);
     }
 
-    private void processarIngredienteEstoque(Ingrediente ingrediente) {
-        String nome = ingrediente.getNomeIngrediente();
-        if (nome == null || nome.trim().isEmpty()) return;
-
-        String status = ingrediente.getStatusCalculado();
-        boolean precisaComprar = Ingrediente.STATUS_FALTANDO.equals(status)
-                || Ingrediente.STATUS_PARCIAL.equals(status)
-                || Ingrediente.STATUS_BAIXO.equals(status)
-                || Ingrediente.STATUS_VENCENDO.equals(status)
-                || Ingrediente.STATUS_VENCIDO.equals(status);
-
-        if (!precisaComprar) return;
-
-        String nomeNormalizado = nome.trim();
-        contagemIngredientes.put(nomeNormalizado, contagemIngredientes.getOrDefault(nomeNormalizado, 0) + 1);
-        itemGeradoPorEstoque.put(nomeNormalizado, true);
-        if (!detalhamentoDias.containsKey(nomeNormalizado)) {
-            detalhamentoDias.put(nomeNormalizado, new ArrayList<>());
-        }
-        detalhamentoDias.get(nomeNormalizado).add(getMotivoEstoque(ingrediente, status));
-        quantidadeSugerida.put(nomeNormalizado, calcularQuantidadeSugerida(ingrediente, status));
-    }
-    
-    private void carregarCardapiosDaSemana() {
-        final int[] diasCarregados = {0};
-        
-        for (int i = 0; i < 7; i++) {
-            final int diaIndex = i;
-            final String nomeDia = getNomeDia(i);
-            
-            empresaNode(FirebaseConstants.NODE_CARDAPIOS).child(datasProximos7Dias[i])
-                .addListenerForSingleValueEvent(new ValueEventListener() {
-                    @Override
-                    public void onDataChange(@NonNull DataSnapshot snapshot) {
-                        if (snapshot.exists()) {
-                            processarCardapioDoDia(snapshot, nomeDia);
-                        }
-                        
-                        diasCarregados[0]++;
-                        if (diasCarregados[0] == 7) {
-                            // Todos os dias carregados, montar lista
-                            montarListaDeCompras();
-                        }
+    private void carregarIngredientesDoEstoque() {
+        empresaNode(FirebaseConstants.NODE_INGREDIENTES).get().addOnSuccessListener(estoque -> {
+            empresaNode(FirebaseConstants.NODE_PLANEJAMENTO_DESPERDICIO).get().addOnSuccessListener(planos -> {
+                empresaNode("entregas").get().addOnCompleteListener(task -> {
+                    Map<String, ComprasPlanejadas.Item> calculados = ComprasPlanejadas.calcular(planos, estoque,
+                            task.isSuccessful() ? task.getResult() : null, unidadeIdAtual,
+                            datasProximos7Dias[0], datasProximos7Dias[6]);
+                    for (ComprasPlanejadas.Item item : calculados.values()) {
+                        String nome = item.nome + " [" + item.medida + "]";
+                        contagemIngredientes.put(nome, item.demandas.size());
+                        quantidadeSugerida.put(nome, item.descricao(task.isSuccessful()));
+                        if (!item.demandas.isEmpty()) itemGeradoPorReceita.put(nome, true);
+                        if (!item.lotes.isEmpty()) itemGeradoPorEstoque.put(nome, true);
                     }
-                    
-                    @Override
-                    public void onCancelled(@NonNull DatabaseError error) {
-                        diasCarregados[0]++;
-                        if (diasCarregados[0] == 7) {
-                            montarListaDeCompras();
-                        }
-                    }
+                    montarListaDeCompras();
+                    txtResumoCompras.setText("Unidade: " + unidadeIdAtual
+                            + " • Demanda dos planos de turno ainda não fechados. Registros sem unidade não entram no cálculo."
+                            + (!task.isSuccessful() ? " Entregas não puderam ser consultadas." : ""));
                 });
-        }
+            }).addOnFailureListener(e -> txtResumoCompras.setText("Planejamentos indisponíveis; não é possível calcular compras."));
+        }).addOnFailureListener(e -> txtResumoCompras.setText("Estoque indisponível; não é possível calcular compras."));
     }
-    
-    private void processarCardapioDoDia(DataSnapshot snapshot, String nomeDia) {
-        // Verifica a estrutura /tarde primeiro (nova), com fallback para estrutura plana antiga
-        DataSnapshot fonte = snapshot.child("tarde").exists()
-                ? snapshot.child("tarde") : snapshot;
 
-        String[] itensCardapio = {
-            fonte.child("pratoPrincipal").getValue(String.class),
-            fonte.child("guarnicao").getValue(String.class),
-            fonte.child("acompanhamento").getValue(String.class),
-            fonte.child("salada").getValue(String.class),
-            fonte.child("sobremesa").getValue(String.class)
-        };
-        
-        for (String itemCardapio : itensCardapio) {
-            adicionarItensDaFichaTecnica(itemCardapio, nomeDia);
-        }
-    }
-    
     private void montarListaDeCompras() {
         containerLista.removeAllViews();
         
@@ -237,6 +172,7 @@ public class ListaComprasActivity extends AppCompatActivity {
             TextView txtVazio = new TextView(this);
             txtVazio.setText("Nenhum item sugerido para compras nesta semana");
             txtVazio.setTextSize(16);
+            txtVazio.setTextColor(android.graphics.Color.parseColor("#E2EAF2"));
             txtVazio.setPadding(20, 40, 20, 20);
             containerLista.addView(txtVazio);
             txtTotalItens.setText("0 itens");
@@ -278,9 +214,9 @@ public class ListaComprasActivity extends AppCompatActivity {
         aplicarOrigemVisual(ingrediente, txtOrigem);
         
         String detalhe = itemGeradoPorEstoque.containsKey(ingrediente)
-                ? "Estoque: verificar compra"
+                ? "Cálculo de abastecimento"
                 : itemGeradoPorReceita.containsKey(ingrediente)
-                ? "Cardápio: ficha técnica"
+                ? "Demanda planejada"
                 : "Usado em " + diasUsado + (diasUsado == 1 ? " dia" : " dias");
         if (detalhamentoDias.containsKey(ingrediente)) {
             List<String> dias = detalhamentoDias.get(ingrediente);
@@ -324,7 +260,7 @@ public class ListaComprasActivity extends AppCompatActivity {
         int pendentes = 0;
         
         for (int i = 0; i < total; i++) {
-            LinearLayout item = (LinearLayout) containerLista.getChildAt(i);
+            android.view.View item = containerLista.getChildAt(i);
             CheckBox checkBox = item.findViewById(R.id.checkItemCompra);
             TextView txtStatus = item.findViewById(R.id.txtStatusItemCompra);
             if (checkBox != null && checkBox.isChecked()) {
@@ -351,7 +287,7 @@ public class ListaComprasActivity extends AppCompatActivity {
     
     private void marcarTodos() {
         for (int i = 0; i < containerLista.getChildCount(); i++) {
-            LinearLayout item = (LinearLayout) containerLista.getChildAt(i);
+            android.view.View item = containerLista.getChildAt(i);
             CheckBox checkBox = item.findViewById(R.id.checkItemCompra);
             if (checkBox != null) {
                 checkBox.setChecked(true);
@@ -361,7 +297,7 @@ public class ListaComprasActivity extends AppCompatActivity {
     
     private void desmarcarTodos() {
         for (int i = 0; i < containerLista.getChildCount(); i++) {
-            LinearLayout item = (LinearLayout) containerLista.getChildAt(i);
+            android.view.View item = containerLista.getChildAt(i);
             CheckBox checkBox = item.findViewById(R.id.checkItemCompra);
             if (checkBox != null) {
                 checkBox.setChecked(false);
@@ -381,6 +317,7 @@ public class ListaComprasActivity extends AppCompatActivity {
         dados.put("origemEstoque", itemGeradoPorEstoque.containsKey(ingrediente));
         dados.put("origemReceita", itemGeradoPorReceita.containsKey(ingrediente));
         dados.put("empresaId", empresaIdAtual);
+        dados.put("unidadeId", unidadeIdAtual);
         dados.put("atualizadoEm", System.currentTimeMillis());
 
         listaComprasRef.child(key).updateChildren(dados);
@@ -396,6 +333,7 @@ public class ListaComprasActivity extends AppCompatActivity {
         dados.put("origemReceita", itemGeradoPorReceita.containsKey(ingrediente));
         dados.put("responsavel", "lista_compras");
         dados.put("empresaId", empresaIdAtual);
+        dados.put("unidadeId", unidadeIdAtual);
         dados.put("timestamp", System.currentTimeMillis());
 
         empresaNode(FirebaseConstants.NODE_MOVIMENTACOES_ESTOQUE)
@@ -491,7 +429,7 @@ public class ListaComprasActivity extends AppCompatActivity {
     }
 
     private String getItemKey(String ingrediente) {
-        String key = ingrediente == null ? "" : ReceitaIngredientesSugeridos.normalizar(ingrediente)
+        String key = ingrediente == null ? "" : com.example.visualizadorapp.utils.PlanejamentoInteligente.normalizar(ingrediente)
                 .replaceAll("[^a-z0-9]+", "_")
                 .replaceAll("^_+|_+$", "");
         return key.isEmpty() ? "item" : key;
@@ -506,87 +444,8 @@ public class ListaComprasActivity extends AppCompatActivity {
         return "estoque";
     }
 
-    private void adicionarItensDaFichaTecnica(String itemCardapio, String nomeDia) {
-        if (itemCardapio == null || itemCardapio.trim().isEmpty()) return;
-
-        String itemLimpo = itemCardapio.trim();
-        List<ReceitaIngredientesSugeridos.ItemReceita> itensReceita =
-                ReceitaIngredientesSugeridos.sugerirIngredientes(itemLimpo);
-
-        if (itensReceita.isEmpty()) {
-            adicionarItemCardapioSemFicha(itemLimpo, nomeDia);
-            return;
-        }
-
-        Map<String, Float> quantidadesDoItem = new HashMap<>();
-        Map<String, String> unidadesDoItem = new HashMap<>();
-        for (ReceitaIngredientesSugeridos.ItemReceita itemReceita : itensReceita) {
-            String nomeIngrediente = itemReceita.nome;
-            quantidadesDoItem.put(nomeIngrediente,
-                    quantidadesDoItem.getOrDefault(nomeIngrediente, 0f) + itemReceita.quantidadeBase);
-            unidadesDoItem.put(nomeIngrediente, itemReceita.unidade);
-        }
-
-        for (String nomeIngrediente : quantidadesDoItem.keySet()) {
-            contagemIngredientes.put(nomeIngrediente,
-                    contagemIngredientes.getOrDefault(nomeIngrediente, 0) + 1);
-            itemGeradoPorReceita.put(nomeIngrediente, true);
-
-            if (!detalhamentoDias.containsKey(nomeIngrediente)) {
-                detalhamentoDias.put(nomeIngrediente, new ArrayList<>());
-            }
-            detalhamentoDias.get(nomeIngrediente).add(nomeDia + ": " + itemLimpo);
-            acumularQuantidadeReceita(nomeIngrediente, quantidadesDoItem.get(nomeIngrediente),
-                    unidadesDoItem.get(nomeIngrediente));
-        }
-    }
-
-    private void adicionarItemCardapioSemFicha(String itemCardapio, String nomeDia) {
-        contagemIngredientes.put(itemCardapio,
-                contagemIngredientes.getOrDefault(itemCardapio, 0) + 1);
-
-        if (!detalhamentoDias.containsKey(itemCardapio)) {
-            detalhamentoDias.put(itemCardapio, new ArrayList<>());
-        }
-        detalhamentoDias.get(itemCardapio).add(nomeDia + ": sem ficha técnica");
-    }
-
-    private void acumularQuantidadeReceita(String nomeIngrediente, float quantidade, String unidade) {
-        quantidadeReceita.put(nomeIngrediente,
-                quantidadeReceita.getOrDefault(nomeIngrediente, 0f) + quantidade);
-        unidadeReceita.put(nomeIngrediente, unidade != null ? unidade : "");
-    }
-
     private String getQuantidadeSugeridaParaItem(String ingrediente) {
-        if (quantidadeSugerida.containsKey(ingrediente)) {
-            return quantidadeSugerida.get(ingrediente);
-        }
-        if (quantidadeReceita.containsKey(ingrediente)) {
-            String unidade = unidadeReceita.get(ingrediente);
-            return "comprar " + formatarNumero(quantidadeReceita.get(ingrediente)) + " "
-                    + (unidade != null ? unidade : "")
-                    + " (base " + ReceitaIngredientesSugeridos.REFEICOES_BASE + " refeições)";
-        }
-        return null;
-    }
-
-    private String calcularQuantidadeSugerida(Ingrediente ingrediente, String status) {
-        String unidade = ingrediente.getUnidade() != null ? " " + ingrediente.getUnidade() : "";
-        if (Ingrediente.STATUS_BAIXO.equals(status) && ingrediente.getQuantidadeMinima() > 0) {
-            float falta = Math.max(ingrediente.getQuantidadeMinima() - ingrediente.getQuantidadeNumero(), 0);
-            return "comprar ao menos " + formatarNumero(falta) + unidade;
-        }
-        if (Ingrediente.STATUS_FALTANDO.equals(status)) {
-            return ingrediente.getQuantidadeMinima() > 0
-                    ? "repor " + formatarNumero(ingrediente.getQuantidadeMinima()) + unidade
-                    : "repor estoque";
-        }
-        if (Ingrediente.STATUS_PARCIAL.equals(status)) {
-            return ingrediente.getQuantidadeMinima() > 0
-                    ? "completar até " + formatarNumero(ingrediente.getQuantidadeMinima()) + unidade
-                    : "avaliar reposição";
-        }
-        return "verificar reposição";
+        return quantidadeSugerida.get(ingrediente);
     }
 
     private String formatarNumero(float valor) {

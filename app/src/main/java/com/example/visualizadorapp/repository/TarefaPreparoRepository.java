@@ -25,13 +25,18 @@ public class TarefaPreparoRepository {
     public TarefaPreparoRepository(Application application) {
         AppDatabase db = AppDatabase.getDatabase(application);
         tarefaDao = db.tarefaPreparoDao();
-        firebaseRef = criarRefEmpresa(EmpresaContext.EMPRESA_PADRAO_ID);
-        EmpresaContext.carregarEmpresaIdUsuarioAtual(this::configurarEmpresa);
+        firebaseRef = null;
+        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(this::configurarEmpresa);
     }
 
     public void configurarEmpresa(String empresaId) {
         if (firebaseRef != null && firebaseListener != null) {
             firebaseRef.removeEventListener(firebaseListener);
+        }
+        firebaseListener = null;
+        if (empresaId == null || empresaId.trim().isEmpty()) {
+            firebaseRef = null;
+            return;
         }
         firebaseRef = criarRefEmpresa(empresaId);
         syncFromFirebase();
@@ -45,6 +50,7 @@ public class TarefaPreparoRepository {
     }
     
     private void syncFromFirebase() {
+        if (firebaseRef == null || firebaseListener != null) return;
         firebaseListener = new ChildEventListener() {
             @Override
             public void onChildAdded(DataSnapshot snapshot, String previousChildName) {
@@ -125,21 +131,39 @@ public class TarefaPreparoRepository {
         }
         AppDatabase.databaseWriteExecutor.execute(() -> {
             tarefaDao.insert(tarefa);
-            firebaseRef.child(tarefa.getId()).setValue(tarefa);
+            executarComFirebase(ref -> ref.child(tarefa.getId()).setValue(tarefa));
         });
     }
     
     public void update(TarefaPreparo tarefa) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             tarefaDao.update(tarefa);
-            firebaseRef.child(tarefa.getId()).setValue(tarefa);
+            executarComFirebase(ref -> ref.child(tarefa.getId()).setValue(tarefa));
         });
     }
     
     public void delete(TarefaPreparo tarefa) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             tarefaDao.delete(tarefa);
-            firebaseRef.child(tarefa.getId()).removeValue();
+            executarComFirebase(ref -> ref.child(tarefa.getId()).removeValue());
         });
+    }
+
+    private void executarComFirebase(RefAction action) {
+        DatabaseReference refAtual = firebaseRef;
+        if (refAtual != null) {
+            action.execute(refAtual);
+            return;
+        }
+        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(empresaId -> {
+            if (empresaId == null || empresaId.trim().isEmpty()) return;
+            configurarEmpresa(empresaId);
+            DatabaseReference refCarregada = firebaseRef;
+            if (refCarregada != null) action.execute(refCarregada);
+        });
+    }
+
+    private interface RefAction {
+        void execute(DatabaseReference ref);
     }
 }

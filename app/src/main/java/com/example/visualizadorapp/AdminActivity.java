@@ -1,10 +1,18 @@
 package com.example.visualizadorapp;
 
+import android.app.DatePickerDialog;
 import android.content.Intent;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.LayoutInflater;
+import android.view.View;
 import android.widget.Button;
+import android.widget.ArrayAdapter;
+import android.widget.AutoCompleteTextView;
 import android.widget.EditText;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
@@ -16,7 +24,11 @@ import com.example.visualizadorapp.model.TarefaPreparo;
 import com.example.visualizadorapp.utils.AutoTaskGenerator;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
+import com.example.visualizadorapp.utils.SessionManager;
 import com.example.visualizadorapp.utils.NotificationHelper;
+import com.example.visualizadorapp.utils.PadroesOperacionais;
+import com.example.visualizadorapp.utils.SeletorPadronizado;
+import com.example.visualizadorapp.utils.UnidadeCodeHelper;
 import com.example.visualizadorapp.viewmodel.AdminViewModel;
 import com.example.visualizadorapp.viewmodel.GestaoPreparoViewModel;
 import com.example.visualizadorapp.viewmodel.MudancaCardapioViewModel;
@@ -31,17 +43,24 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.text.SimpleDateFormat;
+import java.text.NumberFormat;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 import java.util.UUID;
 
 public class AdminActivity extends AppCompatActivity {
-    private EditText edtPrincipal, edtAcompanhamento, edtSalada, edtSobremesa, edtGuarnicao;
+    private AutoCompleteTextView edtPrincipal, edtAcompanhamento, edtSalada, edtSobremesa, edtGuarnicao;
     private TextView txtContagemOvos, txtContagemPrato, txtTotalPedidos, txtP_View, txtG_View, txtA_View, txtS_View, txtSob_View;
     private Button btnSalvar, btnSair, btnLimpar, btnVoltar;
+    private TextView txtPrincipalPortions, txtGuarnicaoPortions;
+    private TextView txtManagerLowStock, txtManagerStockTotal, txtManagerPurchaseRequests, txtManagerPurchaseValue;
+    private View managerEditorSection, managerMoreSection;
+    private ScrollView managerScroll;
     private DatabaseReference database;
     private String dataHoje;
     private String empresaIdAtual = EmpresaContext.EMPRESA_PADRAO_ID;
+    private String empresaNomeAtual = EmpresaContext.EMPRESA_PADRAO_NOME;
 
     // ViewModels
     private AdminViewModel adminViewModel;
@@ -70,6 +89,7 @@ public class AdminActivity extends AppCompatActivity {
         edtSalada = findViewById(R.id.edtSalada);
         edtSobremesa = findViewById(R.id.edtSobremesa);
         edtGuarnicao = findViewById(R.id.edtGuarnicao);
+        configurarSeletoresCardapio();
         txtP_View = findViewById(R.id.txtPrincipalView);
         txtG_View = findViewById(R.id.txtGuarnicaoView);
         txtA_View = findViewById(R.id.txtAcompanhamentoView);
@@ -78,11 +98,22 @@ public class AdminActivity extends AppCompatActivity {
         txtContagemOvos = findViewById(R.id.txtContagemOvo);
         txtContagemPrato = findViewById(R.id.txtContagemPrato);
         txtTotalPedidos = findViewById(R.id.txtTotalPedidos);
+        txtPrincipalPortions = findViewById(R.id.txtPrincipalPortions);
+        txtGuarnicaoPortions = findViewById(R.id.txtGuarnicaoPortions);
+        txtManagerLowStock = findViewById(R.id.txtManagerLowStock);
+        txtManagerStockTotal = findViewById(R.id.txtManagerStockTotal);
+        txtManagerPurchaseRequests = findViewById(R.id.txtManagerPurchaseRequests);
+        txtManagerPurchaseValue = findViewById(R.id.txtManagerPurchaseValue);
+        managerEditorSection = findViewById(R.id.managerEditorSection);
+        managerMoreSection = findViewById(R.id.managerMoreSection);
+        managerScroll = findViewById(R.id.managerScroll);
+        TextView txtManagerDate = findViewById(R.id.txtManagerDate);
+        txtManagerDate.setText(new SimpleDateFormat("EEEE, d 'de' MMMM", new Locale("pt", "BR")).format(new Date()));
         btnSalvar = findViewById(R.id.btnSalvar);
         btnSair = findViewById(R.id.btnSair);
         btnLimpar = findViewById(R.id.btnLimpar);
         btnVoltar = findViewById(R.id.btnVoltar);
-        Button btnEstatisticas = findViewById(R.id.btnIrParaEstatisticas);
+        View btnEstatisticas = findViewById(R.id.btnIrParaEstatisticas);
         Button btnComentarios = findViewById(R.id.btnVerComentarios);
         Button btnCardapioSemanal = findViewById(R.id.btnCardapioSemanal);
         Button btnGestaoPreparo = findViewById(R.id.btnGestaoPreparo);
@@ -90,8 +121,9 @@ public class AdminActivity extends AppCompatActivity {
         Button btnGestaoIngredientes = findViewById(R.id.btnGestaoIngredientes);
         Button btnDashboardPreparo = findViewById(R.id.btnDashboardPreparo);
         Button btnListaReservas = findViewById(R.id.btnListaReservas);
-        Button btnGerenciarUsuarios = findViewById(R.id.btnGerenciarUsuarios);
+        View btnGerenciarUsuarios = findViewById(R.id.btnGerenciarUsuarios);
         Button btnGerenciarSugestoes = findViewById(R.id.btnGerenciarSugestoes);
+        View btnGerenciarUnidades = findViewById(R.id.btnGerenciarUnidades);
         Button btnCodigoEmpresa = findViewById(R.id.btnCodigoEmpresa);
         
         // Inicializar ViewModels
@@ -100,13 +132,17 @@ public class AdminActivity extends AppCompatActivity {
         mudancaCardapioViewModel = new ViewModelProvider(this).get(MudancaCardapioViewModel.class);
         passagemTurnoViewModel = new ViewModelProvider(this).get(PassagemTurnoViewModel.class);
 
-        EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
+        EmpresaContext.carregarEmpresaUsuarioAtual((empresaId, empresaNome) -> {
             empresaIdAtual = EmpresaContext.normalizarEmpresaId(empresaId);
+            empresaNomeAtual = empresaNome != null && !empresaNome.trim().isEmpty()
+                    ? empresaNome.trim()
+                    : EmpresaContext.EMPRESA_PADRAO_NOME;
             adminViewModel.configurarEmpresa(empresaIdAtual);
             gestaoPreparoViewModel.configurarEmpresa(empresaIdAtual);
             mudancaCardapioViewModel.configurarEmpresa(empresaIdAtual);
             passagemTurnoViewModel.configurarEmpresa(empresaIdAtual);
             adminViewModel.iniciarListeners(dataHoje);
+            carregarResumoEstoqueECompras();
         });
 
         // Observar cardápio via ViewModel
@@ -118,17 +154,17 @@ public class AdminActivity extends AppCompatActivity {
                 String salada      = c.getSalada();
                 String sobremesa   = c.getSobremesa();
 
-                txtP_View.setText("🍗 Prato: "      + (prato     != null ? prato     : "---"));
-                txtG_View.setText("🍖 Guarnição: "  + (guarnicao != null ? guarnicao : "---"));
-                txtA_View.setText("🍚 Acomp: "      + (acomp     != null ? acomp     : "---"));
-                txtS_View.setText("🥗 Salada: "     + (salada    != null ? salada    : "---"));
-                txtSob_View.setText("🍮 Sobremesa: "+ (sobremesa != null ? sobremesa : "---"));
+                txtP_View.setText(prato != null && !prato.trim().isEmpty() ? prato : "Prato não publicado");
+                txtG_View.setText(guarnicao != null && !guarnicao.trim().isEmpty() ? guarnicao : "Guarnição não publicada");
+                txtA_View.setText(acomp != null ? acomp : "");
+                txtS_View.setText(salada != null ? salada : "");
+                txtSob_View.setText(sobremesa != null ? sobremesa : "");
 
-                edtPrincipal.setText(prato);
-                edtGuarnicao.setText(guarnicao);
-                edtAcompanhamento.setText(acomp);
-                edtSalada.setText(salada);
-                edtSobremesa.setText(sobremesa);
+                SeletorPadronizado.configurar(this, edtPrincipal, PadroesOperacionais.PRATOS_PRINCIPAIS, prato);
+                SeletorPadronizado.configurar(this, edtGuarnicao, PadroesOperacionais.GUARNICOES, guarnicao);
+                SeletorPadronizado.configurar(this, edtAcompanhamento, PadroesOperacionais.ACOMPANHAMENTOS, acomp);
+                SeletorPadronizado.configurar(this, edtSalada, PadroesOperacionais.SALADAS, salada);
+                SeletorPadronizado.configurar(this, edtSobremesa, PadroesOperacionais.SOBREMESAS, sobremesa);
 
                 cardapioAnteriorPrato         = prato;
                 cardapioAnteriorGuarnicao     = guarnicao;
@@ -140,9 +176,15 @@ public class AdminActivity extends AppCompatActivity {
 
         // Observar contadores de escolha via ViewModel
         adminViewModel.getContadorOvos().observe(this, v ->
-                txtContagemOvos.setText(String.valueOf(v)));
+                {
+                    txtContagemOvos.setText(String.valueOf(v));
+                    txtGuarnicaoPortions.setText(v + " porções alternativas");
+                });
         adminViewModel.getContadorPrato().observe(this, v ->
-                txtContagemPrato.setText(String.valueOf(v)));
+                {
+                    txtContagemPrato.setText(String.valueOf(v));
+                    txtPrincipalPortions.setText(v + " porções");
+                });
         adminViewModel.getTotalPedidos().observe(this, v ->
                 txtTotalPedidos.setText(v + " pedidos"));
 
@@ -196,13 +238,16 @@ public class AdminActivity extends AppCompatActivity {
             startActivity(new Intent(AdminActivity.this, SugestoesActivity.class));
         });
 
+        btnGerenciarUnidades.setOnClickListener(v -> mostrarDialogGerenciarUnidades());
         btnCodigoEmpresa.setOnClickListener(v -> abrirDialogCodigoEmpresa());
 
         Button btnPublicarAtualizacao = findViewById(R.id.btnPublicarAtualizacao);
         btnPublicarAtualizacao.setOnClickListener(v -> abrirDialogPublicarAtualizacao());
 
-        Button btnConfigurarPlantao = findViewById(R.id.btnConfigurarPlantao);
+        View btnConfigurarPlantao = findViewById(R.id.btnConfigurarPlantao);
         btnConfigurarPlantao.setOnClickListener(v -> abrirDialogConfigurarPlantao());
+
+        configurarNovoPainelGerente();
 
         btnSalvar.setOnClickListener(v -> salvarCardapio());
 
@@ -220,22 +265,278 @@ public class AdminActivity extends AppCompatActivity {
             .show());
 
         btnSair.setOnClickListener(v -> {
-            FirebaseAuth.getInstance().signOut();
+            SessionManager.signOut(this);
             startActivity(new Intent(AdminActivity.this, LoginActivity.class));
             finish();
         });
     }
 
-    private void salvarCardapio() {
-        String pratoPrincipal = edtPrincipal.getText().toString().trim();
-        String acompanhamento = edtAcompanhamento.getText().toString().trim();
-        String salada = edtSalada.getText().toString().trim();
-        String sobremesa = edtSobremesa.getText().toString().trim();
-        String guarnicao = edtGuarnicao.getText().toString().trim();
+    private void configurarSeletoresCardapio() {
+        SeletorPadronizado.configurar(this, edtPrincipal, PadroesOperacionais.PRATOS_PRINCIPAIS);
+        SeletorPadronizado.configurar(this, edtGuarnicao, PadroesOperacionais.GUARNICOES);
+        SeletorPadronizado.configurar(this, edtAcompanhamento, PadroesOperacionais.ACOMPANHAMENTOS);
+        SeletorPadronizado.configurar(this, edtSalada, PadroesOperacionais.SALADAS);
+        SeletorPadronizado.configurar(this, edtSobremesa, PadroesOperacionais.SOBREMESAS);
+    }
 
-        if (pratoPrincipal.isEmpty() || acompanhamento.isEmpty() || salada.isEmpty() || 
-            sobremesa.isEmpty() || guarnicao.isEmpty()) {
-            Toast.makeText(this, "Por favor, preencha todos os campos do cardápio", Toast.LENGTH_SHORT).show();
+    private void configurarNovoPainelGerente() {
+        View.OnClickListener abrirReservas = v -> startActivity(new Intent(this, ListaReservasActivity.class));
+        View.OnClickListener abrirEstoque = v -> startActivity(new Intent(this, GestaoIngredientesActivity.class));
+        View.OnClickListener abrirCompras = v -> startActivity(new Intent(this, ListaComprasActivity.class));
+
+        findViewById(R.id.cardManagerOrders).setOnClickListener(abrirReservas);
+        findViewById(R.id.navManagerOrders).setOnClickListener(abrirReservas);
+        findViewById(R.id.cardManagerStock).setOnClickListener(abrirEstoque);
+        findViewById(R.id.navManagerStock).setOnClickListener(abrirEstoque);
+        findViewById(R.id.cardManagerPurchases).setOnClickListener(abrirCompras);
+        findViewById(R.id.navManagerPurchases).setOnClickListener(abrirCompras);
+
+        findViewById(R.id.cardManagerMenu).setOnClickListener(v -> alternarSecao(managerEditorSection));
+        findViewById(R.id.btnViewFullMenu).setOnClickListener(v -> alternarSecao(managerEditorSection));
+        findViewById(R.id.navManagerHome).setOnClickListener(v -> managerScroll.smoothScrollTo(0, 0));
+        findViewById(R.id.navManagerMore).setOnClickListener(v -> alternarSecao(managerMoreSection));
+        findViewById(R.id.cardManagerAdmin).setOnClickListener(v -> alternarSecao(managerMoreSection));
+        findViewById(R.id.btnManagerNotifications).setOnClickListener(v -> abrirCentralOperacional());
+
+    }
+
+    private void abrirCentralOperacional() {
+        String[] areas = {"Solicitações de refeições", "Passagens de turno", "Pendências de preparo"};
+        new AlertDialog.Builder(this)
+                .setTitle("Central operacional")
+                .setItems(areas, (dialog, index) -> {
+                    Class<?> destination = index == 0
+                            ? SolicitacoesRefeicaoActivity.class
+                            : index == 1 ? PassagemTurnoActivity.class : DashboardPreparoActivity.class;
+                    startActivity(new Intent(this, destination));
+                })
+                .setNegativeButton("Fechar", null)
+                .show();
+    }
+
+    private void alternarSecao(View section) {
+        boolean abrir = section.getVisibility() != View.VISIBLE;
+        section.setVisibility(abrir ? View.VISIBLE : View.GONE);
+        if (abrir) {
+            section.post(() -> managerScroll.smoothScrollTo(0, section.getTop()));
+        }
+    }
+
+    private void carregarResumoEstoqueECompras() {
+        EmpresaContext.empresaNodeRef(empresaIdAtual, FirebaseConstants.NODE_INGREDIENTES)
+                .addValueEventListener(new ValueEventListener() {
+                    @Override
+                    public void onDataChange(DataSnapshot snapshot) {
+                        int total = 0;
+                        int baixo = 0;
+                        for (DataSnapshot child : snapshot.getChildren()) {
+                            total++;
+                            double quantidade = valorNumerico(child.child("quantidadeEstoque"));
+                            if (!child.child("quantidadeEstoque").exists()) {
+                                quantidade = valorNumerico(child.child("estoqueAtual"));
+                            }
+                            double minimo = valorNumerico(child.child("quantidadeMinima"));
+                            if (!child.child("quantidadeMinima").exists()) {
+                                minimo = valorNumerico(child.child("estoqueMinimo"));
+                            }
+                            String status = child.child("status").getValue(String.class);
+                            if ((minimo > 0 && quantidade < minimo)
+                                    || "FALTANDO".equalsIgnoreCase(status)
+                                    || "BAIXO".equalsIgnoreCase(status)) {
+                                baixo++;
+                            }
+                        }
+                        txtManagerStockTotal.setText(String.valueOf(total));
+                        txtManagerLowStock.setText(String.valueOf(baixo));
+                    }
+
+                    @Override
+                    public void onCancelled(DatabaseError error) {
+                        Log.w("AdminActivity", "Não foi possível carregar resumo do estoque", error.toException());
+                    }
+                });
+
+        EmpresaContext.empresaNodeRef(empresaIdAtual, FirebaseConstants.NODE_LISTA_COMPRAS)
+                .limitToLast(1)
+                .addValueEventListener(new ValueEventListener() {
+                    @Override
+                    public void onDataChange(DataSnapshot snapshot) {
+                        int solicitacoes = 0;
+                        double valorTotal = 0;
+                        for (DataSnapshot periodo : snapshot.getChildren()) {
+                            for (DataSnapshot item : periodo.getChildren()) {
+                                solicitacoes++;
+                                double valor = valorNumerico(item.child("valorTotal"));
+                                if (!item.child("valorTotal").exists()) {
+                                    valor = valorNumerico(item.child("custoTotal"));
+                                }
+                                valorTotal += valor;
+                            }
+                        }
+                        txtManagerPurchaseRequests.setText(String.valueOf(solicitacoes));
+                        txtManagerPurchaseValue.setText(NumberFormat.getCurrencyInstance(new Locale("pt", "BR")).format(valorTotal));
+                    }
+
+                    @Override
+                    public void onCancelled(DatabaseError error) {
+                        Log.w("AdminActivity", "Não foi possível carregar resumo de compras", error.toException());
+                    }
+                });
+    }
+
+    private double valorNumerico(DataSnapshot snapshot) {
+        Object valor = snapshot != null ? snapshot.getValue() : null;
+        if (valor instanceof Number) {
+            return ((Number) valor).doubleValue();
+        }
+        if (valor instanceof String) {
+            String texto = ((String) valor).trim()
+                    .replace("R$", "")
+                    .replace(" ", "");
+            if (texto.contains(",")) {
+                texto = texto.replace(".", "").replace(",", ".");
+            }
+            try {
+                return Double.parseDouble(texto);
+            } catch (NumberFormatException ignored) {
+                Log.w("AdminActivity", "Valor numérico inválido no Firebase: " + valor);
+            }
+        }
+        return 0;
+    }
+
+    private void mostrarDialogGerenciarUnidades() {
+        View view = LayoutInflater.from(this).inflate(R.layout.dialog_gerenciar_unidades, null);
+        TextView txtUnidades = view.findViewById(R.id.txtUnidadesCadastradas);
+        EditText edtNomeUnidade = view.findViewById(R.id.edtNomeUnidade);
+        Spinner spinnerTipoUnidade = view.findViewById(R.id.spinnerTipoUnidade);
+        ArrayAdapter<String> tiposAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, PadroesOperacionais.TIPOS_UNIDADE);
+        tiposAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerTipoUnidade.setAdapter(tiposAdapter);
+        Button btnAdicionarUnidade = view.findViewById(R.id.btnAdicionarUnidade);
+        ProgressBar progressBarUnidades = view.findViewById(R.id.progressBarUnidades);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Gerenciar unidades")
+                .setView(view)
+                .setNegativeButton("Fechar", null)
+                .create();
+        dialog.show();
+
+        carregarUnidadesParaDialogo(txtUnidades, progressBarUnidades);
+
+        btnAdicionarUnidade.setOnClickListener(v -> {
+            String nomeUnidade = edtNomeUnidade.getText().toString().trim();
+            String tipoUnidade = String.valueOf(spinnerTipoUnidade.getSelectedItem());
+            if (nomeUnidade.isEmpty()) {
+                Toast.makeText(this, "Informe o nome da unidade", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            btnAdicionarUnidade.setEnabled(false);
+            btnAdicionarUnidade.setText("Salvando...");
+
+            String unidadeId = database.child(FirebaseConstants.NODE_EMPRESAS)
+                    .child(empresaIdAtual)
+                    .child("unidades")
+                    .push()
+                    .getKey();
+            if (unidadeId == null) {
+                btnAdicionarUnidade.setEnabled(true);
+                btnAdicionarUnidade.setText("Adicionar unidade");
+                Toast.makeText(this, "Erro ao gerar unidade", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            String codigoUnidade = UnidadeCodeHelper.gerarCodigoUnidade(empresaNomeAtual, nomeUnidade);
+            long agora = System.currentTimeMillis();
+            Map<String, Object> unidade = new HashMap<>();
+            unidade.put("id", unidadeId);
+            unidade.put("nome", nomeUnidade);
+            unidade.put("empresaId", empresaIdAtual);
+            unidade.put(FirebaseConstants.FIELD_UNIDADE_CODIGO, codigoUnidade);
+            unidade.put("tipo", tipoUnidade);
+            unidade.put("ativo", true);
+            unidade.put("criadoEm", agora);
+
+            Map<String, Object> codigoUnidadePayload = new HashMap<>();
+            codigoUnidadePayload.put(FirebaseConstants.FIELD_EMPRESA_ID, empresaIdAtual);
+            codigoUnidadePayload.put(FirebaseConstants.FIELD_UNIDADE_ID, unidadeId);
+            codigoUnidadePayload.put(FirebaseConstants.FIELD_UNIDADE_CODIGO, codigoUnidade);
+            codigoUnidadePayload.put(FirebaseConstants.FIELD_UNIDADE_NOME, nomeUnidade);
+            codigoUnidadePayload.put("ativo", true);
+            codigoUnidadePayload.put("criadoEm", agora);
+
+            Map<String, Object> updates = new HashMap<>();
+            updates.put("/" + FirebaseConstants.NODE_EMPRESAS + "/" + empresaIdAtual + "/unidades/" + unidadeId, unidade);
+            updates.put("/" + FirebaseConstants.NODE_CODIGOS_UNIDADES + "/" + codigoUnidade, codigoUnidadePayload);
+
+            database.updateChildren(updates).addOnSuccessListener(aVoid -> {
+                edtNomeUnidade.setText("");
+                spinnerTipoUnidade.setSelection(0);
+                carregarUnidadesParaDialogo(txtUnidades, progressBarUnidades);
+                Toast.makeText(this, "Unidade criada com sucesso", Toast.LENGTH_SHORT).show();
+                btnAdicionarUnidade.setEnabled(true);
+                btnAdicionarUnidade.setText("Adicionar unidade");
+            }).addOnFailureListener(e -> {
+                btnAdicionarUnidade.setEnabled(true);
+                btnAdicionarUnidade.setText("Adicionar unidade");
+                Toast.makeText(this, "Erro ao salvar unidade: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+
+    private void carregarUnidadesParaDialogo(TextView txtUnidades, ProgressBar progressBarUnidades) {
+        if (progressBarUnidades != null) progressBarUnidades.setVisibility(View.VISIBLE);
+        EmpresaContext.empresaNodeRef(empresaIdAtual, "unidades")
+                .addListenerForSingleValueEvent(new ValueEventListener() {
+                    @Override
+                    public void onDataChange(DataSnapshot snapshot) {
+                        StringBuilder builder = new StringBuilder();
+                        if (snapshot.exists() && snapshot.getChildrenCount() > 0) {
+                            for (DataSnapshot unidadeSnap : snapshot.getChildren()) {
+                                String nome = unidadeSnap.child("nome").getValue(String.class);
+                                String codigo = unidadeSnap.child(FirebaseConstants.FIELD_UNIDADE_CODIGO).getValue(String.class);
+                                String tipo = unidadeSnap.child("tipo").getValue(String.class);
+                                builder.append("• ")
+                                        .append(nome != null ? nome : "Unidade")
+                                        .append(" - ")
+                                        .append(codigo != null ? codigo : "sem código");
+                                if (tipo != null && !tipo.trim().isEmpty()) {
+                                    builder.append(" (" + tipo + ")");
+                                }
+                                builder.append("\n");
+                            }
+                        } else {
+                            builder.append("Nenhuma unidade cadastrada ainda.");
+                        }
+                        if (txtUnidades != null) {
+                            txtUnidades.setText(builder.toString());
+                        }
+                        if (progressBarUnidades != null) progressBarUnidades.setVisibility(View.GONE);
+                    }
+
+                    @Override
+                    public void onCancelled(DatabaseError error) {
+                        if (txtUnidades != null) {
+                            txtUnidades.setText("Não foi possível carregar as unidades.");
+                        }
+                        if (progressBarUnidades != null) progressBarUnidades.setVisibility(View.GONE);
+                    }
+                });
+    }
+
+    private void salvarCardapio() {
+        String pratoPrincipal = SeletorPadronizado.valorCanonico(edtPrincipal, PadroesOperacionais.PRATOS_PRINCIPAIS);
+        String acompanhamento = SeletorPadronizado.valorCanonico(edtAcompanhamento, PadroesOperacionais.ACOMPANHAMENTOS);
+        String salada = SeletorPadronizado.valorCanonico(edtSalada, PadroesOperacionais.SALADAS);
+        String sobremesa = SeletorPadronizado.valorCanonico(edtSobremesa, PadroesOperacionais.SOBREMESAS);
+        String guarnicao = SeletorPadronizado.valorCanonico(edtGuarnicao, PadroesOperacionais.GUARNICOES);
+
+        if (pratoPrincipal == null || acompanhamento == null || salada == null
+                || sobremesa == null || guarnicao == null) {
+            Toast.makeText(this, "Selecione todos os itens usando as opções padronizadas", Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -483,7 +784,9 @@ public class AdminActivity extends AppCompatActivity {
         android.widget.EditText edtData = new android.widget.EditText(this);
         edtData.setHint("Data (yyyy-MM-dd), ex: " + dataHoje);
         edtData.setText(dataHoje);
-        edtData.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        edtData.setFocusable(false);
+        edtData.setClickable(true);
+        edtData.setOnClickListener(v -> abrirCalendarioPlantao(edtData));
         layout.addView(edtData);
 
         android.widget.RadioGroup rgPlantao = new android.widget.RadioGroup(this);
@@ -521,8 +824,8 @@ public class AdminActivity extends AppCompatActivity {
             .setPositiveButton("Salvar", (dialog, which) -> {
                 String data = edtData.getText().toString().trim();
                 String plantao = rbB.isChecked() ? "B" : "A";
-                if (data.isEmpty()) {
-                    Toast.makeText(this, "Informe a data de referência", Toast.LENGTH_SHORT).show();
+                if (!isDataIsoValida(data)) {
+                    Toast.makeText(this, "Selecione uma data de referência válida", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 Map<String, Object> ref = new HashMap<>();
@@ -536,6 +839,35 @@ public class AdminActivity extends AppCompatActivity {
             })
             .setNegativeButton("Cancelar", null)
             .show();
+    }
+
+    private void abrirCalendarioPlantao(EditText campo) {
+        Calendar calendar = Calendar.getInstance();
+        try {
+            SimpleDateFormat formato = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
+            formato.setLenient(false);
+            Date atual = formato.parse(campo.getText().toString());
+            if (atual != null) calendar.setTime(atual);
+        } catch (Exception ignored) {
+        }
+        new DatePickerDialog(this, (view, year, month, day) -> {
+            Calendar escolhida = Calendar.getInstance();
+            escolhida.set(year, month, day);
+            campo.setText(new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT)
+                    .format(escolhida.getTime()));
+        }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH),
+                calendar.get(Calendar.DAY_OF_MONTH)).show();
+    }
+
+    private boolean isDataIsoValida(String data) {
+        if (data == null || !data.matches("\\d{4}-\\d{2}-\\d{2}")) return false;
+        try {
+            SimpleDateFormat formato = new SimpleDateFormat("yyyy-MM-dd", Locale.ROOT);
+            formato.setLenient(false);
+            return formato.parse(data) != null;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private void abrirDialogPublicarAtualizacao() {

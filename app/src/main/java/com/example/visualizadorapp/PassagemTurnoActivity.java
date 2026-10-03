@@ -54,6 +54,7 @@ public class PassagemTurnoActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_passagem_turno);
+        findViewById(R.id.btnToolBack).setOnClickListener(v -> finish());
         
         turnoAtual = detectarTurnoAtual();
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());

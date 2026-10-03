@@ -1,43 +1,55 @@
-<?xml version="1.0" encoding="utf-8"?>
-<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<?xml version='1.0' encoding='utf-8'?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F4F7FA">
-
+    android:background="@drawable/manager_screen_background"
+    android:theme="@style/ThemeOverlay.ToolContent">
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@drawable/stock_header_background"
-            android:elevation="4dp"
+            android:background="@android:color/transparent"
+            android:elevation="0dp"
             android:orientation="vertical"
             android:paddingStart="18dp"
             android:paddingTop="18dp"
             android:paddingEnd="18dp"
             android:paddingBottom="16dp">
-
-            <TextView
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Controle de Estoque"
-                android:textColor="#FFFFFF"
-                android:textSize="24sp"
-                android:textStyle="bold" />
-
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+                <Button
+                    android:id="@+id/btnVoltarIng"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:text="‹"
+                    android:contentDescription="Voltar"
+                    style="@style/ToolBackButton" />
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:text="Controle de estoque"
+                    android:textColor="#FFFFFF"
+                    android:textSize="21sp"
+                    android:textStyle="bold"
+                    android:gravity="start"
+                    android:layout_weight="1" />
+            </LinearLayout>
             <TextView
                 android:id="@+id/textDataSelecionadaIng"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="Segunda, 02/03/2026"
-                android:textColor="#DDE8EF"
+                android:textColor="#C9D7E4"
                 android:textSize="14sp" />
-
             <TextView
                 android:id="@+id/textStatusGeralIng"
                 android:layout_width="match_parent"
@@ -46,32 +58,29 @@
                 android:background="@drawable/stock_status_background"
                 android:padding="10dp"
                 android:text="Todos os ingredientes disponíveis"
-                android:textColor="#FFFFFF"
+                android:textColor="#C9D7E4"
                 android:textSize="13sp"
                 android:textStyle="bold" />
         </LinearLayout>
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#F4F7FA"
+            android:background="@android:color/transparent"
             android:orientation="horizontal"
             android:paddingStart="14dp"
             android:paddingTop="12dp"
             android:paddingEnd="14dp"
             android:paddingBottom="8dp"
             android:weightSum="3">
-
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="86dp"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:background="@drawable/stock_metric_card_background"
+                android:background="@drawable/manager_card_background"
                 android:gravity="center_vertical"
                 android:orientation="vertical"
                 android:padding="12dp">
-
                 <TextView
                     android:id="@+id/textTotalItensEstoque"
                     android:layout_width="match_parent"
@@ -80,7 +89,6 @@
                     android:textColor="#263238"
                     android:textSize="26sp"
                     android:textStyle="bold" />
-
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -89,7 +97,6 @@
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
-
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="86dp"
@@ -100,7 +107,6 @@
                 android:gravity="center_vertical"
                 android:orientation="vertical"
                 android:padding="12dp">
-
                 <TextView
                     android:id="@+id/textItensOkEstoque"
                     android:layout_width="match_parent"
@@ -109,7 +115,6 @@
                     android:textColor="#00695C"
                     android:textSize="26sp"
                     android:textStyle="bold" />
-
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -118,7 +123,6 @@
                     android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
-
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="86dp"
@@ -128,7 +132,6 @@
                 android:gravity="center_vertical"
                 android:orientation="vertical"
                 android:padding="12dp">
-
                 <TextView
                     android:id="@+id/textItensAtencaoEstoque"
                     android:layout_width="match_parent"
@@ -137,7 +140,6 @@
                     android:textColor="#C62828"
                     android:textSize="26sp"
                     android:textStyle="bold" />
-
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -147,11 +149,10 @@
                     android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
-
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#FFFFFF"
+            android:background="@drawable/manager_card_background"
             android:elevation="2dp"
             android:gravity="center"
             android:orientation="horizontal"
@@ -159,38 +160,43 @@
             android:paddingTop="10dp"
             android:paddingEnd="14dp"
             android:paddingBottom="8dp">
-
             <Button
                 android:id="@+id/btnDiaAnteriorIng"
-                style="@style/StockSmallButton"
-                android:text="Anterior" />
-
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                style="@style/ToolSecondaryButton"
+                android:text="Anterior"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:textAllCaps="false" />
             <Button
                 android:id="@+id/btnExportarEstoque"
                 android:layout_width="0dp"
-                android:layout_height="40dp"
+                android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
-                android:backgroundTint="#2E7D32"
                 android:text="Exportar Excel"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
+                android:textStyle="bold"
+                style="@style/ToolPrimaryButton"
+                android:minHeight="48dp"
+                android:textAllCaps="false" />
             <Button
                 android:id="@+id/btnProximoDiaIng"
-                style="@style/StockSmallButton"
-                android:text="Próximo" />
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                style="@style/ToolSecondaryButton"
+                android:text="Próximo"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:textAllCaps="false" />
         </LinearLayout>
-
         <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#F4F7FA"
+            android:background="@android:color/transparent"
             android:paddingBottom="10dp"
             android:scrollbars="none">
-
             <com.google.android.material.chip.ChipGroup
                 android:id="@+id/chipGroupFiltrosIng"
                 android:layout_width="wrap_content"
@@ -199,65 +205,56 @@
                 android:paddingEnd="14dp"
                 app:checkedChip="@id/chipTodosIng"
                 app:singleSelection="true">
-
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipEstoqueGeralIng"
-                    style="@style/StockFilterChip"
+                    style="@style/ToolFilterChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Estoque geral" />
-
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipTodosIng"
-                    style="@style/StockFilterChip"
+                    style="@style/ToolFilterChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Hoje" />
-
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipDisponiveisIng"
-                    style="@style/StockFilterChip"
+                    style="@style/ToolFilterChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Disponíveis" />
-
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFaltandoIng"
-                    style="@style/StockFilterChip"
+                    style="@style/ToolFilterChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Faltando" />
-
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipParciaisIng"
-                    style="@style/StockFilterChip"
+                    style="@style/ToolFilterChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Parcial" />
-
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipBaixoIng"
-                    style="@style/StockFilterChip"
+                    style="@style/ToolFilterChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Baixo" />
-
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipVencendoIng"
-                    style="@style/StockFilterChip"
+                    style="@style/ToolFilterChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Vencendo" />
-
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipVencidosIng"
-                    style="@style/StockFilterChip"
+                    style="@style/ToolFilterChip"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Vencidos" />
             </com.google.android.material.chip.ChipGroup>
         </HorizontalScrollView>
-
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/recyclerViewIngredientes"
             android:layout_width="match_parent"
@@ -268,20 +265,7 @@
             android:paddingTop="10dp"
             android:paddingEnd="8dp"
             android:paddingBottom="92dp" />
-
-        <Button
-            android:id="@+id/btnVoltarIng"
-            android:layout_width="match_parent"
-            android:layout_height="50dp"
-            android:layout_marginStart="16dp"
-            android:layout_marginEnd="16dp"
-            android:layout_marginBottom="12dp"
-            android:backgroundTint="#455A64"
-            android:text="Voltar"
-            android:textColor="#FFFFFF"
-            android:textStyle="bold" />
     </LinearLayout>
-
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/fabNovoIngrediente"
         android:layout_width="wrap_content"
@@ -289,6 +273,7 @@
         android:layout_gravity="bottom|end"
         android:layout_margin="18dp"
         android:src="@android:drawable/ic_input_add"
-        app:backgroundTint="#00695C"
-        app:tint="#FFFFFF" />
+        app:backgroundTint="#F0B54D"
+        app:tint="#17202B"
+        android:contentDescription="Adicionar ingrediente" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

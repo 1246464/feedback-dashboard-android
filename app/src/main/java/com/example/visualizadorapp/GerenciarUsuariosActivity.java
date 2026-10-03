@@ -26,11 +26,13 @@ import com.example.visualizadorapp.adapter.UsuariosAdapter;
 import com.example.visualizadorapp.model.Cargo;
 import com.example.visualizadorapp.model.Usuario;
 import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.ValidadorCPF;
 import com.example.visualizadorapp.utils.ValidadorTelefone;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
@@ -70,6 +72,10 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
     private DatabaseReference usuariosRef;
     private DatabaseReference funcionariosRef;
     private DatabaseReference funcionariosEmpresaRef;
+    private final Map<String, String> unidadeIdPorOpcao = new HashMap<>();
+    private final Map<String, String> unidadeCodigoPorOpcao = new HashMap<>();
+    private final Map<String, String> unidadeNomePorOpcao = new HashMap<>();
+    private String primeiraUnidadeOpcao;
     private ValueEventListener usuariosListener;
     private boolean usandoFallbackFuncionariosGlobal = false;
     private String empresaIdAtual = EmpresaContext.EMPRESA_PADRAO_ID;
@@ -180,12 +186,14 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
         Spinner spTurno = view.findViewById(R.id.spinnerTurnoNovoUsuario);
         Spinner spHorario = view.findViewById(R.id.spinnerHorarioNovoUsuario);
         Spinner spSetor = view.findViewById(R.id.spinnerSetorNovoUsuario);
+        Spinner spUnidade = view.findViewById(R.id.spinnerUnidadeNovoUsuario);
         LinearLayout layoutPlantao = view.findViewById(R.id.layoutPlantaoNovoUsuario);
         TextView txtResumoAcesso = view.findViewById(R.id.txtResumoAcessoFuncionario);
 
         setupMascaras(edtCpf, edtTelefone);
         
         configurarSpinnersFuncionario(spCargo, spSetor, spTurno, spPlantao, spHorario);
+        configurarSpinnerUnidades(spUnidade, null);
 
         AdapterView.OnItemSelectedListener listenerControle = new AdapterView.OnItemSelectedListener() {
             @Override
@@ -263,6 +271,9 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
             data.put("telefone", telefone);
             data.put("empresaId", empresaIdAtual);
             data.put("empresaNome", empresaNomeAtual);
+            data.put(FirebaseConstants.FIELD_UNIDADE_ID, obterUnidadeSelecionada(spUnidade, true));
+            data.put(FirebaseConstants.FIELD_UNIDADE_CODIGO, obterUnidadeCodigoSelecionada(spUnidade));
+            data.put(FirebaseConstants.FIELD_UNIDADE_NOME, obterUnidadeNomeSelecionada(spUnidade));
             
             Object selectedHorario = spHorario.getSelectedItem();
             if (selectedHorario != null) {
@@ -287,17 +298,25 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
         tempAuth.createUserWithEmailAndPassword(email, senha)
             .addOnCompleteListener(task -> {
                 if (task.isSuccessful()) {
-                    String uid = task.getResult().getUser().getUid();
-                    salvarDadosAtomicos(uid, dados, dialog);
+                    FirebaseUser createdUser = task.getResult().getUser();
+                    if (createdUser == null) {
+                        if (progressBar != null) progressBar.setVisibility(View.GONE);
+                        tempApp.delete();
+                        Toast.makeText(this, "O Firebase não retornou a conta criada.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    salvarDadosAtomicos(createdUser, dados, dialog, tempAuth, tempApp);
                 } else {
                     if (progressBar != null) progressBar.setVisibility(View.GONE);
                     Toast.makeText(this, "Erro Auth: " + task.getException().getMessage(), Toast.LENGTH_LONG).show();
+                    tempApp.delete();
                 }
-                tempApp.delete();
             });
     }
 
-    private void salvarDadosAtomicos(String uid, Map<String, Object> d, AlertDialog dialog) {
+    private void salvarDadosAtomicos(FirebaseUser createdUser, Map<String, Object> d, AlertDialog dialog,
+                                     FirebaseAuth tempAuth, FirebaseApp tempApp) {
+        String uid = createdUser.getUid();
         Map<String, Object> updates = new HashMap<>();
         Map<String, Object> userNode = new HashMap<>();
         userNode.put("nome", d.get("nome"));
@@ -309,6 +328,9 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
         userNode.put("empresaId", d.containsKey("empresaId") ? d.get("empresaId") : empresaIdAtual);
         userNode.put("empresaNome", d.containsKey("empresaNome") ? d.get("empresaNome") : empresaNomeAtual);
         if (d.containsKey("plantao")) userNode.put("plantao", d.get("plantao"));
+        if (d.containsKey(FirebaseConstants.FIELD_UNIDADE_ID)) userNode.put(FirebaseConstants.FIELD_UNIDADE_ID, d.get(FirebaseConstants.FIELD_UNIDADE_ID));
+        if (d.containsKey(FirebaseConstants.FIELD_UNIDADE_CODIGO)) userNode.put(FirebaseConstants.FIELD_UNIDADE_CODIGO, d.get(FirebaseConstants.FIELD_UNIDADE_CODIGO));
+        if (d.containsKey(FirebaseConstants.FIELD_UNIDADE_NOME)) userNode.put(FirebaseConstants.FIELD_UNIDADE_NOME, d.get(FirebaseConstants.FIELD_UNIDADE_NOME));
         
         Cargo c = Cargo.fromString((String) d.get("cargo"));
         boolean gestor = c != null && c.isAdmin();
@@ -326,6 +348,9 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
         Map<String, Object> funcNode = new HashMap<>(userNode);
         funcNode.put("cpf", d.get("cpf"));
         funcNode.put("telefone", d.get("telefone"));
+        if (d.containsKey(FirebaseConstants.FIELD_UNIDADE_ID)) funcNode.put(FirebaseConstants.FIELD_UNIDADE_ID, d.get(FirebaseConstants.FIELD_UNIDADE_ID));
+        if (d.containsKey(FirebaseConstants.FIELD_UNIDADE_CODIGO)) funcNode.put(FirebaseConstants.FIELD_UNIDADE_CODIGO, d.get(FirebaseConstants.FIELD_UNIDADE_CODIGO));
+        if (d.containsKey(FirebaseConstants.FIELD_UNIDADE_NOME)) funcNode.put(FirebaseConstants.FIELD_UNIDADE_NOME, d.get(FirebaseConstants.FIELD_UNIDADE_NOME));
         funcNode.put("ativo", true);
         funcNode.put("dataAdmissao", System.currentTimeMillis());
         funcNode.put("ultimaAtualizacao", System.currentTimeMillis());
@@ -340,8 +365,17 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
             if (task.isSuccessful()) {
                 Toast.makeText(this, "Funcionário criado com sucesso!", Toast.LENGTH_SHORT).show();
                 dialog.dismiss();
+                tempAuth.signOut();
+                tempApp.delete();
             } else {
-                Toast.makeText(this, "Erro DB: " + task.getException().getMessage(), Toast.LENGTH_LONG).show();
+                createdUser.delete().addOnCompleteListener(rollbackTask -> {
+                    tempAuth.signOut();
+                    tempApp.delete();
+                    String detalhe = rollbackTask.isSuccessful()
+                            ? "A conta incompleta foi removida automaticamente."
+                            : "A conta incompleta precisa ser removida pelo servidor administrativo.";
+                    Toast.makeText(this, "Erro ao salvar funcionário. " + detalhe, Toast.LENGTH_LONG).show();
+                });
             }
         });
     }
@@ -353,6 +387,106 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
         spTurno.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, TURNOS_PADRAO));
         spPlantao.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, PLANTOES_PADRAO));
         spHorario.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, HORARIOS_PADRAO));
+    }
+
+    private void configurarSpinnerUnidades(Spinner spinner, String unidadeIdSelecionadaAtual) {
+        List<String> opcoes = new ArrayList<>();
+        opcoes.add("Selecione a unidade");
+        spinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, opcoes));
+
+        if (empresaIdAtual == null || empresaIdAtual.trim().isEmpty()) return;
+
+        EmpresaContext.empresaNodeRef(empresaIdAtual, "unidades")
+                .addListenerForSingleValueEvent(new ValueEventListener() {
+                    @Override
+                    public void onDataChange(DataSnapshot snapshot) {
+                        unidadeIdPorOpcao.clear();
+                        unidadeCodigoPorOpcao.clear();
+                        unidadeNomePorOpcao.clear();
+                        primeiraUnidadeOpcao = null;
+                        opcoes.clear();
+                        opcoes.add("Selecione a unidade");
+
+                        for (DataSnapshot unidadeSnap : snapshot.getChildren()) {
+                            String nome = unidadeSnap.child("nome").getValue(String.class);
+                            String unidadeId = unidadeSnap.child("id").getValue(String.class);
+                            String codigo = unidadeSnap.child(FirebaseConstants.FIELD_UNIDADE_CODIGO).getValue(String.class);
+                            if (nome == null || nome.trim().isEmpty()) {
+                                nome = "Unidade";
+                            }
+                            if (unidadeId == null || unidadeId.trim().isEmpty()) {
+                                unidadeId = unidadeSnap.getKey();
+                            }
+                            String codigoSeguro = codigo != null ? codigo : "";
+                            String opcao = codigoSeguro.isEmpty() ? nome : nome + " - " + codigoSeguro;
+                            opcoes.add(opcao);
+                            unidadeIdPorOpcao.put(opcao, unidadeId);
+                            unidadeCodigoPorOpcao.put(opcao, codigoSeguro);
+                            unidadeNomePorOpcao.put(opcao, nome);
+                            if (primeiraUnidadeOpcao == null) {
+                                primeiraUnidadeOpcao = opcao;
+                            }
+                        }
+
+                        ArrayAdapter<String> adapter = new ArrayAdapter<>(GerenciarUsuariosActivity.this,
+                                android.R.layout.simple_spinner_dropdown_item, opcoes);
+                        spinner.setAdapter(adapter);
+
+                        if (unidadeIdSelecionadaAtual != null && !unidadeIdSelecionadaAtual.trim().isEmpty()) {
+                            for (int i = 0; i < opcoes.size(); i++) {
+                                String opcao = opcoes.get(i);
+                                String unidadeId = unidadeIdPorOpcao.get(opcao);
+                                if (unidadeIdSelecionadaAtual.equals(unidadeId)) {
+                                    spinner.setSelection(i);
+                                    break;
+                                }
+                            }
+                        } else if (opcoes.size() > 1) {
+                            spinner.setSelection(1);
+                        }
+                    }
+
+                    @Override
+                    public void onCancelled(DatabaseError error) {
+                        Toast.makeText(GerenciarUsuariosActivity.this, "Não foi possível carregar as unidades", Toast.LENGTH_SHORT).show();
+                    }
+                });
+    }
+
+    private String obterUnidadeSelecionada(Spinner spinner, boolean usarPrimeiraSeVazia) {
+        if (spinner == null || spinner.getSelectedItem() == null) {
+            return null;
+        }
+        String nomeSelecionado = spinner.getSelectedItem().toString();
+        if ("Selecione a unidade".equals(nomeSelecionado)) {
+            if (usarPrimeiraSeVazia && primeiraUnidadeOpcao != null) {
+                return unidadeIdPorOpcao.get(primeiraUnidadeOpcao);
+            }
+            return null;
+        }
+        return unidadeIdPorOpcao.get(nomeSelecionado);
+    }
+
+    private String obterUnidadeCodigoSelecionada(Spinner spinner) {
+        if (spinner == null || spinner.getSelectedItem() == null) {
+            return null;
+        }
+        String nomeSelecionado = spinner.getSelectedItem().toString();
+        if ("Selecione a unidade".equals(nomeSelecionado)) {
+            return null;
+        }
+        return unidadeCodigoPorOpcao.get(nomeSelecionado);
+    }
+
+    private String obterUnidadeNomeSelecionada(Spinner spinner) {
+        if (spinner == null || spinner.getSelectedItem() == null) {
+            return null;
+        }
+        String nomeSelecionado = spinner.getSelectedItem().toString();
+        if ("Selecione a unidade".equals(nomeSelecionado)) {
+            return null;
+        }
+        return unidadeNomePorOpcao.get(nomeSelecionado);
     }
 
     private String validarCadastroFuncionario(String nome, String email, String senha,
@@ -480,12 +614,14 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
         Spinner spTurno = view.findViewById(R.id.spinnerTurnoNovoUsuario);
         Spinner spHorario = view.findViewById(R.id.spinnerHorarioNovoUsuario);
         Spinner spSetor = view.findViewById(R.id.spinnerSetorNovoUsuario);
+        Spinner spUnidade = view.findViewById(R.id.spinnerUnidadeNovoUsuario);
         LinearLayout layoutPlantao = view.findViewById(R.id.layoutPlantaoNovoUsuario);
         TextView txtResumoAcesso = view.findViewById(R.id.txtResumoAcessoFuncionario);
 
         setupMascaras(edtCpf, edtTelefone);
 
         configurarSpinnersFuncionario(spCargo, spSetor, spTurno, spPlantao, spHorario);
+        configurarSpinnerUnidades(spUnidade, usuario.getUnidadeId());
 
         edtNome.setText(usuario.getNome());
         edtEmail.setText(usuario.getEmail());
@@ -537,6 +673,9 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
             dados.put("telefone", telefone);
             dados.put("empresaId", getEmpresaIdParaUsuario(usuario));
             dados.put("empresaNome", empresaNomeAtual);
+            dados.put(FirebaseConstants.FIELD_UNIDADE_ID, obterUnidadeSelecionada(spUnidade, false));
+            dados.put(FirebaseConstants.FIELD_UNIDADE_CODIGO, obterUnidadeCodigoSelecionada(spUnidade));
+            dados.put(FirebaseConstants.FIELD_UNIDADE_NOME, obterUnidadeNomeSelecionada(spUnidade));
             dados.put("horario", normalizarHorario(spHorario.getSelectedItem()));
             if (layoutPlantao != null && layoutPlantao.getVisibility() == View.VISIBLE && spPlantao.getSelectedItemPosition() > 0) {
                 dados.put("plantao", spPlantao.getSelectedItem().toString());

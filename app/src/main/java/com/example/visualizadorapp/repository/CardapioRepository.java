@@ -21,14 +21,19 @@ public class CardapioRepository {
     public CardapioRepository(Application application) {
         AppDatabase database = AppDatabase.getDatabase(application);
         cardapioDao = database.cardapioDao();
-        firebaseRef = criarRefEmpresa(EmpresaContext.EMPRESA_PADRAO_ID);
+        firebaseRef = null;
         executorService = Executors.newSingleThreadExecutor();
-        EmpresaContext.carregarEmpresaIdUsuarioAtual(this::configurarEmpresa);
+        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(this::configurarEmpresa);
     }
 
     public void configurarEmpresa(String empresaId) {
         if (firebaseRef != null && firebaseListener != null) {
             firebaseRef.removeEventListener(firebaseListener);
+        }
+        firebaseListener = null;
+        if (empresaId == null || empresaId.trim().isEmpty()) {
+            firebaseRef = null;
+            return;
         }
         firebaseRef = criarRefEmpresa(empresaId);
         syncFromFirebase();
@@ -58,10 +63,10 @@ public class CardapioRepository {
      * Se não encontrar em 3s, continua mesmo assim (pode sincronizar depois).
      */
     private void syncCardapioFromFirebaseWithTimeout(String data, long timeoutMs) {
-        AppDatabase.databaseWriteExecutor.execute(() -> {
+        executarComFirebase(ref -> AppDatabase.databaseWriteExecutor.execute(() -> {
             long startTime = System.currentTimeMillis();
             
-            firebaseRef.child(data).addListenerForSingleValueEvent(new ValueEventListener() {
+            ref.child(data).addListenerForSingleValueEvent(new ValueEventListener() {
                 @Override
                 public void onDataChange(DataSnapshot snapshot) {
                     if (snapshot.exists()) {
@@ -69,13 +74,7 @@ public class CardapioRepository {
                             // Firebase structure: cardapios/{data}/tarde/{fields}
                             DataSnapshot fonte = snapshot.hasChild("tarde")
                                     ? snapshot.child("tarde") : snapshot;
-                            Cardapio cardapio = new Cardapio();
-                            cardapio.setData(data);
-                            cardapio.setPratoPrincipal(safeString(fonte, "pratoPrincipal"));
-                            cardapio.setGuarnicao(safeString(fonte, "guarnicao"));
-                            cardapio.setAcompanhamento(safeString(fonte, "acompanhamento"));
-                            cardapio.setSalada(safeString(fonte, "salada"));
-                            cardapio.setSobremesa(safeString(fonte, "sobremesa"));
+                            Cardapio cardapio = montarCardapio(data, fonte);
                             if (cardapio.getPratoPrincipal() != null && !cardapio.getPratoPrincipal().isEmpty()) {
                                 cardapioDao.insert(cardapio);
                                 android.util.Log.d("CardapioRepository",
@@ -98,7 +97,7 @@ public class CardapioRepository {
                         "Erro ao sincronizar cardápio " + data + ": " + error.getMessage());
                 }
             });
-        });
+        }));
     }
     
     public LiveData<List<Cardapio>> getFavoritos() {
@@ -117,24 +116,21 @@ public class CardapioRepository {
     public void insert(Cardapio cardapio) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             cardapioDao.insert(cardapio);
-            // Sync to Firebase
-            firebaseRef.child(cardapio.getData()).setValue(cardapio);
+            executarComFirebase(ref -> ref.child(cardapio.getData()).setValue(cardapio));
         });
     }
     
     public void update(Cardapio cardapio) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             cardapioDao.update(cardapio);
-            // Sync to Firebase
-            firebaseRef.child(cardapio.getData()).setValue(cardapio);
+            executarComFirebase(ref -> ref.child(cardapio.getData()).setValue(cardapio));
         });
     }
     
     public void delete(Cardapio cardapio) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             cardapioDao.delete(cardapio);
-            // Delete from Firebase
-            firebaseRef.child(cardapio.getData()).removeValue();
+            executarComFirebase(ref -> ref.child(cardapio.getData()).removeValue());
         });
     }
     
@@ -146,6 +142,7 @@ public class CardapioRepository {
     
     // Sync operations
     public void syncFromFirebase() {
+        if (firebaseRef == null || firebaseListener != null) return;
         firebaseListener = new ValueEventListener() {
             @Override
             public void onDataChange(DataSnapshot snapshot) {
@@ -154,13 +151,7 @@ public class CardapioRepository {
                         // Firebase structure: cardapios/{data}/tarde/{fields}
                         DataSnapshot fonte = child.hasChild("tarde")
                                 ? child.child("tarde") : child;
-                        Cardapio cardapio = new Cardapio();
-                        cardapio.setData(child.getKey());
-                        cardapio.setPratoPrincipal(safeString(fonte, "pratoPrincipal"));
-                        cardapio.setGuarnicao(safeString(fonte, "guarnicao"));
-                        cardapio.setAcompanhamento(safeString(fonte, "acompanhamento"));
-                        cardapio.setSalada(safeString(fonte, "salada"));
-                        cardapio.setSobremesa(safeString(fonte, "sobremesa"));
+                        Cardapio cardapio = montarCardapio(child.getKey(), fonte);
                         if (cardapio.getPratoPrincipal() != null
                                 && !cardapio.getPratoPrincipal().isEmpty()
                                 && cardapio.getData() != null) {
@@ -179,7 +170,7 @@ public class CardapioRepository {
     }
     
     private void syncCardapioFromFirebase(String data) {
-        firebaseRef.child(data).addListenerForSingleValueEvent(new ValueEventListener() {
+        executarComFirebase(ref -> ref.child(data).addListenerForSingleValueEvent(new ValueEventListener() {
             @Override
             public void onDataChange(DataSnapshot snapshot) {
                 if (snapshot.exists()) {
@@ -187,13 +178,7 @@ public class CardapioRepository {
                         // Firebase structure: cardapios/{data}/tarde/{fields}
                         DataSnapshot fonte = snapshot.hasChild("tarde")
                                 ? snapshot.child("tarde") : snapshot;
-                        Cardapio cardapio = new Cardapio();
-                        cardapio.setData(data);
-                        cardapio.setPratoPrincipal(safeString(fonte, "pratoPrincipal"));
-                        cardapio.setGuarnicao(safeString(fonte, "guarnicao"));
-                        cardapio.setAcompanhamento(safeString(fonte, "acompanhamento"));
-                        cardapio.setSalada(safeString(fonte, "salada"));
-                        cardapio.setSobremesa(safeString(fonte, "sobremesa"));
+                        Cardapio cardapio = montarCardapio(data, fonte);
                         if (cardapio.getPratoPrincipal() != null && !cardapio.getPratoPrincipal().isEmpty()) {
                             cardapioDao.insert(cardapio);
                         }
@@ -205,7 +190,7 @@ public class CardapioRepository {
             public void onCancelled(DatabaseError error) {
                 // Handle error
             }
-        });
+        }));
     }
     
     public void deleteOlderThan(String data) {
@@ -217,5 +202,44 @@ public class CardapioRepository {
     private static String safeString(DataSnapshot parent, String key) {
         Object v = parent.child(key).getValue();
         return v == null ? null : String.valueOf(v);
+    }
+
+    private void executarComFirebase(RefAction action) {
+        DatabaseReference refAtual = firebaseRef;
+        if (refAtual != null) {
+            action.execute(refAtual);
+            return;
+        }
+        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(empresaId -> {
+            if (empresaId == null || empresaId.trim().isEmpty()) return;
+            configurarEmpresa(empresaId);
+            DatabaseReference refCarregada = firebaseRef;
+            if (refCarregada != null) action.execute(refCarregada);
+        });
+    }
+
+    private interface RefAction {
+        void execute(DatabaseReference ref);
+    }
+
+    private static String firstString(DataSnapshot parent, String... keys) {
+        for (String key : keys) {
+            String value = safeString(parent, key);
+            if (value != null && !value.trim().isEmpty()) {
+                return value.trim();
+            }
+        }
+        return null;
+    }
+
+    private static Cardapio montarCardapio(String data, DataSnapshot fonte) {
+        Cardapio cardapio = new Cardapio();
+        cardapio.setData(data);
+        cardapio.setPratoPrincipal(firstString(fonte, "pratoPrincipal", "prato", "proteinaColaborador"));
+        cardapio.setGuarnicao(firstString(fonte, "guarnicao", "guarnicaoColaborador"));
+        cardapio.setAcompanhamento(firstString(fonte, "acompanhamento", "guarnicaoPaciente", "proteinaPaciente"));
+        cardapio.setSalada(firstString(fonte, "salada"));
+        cardapio.setSobremesa(firstString(fonte, "sobremesa", "sobremesaLocal", "sobremesaJacira", "sobremesaTransporte"));
+        return cardapio;
     }
 }

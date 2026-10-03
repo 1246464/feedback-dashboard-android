@@ -66,6 +66,7 @@ public class ListaReservasActivity extends AppCompatActivity {
                 TextView txtVazio = new TextView(this);
                 txtVazio.setText("📋 Nenhuma reserva para hoje");
                 txtVazio.setTextSize(16);
+                txtVazio.setTextColor(android.graphics.Color.parseColor("#E2EAF2"));
                 txtVazio.setPadding(20, 40, 20, 20);
                 txtVazio.setTextAlignment(TextView.TEXT_ALIGNMENT_CENTER);
                 containerReservas.addView(txtVazio);

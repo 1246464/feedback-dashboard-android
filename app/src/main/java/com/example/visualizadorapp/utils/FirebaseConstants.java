@@ -17,6 +17,8 @@ public final class FirebaseConstants {
     public static final String NODE_FUNCIONARIOS    = "funcionarios";
     public static final String NODE_EMPRESAS        = "empresas";
     public static final String NODE_CODIGOS_EMPRESA = "codigosEmpresa";
+    public static final String NODE_CODIGOS_UNIDADES = "codigosUnidades";
+    public static final String NODE_CODIGOS_ATIVACAO = "codigosAtivacao";
     public static final String NODE_CARDAPIOS       = "cardapios";
     public static final String NODE_CARDAPIOS_TURNO = "cardapios_turno";
     public static final String NODE_AVALIACOES      = "avaliacoes";
@@ -32,6 +34,15 @@ public final class FirebaseConstants {
     public static final String NODE_LISTA_COMPRAS   = "listaCompras";
     public static final String NODE_MOVIMENTACOES_ESTOQUE = "movimentacoesEstoque";
     public static final String NODE_PLANEJAMENTO_DESPERDICIO = "planejamentoDesperdicio";
+    public static final String NODE_AUDITORIA_USUARIOS = "auditoriaUsuarios";
+    public static final String NODE_SOLICITACOES_EXCLUSAO = "solicitacoesExclusao";
+    public static final String NODE_SOLICITACOES_REFEICAO_EMPRESAS = "solicitacoesRefeicaoEmpresas";
+    public static final String NODE_NOTIFICACOES_SOLICITACOES_REFEICAO = "notificacoesSolicitacoesRefeicao";
+    public static final String NODE_CENSOS_ALIMENTARES_EMPRESAS = "censosAlimentaresEmpresas";
+    public static final String NODE_FICHAS_TECNICAS = "fichasTecnicas";
+    public static final String NODE_DESPERDICIOS = "desperdicios";
+    public static final String NODE_DADOS_QUALIDADE_EMPRESAS = "dadosQualidadeEmpresas";
+    public static final String NODE_AUDITORIAS_QUALIDADE = "auditorias";
 
     // Campos comuns de usuário
     public static final String FIELD_NOME      = "nome";
@@ -41,9 +52,15 @@ public final class FirebaseConstants {
     public static final String FIELD_HORARIO   = "horario";
     public static final String FIELD_PLANTAO   = "plantao";
     public static final String FIELD_SETOR     = "setor";
+    public static final String FIELD_SETOR_ID  = "setorId";
     public static final String FIELD_EMPRESA_ID = "empresaId";
     public static final String FIELD_EMPRESA_NOME = "empresaNome";
     public static final String FIELD_CODIGO_CADASTRO = "codigoCadastro";
+    public static final String FIELD_UNIDADE_ID = "unidadeId";
+    public static final String FIELD_UNIDADE_CODIGO = "unidadeCodigo";
+    public static final String FIELD_UNIDADE_NOME = "unidadeNome";
+    public static final String FIELD_PLANO = "plano";
+    public static final String FIELD_VALOR_PLANO = "valorPlano";
     public static final String FIELD_TIPO      = "tipo";
     public static final String FIELD_FCM_TOKEN = "fcmToken";
     public static final String FIELD_ATIVO     = "ativo";

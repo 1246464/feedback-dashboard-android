@@ -1,29 +1,42 @@
-<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<?xml version='1.0' encoding='utf-8'?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:padding="16dp"
-    android:background="?attr/colorBackground">
-
-    <!-- Cabeçalho -->
+    android:background="@drawable/manager_screen_background"
+    android:theme="@style/ThemeOverlay.ToolContent">
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:background="@android:color/white"
+        android:background="@android:color/transparent"
         android:padding="16dp"
-        android:elevation="2dp"
+        android:elevation="0dp"
         android:layout_marginBottom="16dp">
-
-        <TextView
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="📋 Reservas do Dia"
-            android:textSize="22sp"
-            android:textStyle="bold"
-            android:textColor="#1976D2" />
-
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+            <Button
+                android:id="@+id/btnVoltarReservas"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:text="‹"
+                android:contentDescription="Voltar"
+                style="@style/ToolBackButton" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:text="Reservas do dia"
+                android:textSize="21sp"
+                android:textStyle="bold"
+                android:textColor="#FFFFFF"
+                android:gravity="start"
+                android:layout_weight="1" />
+        </LinearLayout>
         <TextView
             android:id="@+id/txtDataReservas"
             android:layout_width="wrap_content"
@@ -31,8 +44,7 @@
             android:text="Reservas do dia: 01/01/2024"
             android:textSize="14sp"
             android:layout_marginTop="4dp"
-            android:textColor="#666666" />
-
+            android:textColor="#C9D7E4" />
         <TextView
             android:id="@+id/txtTotalReservas"
             android:layout_width="wrap_content"
@@ -41,8 +53,7 @@
             android:textSize="18sp"
             android:textStyle="bold"
             android:layout_marginTop="12dp"
-            android:textColor="#4CAF50" />
-
+            android:textColor="#C9D7E4" />
         <TextView
             android:id="@+id/txtResumoEscolhas"
             android:layout_width="match_parent"
@@ -50,42 +61,27 @@
             android:text=""
             android:textSize="14sp"
             android:layout_marginTop="8dp"
-            android:padding="8dp"
-            android:background="#E8F5E9"
-            android:textColor="#333333" />
+            android:padding="12dp"
+            android:background="@drawable/manager_card_background"
+            android:textColor="#17202B" />
     </LinearLayout>
-
-    <!-- Lista de reservas -->
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Lista de Reservas"
         android:textSize="16sp"
         android:textStyle="bold"
-        android:textColor="#333333"
+        android:textColor="#FFFFFF"
         android:layout_marginBottom="8dp" />
-
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:fillViewport="true">
-
         <LinearLayout
             android:id="@+id/containerReservas"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical" />
     </ScrollView>
-
-    <!-- Botão Voltar -->
-    <Button
-        android:id="@+id/btnVoltarReservas"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="← Voltar"
-        android:textSize="16sp"
-        android:backgroundTint="#607D8B"
-        android:layout_marginTop="8dp" />
-
 </LinearLayout>

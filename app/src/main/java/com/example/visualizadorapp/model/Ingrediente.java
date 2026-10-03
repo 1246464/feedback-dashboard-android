@@ -19,6 +19,10 @@ public class Ingrediente {
     @NonNull
     private String dataCardapio; // yyyy-MM-dd
     
+    private String unidadeId;
+    public String getUnidadeId() { return unidadeId; }
+    public void setUnidadeId(String unidadeId) { this.unidadeId = unidadeId; }
+
     private String nomeIngrediente;
     private String categoria;
 

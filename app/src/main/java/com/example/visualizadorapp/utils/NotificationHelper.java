@@ -14,9 +14,11 @@ import com.example.visualizadorapp.GestaoIngredientesActivity;
 import com.example.visualizadorapp.MainActivity;
 import com.example.visualizadorapp.PassagemTurnoActivity;
 import com.example.visualizadorapp.R;
+import com.example.visualizadorapp.SolicitacoesRefeicaoActivity;
 
 /**
- * Classe utilitária para gerenciar notificações locais do sistema de pré-preparo.
+ * Gerencia avisos locais no aparelho atual. Notificações para outros aparelhos
+ * dependem do serviço de envio FCM executado no servidor.
  */
 public class NotificationHelper {
 
@@ -114,6 +116,13 @@ public class NotificationHelper {
         intent.putExtra("from_notification", true);
         enviarNotificacao(context, "📋 Novo Cardápio Disponível", mensagem,
             intent, CHANNEL_ID_DEFAULT, NotificationCompat.PRIORITY_DEFAULT);
+    }
+
+    /** Alerta a equipe do plantão sem incluir nome, leito ou dieta na notificação. */
+    public static void notificarSolicitacaoRefeicao(Context context, String titulo, String mensagem) {
+        enviarNotificacao(context, titulo, mensagem,
+                new Intent(context, SolicitacoesRefeicaoActivity.class),
+                CHANNEL_ID_URGENTE, NotificationCompat.PRIORITY_HIGH);
     }
 
     /** Envia notificação genérica com PendingIntent para a Activity alvo. */

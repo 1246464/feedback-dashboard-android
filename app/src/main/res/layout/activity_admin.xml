@@ -1,483 +1,378 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F4F7FA"
-    android:fillViewport="true">
+    android:background="@drawable/manager_screen_background">
 
-    <LinearLayout
+    <ScrollView
+        android:id="@+id/managerScroll"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="16dp">
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:paddingBottom="82dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="14dp"
-            android:background="@drawable/admin_header_background"
-            android:elevation="4dp"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:paddingStart="16dp"
+            android:paddingTop="18dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="28dp">
 
             <RelativeLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content">
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="14dp">
 
-                <Button
-                    android:id="@+id/btnVoltar"
+                <LinearLayout
                     android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_alignParentStart="true"
-                    android:backgroundTint="#455A64"
-                    android:minWidth="88dp"
-                    android:text="Voltar"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
 
-                <Button
-                    android:id="@+id/btnSair"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Resumo do dia"
+                        android:textColor="#FFFFFF"
+                        android:textSize="21sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/txtManagerDate"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="Segunda-feira, 24 de junho"
+                        android:textColor="#E2EAF2"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/btnManagerNotifications"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_alignParentEnd="true"
-                    android:backgroundTint="#D84315"
-                    android:minWidth="76dp"
-                    android:text="Sair"
+                    android:contentDescription="Notificações"
+                    android:gravity="center"
+                    android:text="♧"
                     android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:textSize="29sp" />
             </RelativeLayout>
 
-            <TextView
+            <LinearLayout
+                android:id="@+id/cardManagerMenu"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="18dp"
-                android:text="Painel Administrativo"
-                android:textColor="#FFFFFF"
-                android:textSize="24sp"
-                android:textStyle="bold" />
+                android:layout_marginBottom="10dp"
+                android:background="@drawable/manager_card_pressed"
+                android:clickable="true"
+                android:elevation="3dp"
+                android:focusable="true"
+                android:orientation="vertical"
+                android:padding="15dp">
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="Resumo do dia, cardápio e ferramentas da empresa"
-                android:textColor="#DDE8EF"
-                android:textSize="14sp" />
-        </LinearLayout>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Cardápio do dia"
+                    android:textColor="#121A24"
+                    android:textSize="20sp"
+                    android:textStyle="bold" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            android:background="@drawable/admin_card_background"
-            android:elevation="2dp"
-            android:orientation="vertical"
-            android:padding="16dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="9dp"
+                    android:layout_marginBottom="10dp"
+                    android:text="☀  Almoço"
+                    android:textColor="#19222D"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                android:text="Cardápio de Hoje"
-                android:textColor="#1565C0"
-                android:textSize="18sp"
-                android:textStyle="bold" />
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/txtPrincipalView"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingBottom="7dp"
-                android:text="Prato: -"
-                android:textColor="#263238"
-                android:textSize="15sp" />
+                    <ImageView
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="@drawable/manager_thumbnail_background"
+                        android:clipToOutline="true"
+                        android:contentDescription="Prato principal"
+                        android:scaleType="centerCrop"
+                        android:src="@drawable/manager_meal_chicken" />
 
-            <TextView
-                android:id="@+id/txtGuarnicaoView"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingBottom="7dp"
-                android:text="Guarnição: -"
-                android:textColor="#263238"
-                android:textSize="15sp" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/txtAcompanhamentoView"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingBottom="7dp"
-                android:text="Acompanhamento: -"
-                android:textColor="#263238"
-                android:textSize="15sp" />
+                        <TextView
+                            android:id="@+id/txtPrincipalView"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:maxLines="1"
+                            android:text="Frango grelhado com ervas"
+                            android:textColor="#15202B"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
 
-            <TextView
-                android:id="@+id/txtSaladaView"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingBottom="7dp"
-                android:text="Salada: -"
-                android:textColor="#263238"
-                android:textSize="15sp" />
+                        <TextView
+                            android:id="@+id/txtPrincipalPortions"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="0 porções"
+                            android:textColor="#67717D"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </LinearLayout>
 
-            <TextView
-                android:id="@+id/txtSobremesaView"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="Sobremesa: -"
-                android:textColor="#263238"
-                android:textSize="15sp" />
-        </LinearLayout>
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="9dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            android:background="@drawable/admin_card_background"
-            android:elevation="2dp"
-            android:orientation="vertical"
-            android:padding="16dp">
+                    <ImageView
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="@drawable/manager_thumbnail_background"
+                        android:clipToOutline="true"
+                        android:contentDescription="Guarnição"
+                        android:scaleType="centerCrop"
+                        android:src="@drawable/manager_meal_stroganoff" />
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                android:text="Pedidos do Dia"
-                android:textColor="#2E7D32"
-                android:textSize="18sp"
-                android:textStyle="bold" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="10dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/txtGuarnicaoView"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:maxLines="1"
+                            android:text="Guarnição do dia"
+                            android:textColor="#15202B"
+                            android:textSize="13sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/txtGuarnicaoPortions"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="0 porções"
+                            android:textColor="#67717D"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/txtAcompanhamentoView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/txtSaladaView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/txtSobremesaView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="10dp"
+                    android:background="@drawable/manager_divider" />
+
+                <TextView
+                    android:id="@+id/btnViewFullMenu"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:gravity="center_vertical"
+                    android:text="Ver cardápio completo                                      ›"
+                    android:textColor="#1764B5"
+                    android:textSize="13sp" />
+            </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:baselineAligned="false"
                 android:orientation="horizontal"
                 android:weightSum="2">
 
                 <LinearLayout
+                    android:id="@+id/cardManagerOrders"
                     android:layout_width="0dp"
-                    android:layout_height="92dp"
-                    android:layout_marginEnd="6dp"
+                    android:layout_height="168dp"
+                    android:layout_marginEnd="5dp"
                     android:layout_weight="1"
-                    android:background="@drawable/admin_metric_blue_background"
-                    android:gravity="center"
+                    android:background="@drawable/manager_card_pressed"
+                    android:clickable="true"
+                    android:elevation="3dp"
+                    android:focusable="true"
                     android:orientation="vertical"
-                    android:padding="10dp">
+                    android:padding="14dp">
 
-                    <TextView
-                        android:id="@+id/txtContagemPrato"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0"
-                        android:textColor="#1565C0"
-                        android:textSize="28sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Pratos"
-                        android:textColor="#1565C0"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="♧  Pedidos" android:textColor="#18212B" android:textSize="16sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/txtContagemPrato" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="17dp" android:text="0" android:textColor="#101820" android:textSize="24sp" android:textStyle="bold" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="em andamento" android:textColor="#68717B" android:textSize="11sp" />
+                    <TextView android:id="@+id/txtContagemOvo" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="0" android:textColor="#101820" android:textSize="21sp" android:textStyle="bold" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="pedidos alternativos" android:textColor="#68717B" android:textSize="11sp" />
+                    <TextView android:id="@+id/txtTotalPedidos" android:layout_width="wrap_content" android:layout_height="wrap_content" android:visibility="gone" />
                 </LinearLayout>
 
                 <LinearLayout
+                    android:id="@+id/cardManagerStock"
                     android:layout_width="0dp"
-                    android:layout_height="92dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_height="168dp"
+                    android:layout_marginStart="5dp"
                     android:layout_weight="1"
-                    android:background="@drawable/admin_metric_orange_background"
-                    android:gravity="center"
+                    android:background="@drawable/manager_card_pressed"
+                    android:clickable="true"
+                    android:elevation="3dp"
+                    android:focusable="true"
                     android:orientation="vertical"
-                    android:padding="10dp">
+                    android:padding="14dp">
 
-                    <TextView
-                        android:id="@+id/txtContagemOvo"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="0"
-                        android:textColor="#EF6C00"
-                        android:textSize="28sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Ovos"
-                        android:textColor="#EF6C00"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="▣  Estoque" android:textColor="#18212B" android:textSize="16sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/txtManagerLowStock" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="17dp" android:text="0" android:textColor="#D88913" android:textSize="24sp" android:textStyle="bold" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="itens com estoque baixo" android:textColor="#D88913" android:textSize="11sp" />
+                    <TextView android:id="@+id/txtManagerStockTotal" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="0" android:textColor="#101820" android:textSize="21sp" android:textStyle="bold" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="itens cadastrados" android:textColor="#68717B" android:textSize="11sp" />
                 </LinearLayout>
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/admin_metric_green_background"
-                android:gravity="center"
+                android:layout_marginTop="10dp"
+                android:baselineAligned="false"
                 android:orientation="horizontal"
-                android:padding="13dp">
+                android:weightSum="2">
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Total: "
-                    android:textColor="#1B5E20"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                <LinearLayout
+                    android:id="@+id/cardManagerPurchases"
+                    android:layout_width="0dp"
+                    android:layout_height="184dp"
+                    android:layout_marginEnd="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/manager_card_pressed"
+                    android:clickable="true"
+                    android:elevation="3dp"
+                    android:focusable="true"
+                    android:orientation="vertical"
+                    android:padding="14dp">
 
-                <TextView
-                    android:id="@+id/txtTotalPedidos"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0 pedidos"
-                    android:textColor="#1B5E20"
-                    android:textSize="18sp"
-                    android:textStyle="bold" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="🛒  Compras" android:textColor="#18212B" android:textSize="16sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/txtManagerPurchaseRequests" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="17dp" android:text="0" android:textColor="#101820" android:textSize="24sp" android:textStyle="bold" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="solicitações" android:textColor="#68717B" android:textSize="11sp" />
+                    <TextView android:id="@+id/txtManagerPurchaseValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="13dp" android:maxLines="1" android:text="R$ 0,00" android:textColor="#101820" android:textSize="19sp" android:textStyle="bold" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="valor estimado" android:textColor="#68717B" android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/cardManagerAdmin"
+                    android:layout_width="0dp"
+                    android:layout_height="184dp"
+                    android:layout_marginStart="5dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/manager_card_pressed"
+                    android:clickable="true"
+                    android:elevation="3dp"
+                    android:focusable="true"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="⚙  Administração" android:textColor="#18212B" android:textSize="15sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/btnGerenciarUsuarios" android:layout_width="match_parent" android:layout_height="36dp" android:layout_marginTop="10dp" android:background="?android:attr/selectableItemBackground" android:gravity="center_vertical" android:text="Usuários                                      ›" android:textColor="#222B35" android:textSize="12sp" />
+                    <TextView android:id="@+id/btnGerenciarUnidades" android:layout_width="match_parent" android:layout_height="36dp" android:background="?android:attr/selectableItemBackground" android:gravity="center_vertical" android:text="Unidades                                     ›" android:textColor="#222B35" android:textSize="12sp" />
+                    <TextView android:id="@+id/btnIrParaEstatisticas" android:layout_width="match_parent" android:layout_height="36dp" android:background="?android:attr/selectableItemBackground" android:gravity="center_vertical" android:text="Relatórios                                   ›" android:textColor="#222B35" android:textSize="12sp" />
+                    <TextView android:id="@+id/btnConfigurarPlantao" android:layout_width="match_parent" android:layout_height="36dp" android:background="?android:attr/selectableItemBackground" android:gravity="center_vertical" android:text="Configurações                                ›" android:textColor="#222B35" android:textSize="12sp" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/managerEditorSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/manager_card_background"
+                android:elevation="2dp"
+                android:orientation="vertical"
+                android:padding="15dp"
+                android:visibility="gone">
+
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Editar cardápio de hoje" android:textColor="#17202B" android:textSize="18sp" android:textStyle="bold" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:layout_marginBottom="12dp" android:text="As alterações serão publicadas para a equipe." android:textColor="#68727E" android:textSize="12sp" />
+                <AutoCompleteTextView android:id="@+id/edtPrincipal" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginBottom="7dp" android:background="@drawable/edit_text_background" android:hint="Prato principal" android:paddingHorizontal="12dp" android:textColor="#172033" android:textSize="14sp" />
+                <AutoCompleteTextView android:id="@+id/edtGuarnicao" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginBottom="7dp" android:background="@drawable/edit_text_background" android:hint="Guarnição" android:paddingHorizontal="12dp" android:textColor="#172033" android:textSize="14sp" />
+                <AutoCompleteTextView android:id="@+id/edtAcompanhamento" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginBottom="7dp" android:background="@drawable/edit_text_background" android:hint="Acompanhamento" android:paddingHorizontal="12dp" android:textColor="#172033" android:textSize="14sp" />
+                <AutoCompleteTextView android:id="@+id/edtSalada" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginBottom="7dp" android:background="@drawable/edit_text_background" android:hint="Salada" android:paddingHorizontal="12dp" android:textColor="#172033" android:textSize="14sp" />
+                <AutoCompleteTextView android:id="@+id/edtSobremesa" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginBottom="10dp" android:background="@drawable/edit_text_background" android:hint="Sobremesa" android:paddingHorizontal="12dp" android:textColor="#172033" android:textSize="14sp" />
+                <Button android:id="@+id/btnSalvar" android:layout_width="match_parent" android:layout_height="50dp" android:backgroundTint="#D88913" android:text="Publicar cardápio" android:textAllCaps="false" android:textColor="#FFFFFF" android:textStyle="bold" />
+                <Button android:id="@+id/btnLimpar" android:layout_width="match_parent" android:layout_height="46dp" android:layout_marginTop="6dp" android:backgroundTint="#A53D3D" android:text="Zerar pedidos do dia" android:textAllCaps="false" android:textColor="#FFFFFF" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/managerMoreSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/manager_card_background"
+                android:elevation="2dp"
+                android:orientation="vertical"
+                android:padding="15dp"
+                android:visibility="gone">
+
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:text="Mais ferramentas" android:textColor="#17202B" android:textSize="18sp" android:textStyle="bold" />
+                <Button android:id="@+id/btnVerComentarios" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Comentários dos funcionários" />
+                <Button android:id="@+id/btnGerenciarSugestoes" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Sugestões de cardápio" />
+                <Button android:id="@+id/btnCardapioSemanal" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Planejamento semanal" />
+                <Button android:id="@+id/btnGestaoPreparo" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Gestão de pré-preparo" />
+                <Button android:id="@+id/btnPassagemTurno" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Passagem de turno" />
+                <Button android:id="@+id/btnDashboardPreparo" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Dashboard de pré-preparo" />
+                <Button android:id="@+id/btnGestaoIngredientes" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Gestão completa do estoque" />
+                <Button android:id="@+id/btnListaReservas" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Lista de reservas" />
+                <Button android:id="@+id/btnCodigoEmpresa" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Código da empresa" />
+                <Button android:id="@+id/btnPublicarAtualizacao" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Publicar atualização" />
+                <Button android:id="@+id/btnSair" style="@style/AdminDashboardButton" android:backgroundTint="#9E3D3D" android:text="Sair da conta" />
+                <Button android:id="@+id/btnVoltar" android:layout_width="1dp" android:layout_height="1dp" android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
+    </ScrollView>
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            android:background="@drawable/admin_card_background"
-            android:elevation="2dp"
-            android:orientation="vertical"
-            android:padding="16dp">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="72dp"
+        android:layout_gravity="bottom"
+        android:background="#0A213A"
+        android:elevation="12dp"
+        android:orientation="horizontal"
+        android:paddingTop="5dp">
 
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingBottom="12dp"
-                android:text="Atualizar Cardápio"
-                android:textColor="#E65100"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-
-            <EditText
-                android:id="@+id/edtPrincipal"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/edit_text_background"
-                android:hint="Prato principal"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:textSize="14sp" />
-
-            <EditText
-                android:id="@+id/edtGuarnicao"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/edit_text_background"
-                android:hint="Guarnição"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:textSize="14sp" />
-
-            <EditText
-                android:id="@+id/edtAcompanhamento"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/edit_text_background"
-                android:hint="Acompanhamento"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:textSize="14sp" />
-
-            <EditText
-                android:id="@+id/edtSalada"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/edit_text_background"
-                android:hint="Salada"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:textSize="14sp" />
-
-            <EditText
-                android:id="@+id/edtSobremesa"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginBottom="12dp"
-                android:background="@drawable/edit_text_background"
-                android:hint="Sobremesa"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:textSize="14sp" />
-
-            <Button
-                android:id="@+id/btnSalvar"
-                android:layout_width="match_parent"
-                android:layout_height="54dp"
-                android:backgroundTint="#2E7D32"
-                android:elevation="2dp"
-                android:text="Publicar novo cardápio"
-                android:textColor="#FFFFFF"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btnLimpar"
-                android:layout_width="match_parent"
-                android:layout_height="48dp"
-                android:layout_marginTop="8dp"
-                android:backgroundTint="#C62828"
-                android:text="Zerar pedidos do dia"
-                android:textColor="#FFFFFF"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="12dp"
-            android:background="@drawable/admin_card_background"
-            android:elevation="2dp"
-            android:orientation="vertical"
-            android:padding="16dp">
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingBottom="4dp"
-                android:text="Ferramentas de Gestão"
-                android:textColor="#37474F"
-                android:textSize="18sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                android:text="Acessos rápidos organizados por rotina"
-                android:textColor="#78909C"
-                android:textSize="13sp" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
-                android:text="Análise"
-                android:textColor="#546E7A"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btnIrParaEstatisticas"
-                style="@style/AdminDashboardButton"
-                android:backgroundTint="#5E35B1"
-                android:text="Estatísticas de avaliação" />
-
-            <Button
-                android:id="@+id/btnVerComentarios"
-                style="@style/AdminDashboardButton"
-                android:backgroundTint="#EF6C00"
-                android:text="Comentários dos funcionários" />
-
-            <Button
-                android:id="@+id/btnGerenciarSugestoes"
-                style="@style/AdminDashboardButton"
-                android:backgroundTint="#00838F"
-                android:text="Sugestões de cardápio" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:layout_marginBottom="8dp"
-                android:text="Operação"
-                android:textColor="#546E7A"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btnCardapioSemanal"
-                style="@style/AdminDashboardButton"
-                android:backgroundTint="#00897B"
-                android:text="Planejamento semanal" />
-
-            <Button
-                android:id="@+id/btnGestaoPreparo"
-                style="@style/AdminDashboardButton"
-                android:backgroundTint="#E64A19"
-                android:text="Gestão de pré-preparo" />
-
-            <Button
-                android:id="@+id/btnPassagemTurno"
-                style="@style/AdminDashboardButton"
-                android:backgroundTint="#6A1B9A"
-                android:text="Passagem de turno" />
-
-            <Button
-                android:id="@+id/btnDashboardPreparo"
-                style="@style/AdminDashboardButton"
-                android:backgroundTint="#1565C0"
-                android:text="Dashboard de pré-preparo" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:layout_marginBottom="8dp"
-                android:text="Estoque e reservas"
-                android:textColor="#546E7A"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btnGestaoIngredientes"
-                style="@style/AdminDashboardButton"
-                android:backgroundTint="#D84315"
-                android:text="Gestão de ingredientes" />
-
-            <Button
-                android:id="@+id/btnListaReservas"
-                style="@style/AdminDashboardButton"
-                android:backgroundTint="#2E7D32"
-                android:text="Reservas do dia" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:layout_marginBottom="8dp"
-                android:text="Administração"
-                android:textColor="#546E7A"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <Button
-                android:id="@+id/btnGerenciarUsuarios"
-                style="@style/AdminDashboardButton"
-                android:backgroundTint="#C2185B"
-                android:text="Gerenciar funcionários" />
-
-            <Button
-                android:id="@+id/btnCodigoEmpresa"
-                style="@style/AdminDashboardButton"
-                android:backgroundTint="#455A64"
-                android:text="Código da empresa" />
-
-            <Button
-                android:id="@+id/btnConfigurarPlantao"
-                style="@style/AdminDashboardButton"
-                android:backgroundTint="#37474F"
-                android:text="Referência de plantão" />
-
-            <Button
-                android:id="@+id/btnPublicarAtualizacao"
-                style="@style/AdminDashboardButton"
-                android:layout_marginBottom="0dp"
-                android:backgroundTint="#3949AB"
-                android:text="Publicar atualização do app" />
-        </LinearLayout>
+        <TextView android:id="@+id/navManagerHome" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="⌂\nInício" android:textColor="#E4A11B" android:textSize="11sp" android:textStyle="bold" />
+        <TextView android:id="@+id/navManagerOrders" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="♧\nPedidos" android:textColor="#D4DEE8" android:textSize="11sp" />
+        <TextView android:id="@+id/navManagerStock" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="▣\nEstoque" android:textColor="#D4DEE8" android:textSize="11sp" />
+        <TextView android:id="@+id/navManagerPurchases" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="🛒\nCompras" android:textColor="#D4DEE8" android:textSize="11sp" />
+        <TextView android:id="@+id/navManagerMore" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="•••\nMais" android:textColor="#D4DEE8" android:textSize="11sp" />
     </LinearLayout>
-</ScrollView>
+</FrameLayout>

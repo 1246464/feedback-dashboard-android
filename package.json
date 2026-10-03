@@ -1,0 +1,14 @@
+{
+  "name": "menugestor-firebase-rules",
+  "private": true,
+  "scripts": {
+    "test:rules": "npx --yes firebase-tools@15.28.1 emulators:exec --only database --project demo-menugestor-rules \"node --test tests/firebase-rules.test.mjs\"",
+    "test:planning": "node --test tests/operational-planning.test.cjs",
+    "test:censo": "node --test tests/censo-planilha.test.cjs",
+    "sync:censo": "node scripts/sincronizar-censo-google-sheets.js"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.18.0"
+  }
+}

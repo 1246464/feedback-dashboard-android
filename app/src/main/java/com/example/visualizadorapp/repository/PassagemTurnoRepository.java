@@ -14,8 +14,11 @@ import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
+import com.google.firebase.database.ValueEventListener;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class PassagemTurnoRepository {
     private PassagemTurnoDao passagemDao;
@@ -25,13 +28,18 @@ public class PassagemTurnoRepository {
     public PassagemTurnoRepository(Application application) {
         AppDatabase db = AppDatabase.getDatabase(application);
         passagemDao = db.passagemTurnoDao();
-        firebaseRef = criarRefEmpresa(EmpresaContext.EMPRESA_PADRAO_ID);
-        EmpresaContext.carregarEmpresaIdUsuarioAtual(this::configurarEmpresa);
+        firebaseRef = null;
+        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(this::configurarEmpresa);
     }
 
     public void configurarEmpresa(String empresaId) {
         if (firebaseRef != null && firebaseListener != null) {
             firebaseRef.removeEventListener(firebaseListener);
+        }
+        firebaseListener = null;
+        if (empresaId == null || empresaId.trim().isEmpty()) {
+            firebaseRef = null;
+            return;
         }
         firebaseRef = criarRefEmpresa(empresaId);
         syncFromFirebase();
@@ -45,6 +53,7 @@ public class PassagemTurnoRepository {
     }
     
     private void syncFromFirebase() {
+        if (firebaseRef == null || firebaseListener != null) return;
         firebaseListener = new ChildEventListener() {
             @Override
             public void onChildAdded(DataSnapshot snapshot, String previousChildName) {
@@ -115,12 +124,35 @@ public class PassagemTurnoRepository {
     public void marcarComoLida(String id) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             passagemDao.marcarComoLida(id);
-            firebaseRef.child(id).child("lida").setValue(true);
+            executarComFirebase(ref -> ref.child(id).child("lida").setValue(true));
         });
     }
     
     public void marcarTodasComoLidas(String turno) {
         AppDatabase.databaseWriteExecutor.execute(() -> passagemDao.marcarTodasComoLidas(turno));
+        executarComFirebase(ref -> ref.addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(DataSnapshot snapshot) {
+                Map<String, Object> updates = new HashMap<>();
+                for (DataSnapshot child : snapshot.getChildren()) {
+                    String turnoRegistro = child.child("turnoDestino").getValue(String.class);
+                    if (turnoRegistro == null) {
+                        turnoRegistro = child.child("turno").getValue(String.class);
+                    }
+                    Boolean lida = child.child("lida").getValue(Boolean.class);
+                    if (turno.equalsIgnoreCase(turnoRegistro == null ? "" : turnoRegistro)
+                            && !Boolean.TRUE.equals(lida)) {
+                        updates.put(child.getKey() + "/lida", true);
+                    }
+                }
+                if (!updates.isEmpty()) ref.updateChildren(updates);
+            }
+
+            @Override
+            public void onCancelled(DatabaseError error) {
+                Log.e("PassagemRepo", "Erro ao marcar mensagens: " + error.getMessage());
+            }
+        }));
     }
     
     public void insert(PassagemTurno p) {
@@ -129,21 +161,39 @@ public class PassagemTurnoRepository {
         }
         AppDatabase.databaseWriteExecutor.execute(() -> {
             passagemDao.insert(p);
-            firebaseRef.child(p.getId()).setValue(p);
+            executarComFirebase(ref -> ref.child(p.getId()).setValue(p));
         });
     }
     
     public void update(PassagemTurno p) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             passagemDao.update(p);
-            firebaseRef.child(p.getId()).setValue(p);
+            executarComFirebase(ref -> ref.child(p.getId()).setValue(p));
         });
     }
     
     public void delete(PassagemTurno p) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             passagemDao.delete(p);
-            firebaseRef.child(p.getId()).removeValue();
+            executarComFirebase(ref -> ref.child(p.getId()).removeValue());
         });
+    }
+
+    private void executarComFirebase(RefAction action) {
+        DatabaseReference refAtual = firebaseRef;
+        if (refAtual != null) {
+            action.execute(refAtual);
+            return;
+        }
+        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(empresaId -> {
+            if (empresaId == null || empresaId.trim().isEmpty()) return;
+            configurarEmpresa(empresaId);
+            DatabaseReference refCarregada = firebaseRef;
+            if (refCarregada != null) action.execute(refCarregada);
+        });
+    }
+
+    private interface RefAction {
+        void execute(DatabaseReference ref);
     }
 }

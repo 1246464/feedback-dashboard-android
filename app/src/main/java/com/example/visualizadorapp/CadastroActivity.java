@@ -103,8 +103,34 @@ public class CadastroActivity extends AppCompatActivity {
         }
 
         btnFinalizar.setEnabled(false);
-        btnFinalizar.setText("Validando empresa...");
+        btnFinalizar.setText("Validando acesso...");
 
+        database.child(FirebaseConstants.NODE_CODIGOS_UNIDADES)
+                .child(codigoEmpresa)
+                .get()
+                .addOnSuccessListener(snapshot -> {
+                    Boolean ativo = snapshot.child("ativo").getValue(Boolean.class);
+                    String empresaId = snapshot.child(FirebaseConstants.FIELD_EMPRESA_ID).getValue(String.class);
+                    String empresaNome = snapshot.child(FirebaseConstants.FIELD_EMPRESA_NOME).getValue(String.class);
+                    String unidadeId = snapshot.child(FirebaseConstants.FIELD_UNIDADE_ID).getValue(String.class);
+                    String unidadeCodigo = snapshot.child(FirebaseConstants.FIELD_UNIDADE_CODIGO).getValue(String.class);
+                    String unidadeNome = snapshot.child(FirebaseConstants.FIELD_UNIDADE_NOME).getValue(String.class);
+                    if (!snapshot.exists() || !Boolean.TRUE.equals(ativo)
+                            || empresaId == null || empresaId.trim().isEmpty()) {
+                        validarCodigoEmpresaLegacy(nome, codigoEmpresa, email, senha, setor, plantao, preferencia);
+                        return;
+                    }
+                    criarUsuario(nome, codigoEmpresa, empresaId, empresaNome, unidadeId, unidadeCodigo, unidadeNome,
+                            email, senha, setor, plantao, preferencia);
+                })
+                .addOnFailureListener(e -> {
+                    restaurarBotao();
+                    Toast.makeText(this, "Erro ao validar acesso: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+    }
+
+    private void validarCodigoEmpresaLegacy(String nome, String codigoEmpresa, String email, String senha,
+                                             String setor, String plantao, String preferencia) {
         database.child(FirebaseConstants.NODE_CODIGOS_EMPRESA)
                 .child(codigoEmpresa)
                 .get()
@@ -115,10 +141,11 @@ public class CadastroActivity extends AppCompatActivity {
                     if (!snapshot.exists() || !Boolean.TRUE.equals(ativo)
                             || empresaId == null || empresaId.trim().isEmpty()) {
                         restaurarBotao();
-                        Toast.makeText(this, "Código da empresa inválido ou inativo", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, "Código inválido ou inativo", Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    criarUsuario(nome, codigoEmpresa, empresaId, empresaNome, email, senha, setor, plantao, preferencia);
+                    criarUsuario(nome, codigoEmpresa, empresaId, empresaNome, null, null, null,
+                            email, senha, setor, plantao, preferencia);
                 })
                 .addOnFailureListener(e -> {
                     restaurarBotao();
@@ -127,6 +154,7 @@ public class CadastroActivity extends AppCompatActivity {
     }
 
     private void criarUsuario(String nome, String codigoEmpresa, String empresaId, String empresaNome,
+                              String unidadeId, String unidadeCodigo, String unidadeNome,
                               String email, String senha, String setor, String plantao, String preferencia) {
         btnFinalizar.setText("Cadastrando...");
         auth.createUserWithEmailAndPassword(email, senha).addOnCompleteListener(task -> {
@@ -148,6 +176,15 @@ public class CadastroActivity extends AppCompatActivity {
                 userMap.put("empresaId", EmpresaContext.normalizarEmpresaId(empresaId));
                 userMap.put("empresaNome", empresaNome != null && !empresaNome.trim().isEmpty()
                         ? empresaNome.trim() : EmpresaContext.EMPRESA_PADRAO_NOME);
+                if (unidadeId != null && !unidadeId.trim().isEmpty()) {
+                    userMap.put(FirebaseConstants.FIELD_UNIDADE_ID, unidadeId);
+                }
+                if (unidadeCodigo != null && !unidadeCodigo.trim().isEmpty()) {
+                    userMap.put(FirebaseConstants.FIELD_UNIDADE_CODIGO, unidadeCodigo);
+                }
+                if (unidadeNome != null && !unidadeNome.trim().isEmpty()) {
+                    userMap.put(FirebaseConstants.FIELD_UNIDADE_NOME, unidadeNome);
+                }
                 userMap.put(FirebaseConstants.FIELD_CODIGO_CADASTRO, codigoEmpresa);
 
                 Map<String, Object> updates = new HashMap<>();

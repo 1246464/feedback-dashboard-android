@@ -181,7 +181,7 @@ public class CadastroMelhoradoActivity extends AppCompatActivity {
         String email = edtEmail.getText().toString().trim();
         String cpf = ValidadorCPF.removerFormatacao(edtCPF.getText().toString().trim());
         String telefone = ValidadorTelefone.removerFormatacao(edtTelefone.getText().toString().trim());
-        String cargo = edtCargo.getText().toString().trim();
+        String cargo = "USUARIO_COMUM";
         String senha = edtSenha.getText().toString().trim();
         String confirmaSenha = edtConfirmaSenha.getText().toString().trim();
         
@@ -213,11 +213,6 @@ public class CadastroMelhoradoActivity extends AppCompatActivity {
 
         if (!ValidadorTelefone.isValido(telefone)) {
             Toast.makeText(this, "Telefone inválido (11 dígitos)", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        if (cargo.isEmpty()) {
-            Toast.makeText(this, "Digite um cargo", Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -306,7 +301,7 @@ public class CadastroMelhoradoActivity extends AppCompatActivity {
                 dados.put("email", email);
                 dados.put("cpf", cpf);
                 dados.put("telefone", telefone);
-                dados.put("cargo", cargo);
+                dados.put("cargo", "USUARIO_COMUM");
                 dados.put("setor", setor);
                 dados.put("plantao", plantao);
                 dados.put("horario", horario);
@@ -315,7 +310,6 @@ public class CadastroMelhoradoActivity extends AppCompatActivity {
                 dados.put("tipo", "usuario");
                 dados.put("papel", "COMUM");
                 dados.put("perfil", "COMUM");
-                dados.put("cargo", "USUARIO_COMUM");
                 dados.put("funcionario", false);
                 dados.put("ativo", true);
                 dados.put("empresaId", EmpresaContext.normalizarEmpresaId(empresaId));

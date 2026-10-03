@@ -1,5 +1,8 @@
 package com.example.visualizadorapp.model;
 
+import java.util.HashMap;
+import java.util.Map;
+
 public class Usuario {
     private String uid;
     private String nome;
@@ -13,6 +16,9 @@ public class Usuario {
     private String setor;
     private String empresaId; // Identificador da empresa vinculada ao usuário
     private String empresaNome; // Nome opcional para exibição futura
+    private String unidadeId;
+    private String unidadeCodigo;
+    private String unidadeNome;
     private String tipo; // backward compatibility
     private String papel; // GESTOR, FUNCIONARIO ou COMUM
     private String perfil; // COMUM ou FUNCIONARIO
@@ -20,6 +26,8 @@ public class Usuario {
     private boolean ativo = true; // false para bloquear acesso sem apagar historico
     private boolean validado; // Se o funcionário foi validado contra a base de dados
     private long dataRegistro; // Data de registro no sistema
+    private Map<String, Boolean> permissoes = new HashMap<>();
+    private Map<String, Boolean> unidadesAcesso = new HashMap<>();
 
     public Usuario() {
         // Construtor vazio necessário para Firebase
@@ -105,6 +113,30 @@ public class Usuario {
         this.empresaNome = empresaNome;
     }
 
+    public String getUnidadeId() {
+        return unidadeId;
+    }
+
+    public void setUnidadeId(String unidadeId) {
+        this.unidadeId = unidadeId;
+    }
+
+    public String getUnidadeCodigo() {
+        return unidadeCodigo;
+    }
+
+    public void setUnidadeCodigo(String unidadeCodigo) {
+        this.unidadeCodigo = unidadeCodigo;
+    }
+
+    public String getUnidadeNome() {
+        return unidadeNome;
+    }
+
+    public void setUnidadeNome(String unidadeNome) {
+        this.unidadeNome = unidadeNome;
+    }
+
     public String getTipo() {
         return tipo;
     }
@@ -186,6 +218,22 @@ public class Usuario {
 
     public void setDataRegistro(long dataRegistro) {
         this.dataRegistro = dataRegistro;
+    }
+
+    public Map<String, Boolean> getPermissoes() {
+        return permissoes;
+    }
+
+    public void setPermissoes(Map<String, Boolean> permissoes) {
+        this.permissoes = permissoes != null ? permissoes : new HashMap<>();
+    }
+
+    public Map<String, Boolean> getUnidadesAcesso() {
+        return unidadesAcesso;
+    }
+
+    public void setUnidadesAcesso(Map<String, Boolean> unidadesAcesso) {
+        this.unidadesAcesso = unidadesAcesso != null ? unidadesAcesso : new HashMap<>();
     }
 
     // Métodos auxiliares
