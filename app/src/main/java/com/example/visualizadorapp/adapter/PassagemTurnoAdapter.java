@@ -9,6 +9,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.cardview.widget.CardView;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.visualizadorapp.R;
@@ -129,9 +130,27 @@ public class PassagemTurnoAdapter extends RecyclerView.Adapter<PassagemTurnoAdap
         return passagens.size();
     }
     
-    public void setPassagens(List<PassagemTurno> passagens) {
-        this.passagens = passagens;
-        notifyDataSetChanged();
+    public void setPassagens(List<PassagemTurno> novaLista) {
+        final List<PassagemTurno> antiga = this.passagens;
+        DiffUtil.DiffResult result = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return antiga.size(); }
+            @Override public int getNewListSize() { return novaLista.size(); }
+            @Override public boolean areItemsTheSame(int o, int n) {
+                return antiga.get(o).getId() == novaLista.get(n).getId();
+            }
+            @Override public boolean areContentsTheSame(int o, int n) {
+                PassagemTurno a = antiga.get(o);
+                PassagemTurno b = novaLista.get(n);
+                return a.isLida() == b.isLida()
+                    && equal(a.getMensagem(), b.getMensagem())
+                    && equal(a.getTipoMensagem(), b.getTipoMensagem());
+            }
+            private boolean equal(String x, String y) {
+                return x == null ? y == null : x.equals(y);
+            }
+        });
+        this.passagens = novaLista;
+        result.dispatchUpdatesTo(this);
     }
     
     static class PassagemViewHolder extends RecyclerView.ViewHolder {

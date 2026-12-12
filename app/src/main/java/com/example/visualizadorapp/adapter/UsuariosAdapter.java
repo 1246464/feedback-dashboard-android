@@ -7,11 +7,13 @@ import android.widget.Button;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.visualizadorapp.R;
 import com.example.visualizadorapp.model.Usuario;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class UsuariosAdapter extends RecyclerView.Adapter<UsuariosAdapter.UsuarioViewHolder> {
@@ -25,8 +27,33 @@ public class UsuariosAdapter extends RecyclerView.Adapter<UsuariosAdapter.Usuari
     }
 
     public UsuariosAdapter(List<Usuario> usuarios, OnUsuarioActionListener listener) {
-        this.usuarios = usuarios;
+        this.usuarios = new ArrayList<>(usuarios);
         this.listener = listener;
+    }
+
+    public void setUsuarios(List<Usuario> novaLista) {
+        final List<Usuario> antiga = this.usuarios;
+        DiffUtil.DiffResult result = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return antiga.size(); }
+            @Override public int getNewListSize() { return novaLista.size(); }
+            @Override public boolean areItemsTheSame(int o, int n) {
+                String uidA = antiga.get(o).getUid();
+                String uidB = novaLista.get(n).getUid();
+                return uidA != null && uidA.equals(uidB);
+            }
+            @Override public boolean areContentsTheSame(int o, int n) {
+                Usuario a = antiga.get(o);
+                Usuario b = novaLista.get(n);
+                return equal(a.getNome(),  b.getNome())
+                    && equal(a.getEmail(), b.getEmail())
+                    && equal(a.getDescricaoCompleta(), b.getDescricaoCompleta());
+            }
+            private boolean equal(String x, String y) {
+                return x == null ? y == null : x.equals(y);
+            }
+        });
+        this.usuarios = new ArrayList<>(novaLista);
+        result.dispatchUpdatesTo(this);
     }
 
     @NonNull
@@ -44,6 +71,7 @@ public class UsuariosAdapter extends RecyclerView.Adapter<UsuariosAdapter.Usuari
         holder.txtNome.setText(usuario.getNome());
         holder.txtEmail.setText(usuario.getEmail());
         holder.txtCargo.setText(usuario.getDescricaoCompleta());
+        holder.btnDeletar.setText(usuario.isAtivo() ? "Desativar" : "Reativar");
 
         holder.btnEditar.setOnClickListener(v -> {
             if (listener != null) {

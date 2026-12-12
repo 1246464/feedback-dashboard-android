@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Entre ou cadastre sua empresa no MenuGestor.">
+  <title>MenuGestor - Acesso</title>
+  <meta name="theme-color" content="#173A5E">
+  <link rel="icon" type="image/svg+xml" href="./assets/menugestor-mark.svg">
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css?v=20261001-brand">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./index.html" aria-label="MenuGestor">
+      <img class="brand-mark" src="./assets/menugestor-mark.svg" width="38" height="38" alt="" aria-hidden="true">
+      <span>MenuGestor</span>
+    </a>
+    <nav class="nav" aria-label="Principal">
+      <a href="./index.html">Apresentação</a>
+      <a href="./pacotes.html">Pacotes</a>
+      <a href="./dashboard.html">Painel demo</a>
+    </nav>
+    <a class="top-cta" href="./pacotes.html">Escolher pacote</a>
+  </header>
+
+  <main>
+    <section class="auth-section">
+      <div class="auth-copy">
+        <p class="eyebrow">Acesso do cliente</p>
+        <h1>Crie o acesso da empresa e acompanhe tudo pelo painel.</h1>
+        <p>Use este cadastro para escolher o pacote, gerar o código de ativação e depois entrar no painel administrativo da empresa.</p>
+        <div class="auth-preview">
+          <img src="./assets/dashboard-unidades.png" alt="Prévia do painel de unidades do MenuGestor">
+        </div>
+        <div class="auth-benefits" aria-label="Benefícios do acesso">
+          <span>Empresa vinculada ao login</span>
+          <span>Código para criar a empresa no app</span>
+          <span>Painel com unidades, usuários e plano</span>
+        </div>
+      </div>
+
+      <div class="auth-grid">
+        <form id="registerForm" class="checkout-form auth-card">
+          <div class="auth-card-head">
+            <span>Criar acesso</span>
+            <h2>Novo cliente</h2>
+            <p>Informe os dados principais para continuar para os pacotes.</p>
+          </div>
+          <fieldset>
+            <label>
+              Nome da empresa
+              <input name="companyName" type="text" placeholder="Ex: Restaurante Sabor Central" required>
+            </label>
+            <label>
+              CNPJ
+              <input name="companyDocument" type="text" placeholder="00.000.000/0001-00" required>
+            </label>
+            <label>
+              Responsável
+              <input name="ownerName" type="text" placeholder="Nome completo" required>
+            </label>
+            <label>
+              E-mail
+              <input name="ownerEmail" type="email" placeholder="email@empresa.com" required>
+            </label>
+            <label>
+              WhatsApp
+              <input name="ownerPhone" type="tel" placeholder="(00) 00000-0000" required>
+            </label>
+            <label>
+              Senha
+              <input name="ownerPassword" type="password" minlength="6" placeholder="Mínimo 6 caracteres" required>
+            </label>
+          </fieldset>
+          <button class="button primary submit-button" type="submit">Continuar para pacotes</button>
+        </form>
+
+        <form id="loginForm" class="checkout-form auth-card">
+          <div class="auth-card-head">
+            <span>Já tenho conta</span>
+            <h2>Entrar no painel</h2>
+            <p>Acesse com o e-mail e senha vinculados à empresa.</p>
+          </div>
+          <fieldset>
+            <label>
+              E-mail
+              <input name="loginEmail" type="email" placeholder="email@empresa.com" required>
+            </label>
+            <label>
+              Senha
+              <input name="loginPassword" type="password" placeholder="Sua senha" required>
+            </label>
+          </fieldset>
+          <button class="button primary submit-button" type="submit">Entrar no painel</button>
+          <p class="form-note">Use o mesmo e-mail e senha criados no cadastro da empresa.</p>
+        </form>
+      </div>
+      <p id="accessMessage" class="form-note" aria-live="polite"></p>
+    </section>
+  </main>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-database-compat.js"></script>
+  <script src="./acesso.js"></script>
+</body>
+</html>

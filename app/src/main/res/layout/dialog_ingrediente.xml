@@ -6,6 +6,17 @@
     android:padding="20dp">
 
     <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Unidade operacional do estoque"
+        android:textStyle="bold" />
+    <Spinner
+        android:id="@+id/spinnerUnidadeOperacionalIngrediente"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginBottom="12dp" />
+
+    <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Nome do Ingrediente"
@@ -18,6 +29,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:hint="Ex: Frango, Arroz, Feijão..."
+        android:inputType="textCapWords"
         android:background="@android:drawable/edit_text"
         android:padding="12dp"
         android:layout_marginBottom="16dp"/>
@@ -34,7 +46,8 @@
         android:id="@+id/edtQuantidadeIngrediente"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Ex: 5kg, 2L, 10un..."
+        android:hint="Somente o número, ex.: 5,5"
+        android:inputType="numberDecimal"
         android:background="@android:drawable/edit_text"
         android:padding="12dp"
         android:layout_marginBottom="16dp"/>
@@ -52,6 +65,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:hint="Alguma observação importante..."
+        android:inputType="textCapSentences|textMultiLine"
         android:background="@android:drawable/edit_text"
         android:padding="12dp"
         android:minLines="2"

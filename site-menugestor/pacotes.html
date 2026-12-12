@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Escolha o pacote do MenuGestor e gere o código de ativação.">
+  <title>MenuGestor - Pacotes</title>
+  <meta name="theme-color" content="#173A5E">
+  <link rel="icon" type="image/svg+xml" href="./assets/menugestor-mark.svg">
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css?v=20261001-brand">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./index.html" aria-label="MenuGestor">
+      <img class="brand-mark" src="./assets/menugestor-mark.svg" width="38" height="38" alt="" aria-hidden="true">
+      <span>MenuGestor</span>
+    </a>
+    <nav class="nav" aria-label="Principal">
+      <a href="./index.html">Apresentação</a>
+      <a href="./acesso.html">Acesso</a>
+      <a href="./dashboard.html">Painel</a>
+    </nav>
+    <a class="top-cta" href="./dashboard.html">Ver painel</a>
+  </header>
+
+  <main>
+    <section id="planos" class="section pricing-section">
+      <div class="section-heading compact">
+        <p class="eyebrow">Escolha do pacote</p>
+        <h1>Selecione o plano ideal para sua operação.</h1>
+        <p>Esta etapa simula a contratação. Depois, o pagamento real será conectado ao Stripe e só então o código será liberado automaticamente.</p>
+      </div>
+
+      <div class="pricing-grid">
+        <article class="price-card">
+          <h3>Inicial</h3>
+          <p class="price">R$ 149<span>/mês</span></p>
+          <p>Para operações pequenas saindo das planilhas.</p>
+          <ul>
+            <li>Cardápio do dia</li>
+            <li>Usuários básicos</li>
+            <li>Reservas e sugestões</li>
+          </ul>
+          <button class="button secondary plan-button" type="button" data-plan="Inicial" data-price="149">Escolher Inicial</button>
+        </article>
+        <article class="price-card featured">
+          <p class="tag">Mais indicado</p>
+          <h3>Profissional</h3>
+          <p class="price">R$ 297<span>/mês</span></p>
+          <p>Para cozinhas que precisam controlar rotina e estoque.</p>
+          <ul>
+            <li>Estoque e lista de compras</li>
+            <li>Dashboards por cargo</li>
+            <li>Multiempresa</li>
+          </ul>
+          <button class="button primary plan-button" type="button" data-plan="Profissional" data-price="297">Escolher Profissional</button>
+        </article>
+        <article class="price-card">
+          <h3>Operação</h3>
+          <p class="price">R$ 497<span>/mês</span></p>
+          <p>Para empresas com mais usuários e suporte próximo.</p>
+          <ul>
+            <li>Treinamento da equipe</li>
+            <li>Acompanhamento mensal</li>
+            <li>Prioridade no suporte</li>
+          </ul>
+          <button class="button secondary plan-button" type="button" data-plan="Operação" data-price="497">Escolher Operação</button>
+        </article>
+      </div>
+    </section>
+
+    <section id="checkout" class="checkout-section">
+      <div class="checkout-copy">
+        <p class="eyebrow">Resumo</p>
+        <h2>Confirme o pacote e gere o código.</h2>
+        <p>Por enquanto o pagamento é simulado. Na integração final, esta ação será substituída pelo checkout do Stripe.</p>
+
+        <div class="checkout-summary" aria-live="polite">
+          <span>Plano selecionado</span>
+          <strong id="selectedPlan">Profissional</strong>
+          <small><span id="selectedPrice">R$ 297</span>/mês</small>
+        </div>
+      </div>
+
+      <form id="checkoutForm" class="checkout-form">
+        <fieldset>
+          <legend>Dados da empresa</legend>
+          <label>
+            Nome da empresa
+            <input id="companyName" name="companyName" type="text" placeholder="Ex: Restaurante Sabor Central" required>
+          </label>
+          <label>
+            CNPJ
+            <input id="companyDocument" name="companyDocument" type="text" inputmode="numeric" placeholder="00.000.000/0001-00" required>
+          </label>
+          <label>
+            Cidade
+            <input id="companyCity" name="companyCity" type="text" placeholder="Ex: São Paulo" required>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Responsável</legend>
+          <label>
+            Nome completo
+            <input id="ownerName" name="ownerName" type="text" placeholder="Nome do responsável" required>
+          </label>
+          <label>
+            E-mail
+            <input id="ownerEmail" name="ownerEmail" type="email" placeholder="email@empresa.com" required>
+          </label>
+          <label>
+            WhatsApp
+            <input id="ownerPhone" name="ownerPhone" type="tel" placeholder="(00) 00000-0000" required>
+          </label>
+          <label>
+            Senha do portal
+            <input id="ownerPassword" name="ownerPassword" type="password" minlength="6" placeholder="Mínimo 6 caracteres" required>
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Pagamento simulado</legend>
+          <div class="payment-tabs" role="radiogroup" aria-label="Forma de pagamento">
+            <label>
+              <input type="radio" name="paymentMethod" value="Cartão" checked>
+              Cartão
+            </label>
+            <label>
+              <input type="radio" name="paymentMethod" value="Pix">
+              Pix
+            </label>
+          </div>
+          <label>
+            Número do cartão ou chave Pix
+            <input id="paymentReference" name="paymentReference" type="text" placeholder="Use qualquer valor para simular" required>
+          </label>
+          <p class="form-note">Ambiente demonstrativo. Nenhuma cobrança será realizada.</p>
+        </fieldset>
+
+        <button class="button primary submit-button" type="submit">Simular pagamento e gerar código</button>
+      </form>
+    </section>
+
+    <section id="activationResult" class="result-section hidden" aria-live="polite">
+      <div>
+        <p class="eyebrow">Contratação concluída</p>
+        <h2>Código de ativação gerado.</h2>
+        <p>Use este código para abrir o dashboard administrativo rápido da empresa.</p>
+      </div>
+      <div class="code-card">
+        <span>Código da empresa</span>
+        <strong id="activationCode">MG-0000-TEST</strong>
+        <button id="copyCode" class="button secondary" type="button">Copiar código</button>
+      </div>
+      <div class="receipt-card">
+        <h3>Resumo da contratação</h3>
+        <p id="receiptText">Plano Profissional confirmado para a empresa.</p>
+        <a class="button primary" href="./dashboard.html">Abrir painel completo</a>
+      </div>
+    </section>
+
+    <section class="portal-section">
+      <div class="portal-shell">
+        <div class="portal-login">
+          <p class="eyebrow">Acesso rápido</p>
+          <h2>Abra o dashboard da empresa pelo código de ativação</h2>
+          <p>Esta tela funciona como um painel administrativo rápido, com visão geral da operação, unidades, equipe e atalhos, acessado apenas pelo código da empresa.</p>
+          <form id="portalLoginForm" class="portal-form">
+            <label>
+              Código de ativação
+              <input id="portalCodeInput" name="portalCode" type="text" placeholder="Ex: MG-SABO-482913" required>
+            </label>
+            <button class="button primary" type="submit">Abrir dashboard</button>
+          </form>
+          <div class="demo-note">
+            <strong>Fluxo novo</strong>
+            <span>O cadastro manual no app foi substituído por um painel geral de administração rápida, com foco em visibilidade operacional e acesso controlado pelo código da empresa.</span>
+          </div>
+          <p id="portalMessage" class="form-note" aria-live="polite"></p>
+        </div>
+
+        <div id="portalDashboard" class="portal-dashboard hidden" aria-live="polite">
+          <div class="portal-header">
+            <div>
+              <p class="eyebrow">Dashboard rápido</p>
+              <h2 id="portalCompanyName">Empresa</h2>
+              <p id="portalCompanyStatus">Carregando informações da operação...</p>
+            </div>
+            <div class="portal-actions">
+              <span id="portalStatus" class="status-pill">Aguardando</span>
+              <button id="portalLogout" class="button secondary" type="button">Sair</button>
+            </div>
+          </div>
+
+          <div class="portal-metrics">
+            <article>
+              <span>Plano</span>
+              <strong id="portalPlan">Profissional</strong>
+            </article>
+            <article>
+              <span>Código</span>
+              <strong id="portalActivationCode">-</strong>
+            </article>
+            <article>
+              <span>Unidades</span>
+              <strong id="portalUnitsCount">0</strong>
+            </article>
+            <article>
+              <span>Usuários ativos</span>
+              <strong id="portalActiveUsers">0</strong>
+            </article>
+          </div>
+
+          <div class="portal-grid">
+            <section class="portal-panel">
+              <div class="panel-heading">
+                <h3>Resumo geral</h3>
+                <span>Visão geral</span>
+              </div>
+              <div id="portalSummaryList" class="data-list"></div>
+              <div class="portal-chart-wrap">
+                <div class="portal-mini-chart">
+                  <span style="height: 62%"></span>
+                  <span style="height: 82%"></span>
+                  <span style="height: 70%"></span>
+                  <span style="height: 92%"></span>
+                  <span style="height: 77%"></span>
+                </div>
+                <p class="portal-chart-caption">Indicador semanal de operação e rotina.</p>
+              </div>
+            </section>
+            <section class="portal-panel">
+              <div class="panel-heading">
+                <h3>Unidades</h3>
+                <span>Localização e status</span>
+              </div>
+              <div id="portalUnitsList" class="data-list"></div>
+            </section>
+            <section class="portal-panel">
+              <div class="panel-heading">
+                <h3>Equipe</h3>
+                <span>Acesso e status</span>
+              </div>
+              <div id="portalUsersList" class="data-list"></div>
+              <div class="portal-alert">Equipe ativa e distribuída por unidades.</div>
+            </section>
+            <section class="portal-panel">
+              <div class="panel-heading">
+                <h3>Ações rápidas</h3>
+                <span>Atalhos da operação</span>
+              </div>
+              <div id="portalQuickActions" class="data-list"></div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>

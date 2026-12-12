@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:theme="@style/ThemeOverlay.ToolContent"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@android:drawable/dialog_holo_light_frame"
-    android:padding="12dp"
-    android:layout_marginBottom="16dp">
+    android:background="@drawable/manager_card_background"
+    android:elevation="2dp"
+    android:padding="14dp"
+    android:layout_marginBottom="10dp">
 
     <TextView
         android:id="@+id/txtDiaSemana"
@@ -14,7 +16,7 @@
         android:text="Segunda-feira"
         android:textSize="18sp"
         android:textStyle="bold"
-        android:textColor="#1976D2"/>
+        android:textColor="#173A5E"/>
 
     <TextView
         android:id="@+id/txtDataCardapio"
@@ -25,44 +27,100 @@
         android:textColor="#757575"
         android:paddingBottom="8dp"/>
 
-    <EditText
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="☀️ Almoço (TARDE)"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:textColor="#D88913"
+        android:paddingBottom="4dp"/>
+
+    <AutoCompleteTextView
         android:id="@+id/edtPrincipal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:hint="🍗 Prato principal"
-        android:textSize="14sp"
-        android:inputType="text"/>
+        android:textSize="14sp"/>
 
-    <EditText
+    <AutoCompleteTextView
         android:id="@+id/edtGuarnicao"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:hint="🍖 Guarnição"
-        android:textSize="14sp"
-        android:inputType="text"/>
+        android:textSize="14sp"/>
 
-    <EditText
+    <AutoCompleteTextView
         android:id="@+id/edtAcompanhamento"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:hint="🍚 Acompanhamento"
-        android:textSize="14sp"
-        android:inputType="text"/>
+        android:textSize="14sp"/>
 
-    <EditText
+    <AutoCompleteTextView
         android:id="@+id/edtSalada"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:hint="🥗 Salada"
-        android:textSize="14sp"
-        android:inputType="text"/>
+        android:textSize="14sp"/>
 
-    <EditText
+    <AutoCompleteTextView
         android:id="@+id/edtSobremesa"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:hint="🍮 Sobremesa"
+        android:textSize="14sp"/>
+
+    <!-- Separador NOITE -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="#BDBDBD"
+        android:layout_marginTop="12dp"
+        android:layout_marginBottom="8dp"/>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="🌙 Jantar (NOITE)"
         android:textSize="14sp"
-        android:inputType="text"/>
+        android:textStyle="bold"
+        android:textColor="#173A5E"
+        android:paddingBottom="4dp"/>
+
+    <AutoCompleteTextView
+        android:id="@+id/edtPrincipalNoite"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="🍗 Prato principal (NOITE)"
+        android:textSize="14sp"/>
+
+    <AutoCompleteTextView
+        android:id="@+id/edtGuarnicaoNoite"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="🍖 Guarnição (NOITE)"
+        android:textSize="14sp"/>
+
+    <AutoCompleteTextView
+        android:id="@+id/edtAcompanhamentoNoite"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="🍚 Acompanhamento (NOITE)"
+        android:textSize="14sp"/>
+
+    <AutoCompleteTextView
+        android:id="@+id/edtSaladaNoite"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="🥗 Salada (NOITE)"
+        android:textSize="14sp"/>
+
+    <AutoCompleteTextView
+        android:id="@+id/edtSobremesaNoite"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="🍮 Sobremesa (NOITE)"
+        android:textSize="14sp"/>
 
 </LinearLayout>

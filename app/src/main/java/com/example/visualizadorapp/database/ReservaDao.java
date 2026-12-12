@@ -34,6 +34,9 @@ public interface ReservaDao {
     
     @Query("SELECT * FROM reservas WHERE data = :data AND userId = :userId AND statusReserva = 'ATIVA' LIMIT 1")
     Reserva getReservaAtivaSync(String data, String userId);
+
+    @Query("SELECT * FROM reservas WHERE id = :id LIMIT 1")
+    Reserva getReservaByIdSync(int id);
     
     @Query("SELECT * FROM reservas WHERE statusReserva = :status ORDER BY timestampReserva DESC")
     LiveData<List<Reserva>> getReservasByStatus(String status);

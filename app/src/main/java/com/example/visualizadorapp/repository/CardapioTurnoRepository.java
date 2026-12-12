@@ -9,6 +9,8 @@ import androidx.lifecycle.MutableLiveData;
 import com.example.visualizadorapp.database.AppDatabase;
 import com.example.visualizadorapp.database.CardapioTurnoDao;
 import com.example.visualizadorapp.model.CardapioTurno;
+import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
@@ -27,15 +29,37 @@ import java.util.concurrent.Executors;
 public class CardapioTurnoRepository {
     private static final String TAG = "CardapioTurnoRepository";
     private final CardapioTurnoDao cardapioTurnoDao;
-    private final DatabaseReference firebaseDb;
+    private DatabaseReference firebaseDb;
+    private ValueEventListener firebaseListener;
     private final ExecutorService executorService;
     private final MutableLiveData<String> errorMessage = new MutableLiveData<>();
 
     public CardapioTurnoRepository(Application application) {
         AppDatabase db = AppDatabase.getInstance(application);
         this.cardapioTurnoDao = db.cardapioTurnoDao();
-        this.firebaseDb = FirebaseDatabase.getInstance().getReference("cardapios_turno");
+        this.firebaseDb = null;
         this.executorService = Executors.newFixedThreadPool(2);
+        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(this::configurarEmpresa);
+    }
+
+    public void configurarEmpresa(String empresaId) {
+        if (firebaseDb != null && firebaseListener != null) {
+            firebaseDb.removeEventListener(firebaseListener);
+        }
+        firebaseListener = null;
+        if (empresaId == null || empresaId.trim().isEmpty()) {
+            firebaseDb = null;
+            return;
+        }
+        firebaseDb = criarRefEmpresa(empresaId);
+        sincronizarComFirebase();
+    }
+
+    private DatabaseReference criarRefEmpresa(String empresaId) {
+        return FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL)
+                .getReference(FirebaseConstants.NODE_EMPRESAS)
+                .child(EmpresaContext.normalizarEmpresaId(empresaId))
+                .child(FirebaseConstants.NODE_CARDAPIOS_TURNO);
     }
 
     // ===== OPERAÇÕES LOCAIS =====
@@ -208,7 +232,8 @@ public class CardapioTurnoRepository {
      * Sincroniza cardápios do Firebase com o banco local
      */
     public void sincronizarComFirebase() {
-        firebaseDb.addValueEventListener(new ValueEventListener() {
+        if (firebaseDb == null || firebaseListener != null) return;
+        firebaseListener = new ValueEventListener() {
             @Override
             public void onDataChange(DataSnapshot dataSnapshot) {
                 executorService.execute(() -> {
@@ -237,14 +262,15 @@ public class CardapioTurnoRepository {
                 Log.e(TAG, "Erro ao ouvir Firebase: " + error.getMessage());
                 errorMessage.postValue("Erro de conexão: " + error.getMessage());
             }
-        });
+        };
+        firebaseDb.addValueEventListener(firebaseListener);
     }
 
     /**
      * Salva um cardápio no Firebase
      */
     public void salvarNoFirebase(CardapioTurno cardapioTurno) {
-        firebaseDb.child(cardapioTurno.getId()).setValue(cardapioTurno)
+        executarComFirebase(ref -> ref.child(cardapioTurno.getId()).setValue(cardapioTurno)
                 .addOnSuccessListener(aVoid -> {
                     Log.d(TAG, "Cardápio salvo no Firebase: " + cardapioTurno.getId());
                     inserirLocal(cardapioTurno);
@@ -252,7 +278,28 @@ public class CardapioTurnoRepository {
                 .addOnFailureListener(e -> {
                     Log.e(TAG, "Erro ao salvar no Firebase", e);
                     errorMessage.postValue("Erro ao salvar: " + e.getMessage());
-                });
+                }));
+    }
+
+    private void executarComFirebase(RefAction action) {
+        DatabaseReference refAtual = firebaseDb;
+        if (refAtual != null) {
+            action.execute(refAtual);
+            return;
+        }
+        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(empresaId -> {
+            if (empresaId == null || empresaId.trim().isEmpty()) {
+                errorMessage.postValue("Empresa do usuário não configurada");
+                return;
+            }
+            configurarEmpresa(empresaId);
+            DatabaseReference refCarregada = firebaseDb;
+            if (refCarregada != null) action.execute(refCarregada);
+        });
+    }
+
+    private interface RefAction {
+        void execute(DatabaseReference ref);
     }
 
     /**

@@ -17,6 +17,10 @@ public class PassagemTurnoViewModel extends AndroidViewModel {
         super(application);
         repository = new PassagemTurnoRepository(application);
     }
+
+    public void configurarEmpresa(String empresaId) {
+        repository.configurarEmpresa(empresaId);
+    }
     
     // Observar passagens
     public LiveData<List<PassagemTurno>> getPassagensPorData(String data) {
@@ -48,7 +52,7 @@ public class PassagemTurnoViewModel extends AndroidViewModel {
         repository.insert(passagem);
     }
     
-    public void marcarComoLida(int id) {
+    public void marcarComoLida(String id) {
         repository.marcarComoLida(id);
     }
     

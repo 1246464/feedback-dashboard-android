@@ -4,7 +4,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:padding="16dp"
-    android:background="#F5F5F5">
+    android:background="?attr/colorBackground">
 
     <TextView
         android:layout_width="match_parent"
@@ -57,6 +57,14 @@
         android:text="📋 Sugestões da Comunidade"
         android:textSize="18sp"
         android:textStyle="bold"
+        android:paddingBottom="4dp"/>
+
+    <TextView
+        android:id="@+id/txtMesAtual"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textSize="13sp"
+        android:textColor="#757575"
         android:paddingBottom="12dp"/>
 
     <TextView

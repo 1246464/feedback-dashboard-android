@@ -13,6 +13,9 @@
 .externalNativeBuild
 .cxx
 local.properties
+node_modules/
+.firebase/
+*-debug.log
 
 # Keystore files - NUNCA FAZER COMMIT!
 *.keystore
@@ -22,3 +25,15 @@ keystore-info.txt
 # Firebase - Contém chaves de API sensíveis
 google-services.json
 app/google-services.json
+
+# Credenciais e configuração real da sincronização do censo
+config/censo-fontes.json
+config/*service-account*.json
+config/*credenciais*.json
+
+# SDK Android local, APKs e exportações locais do Firebase
+/.local-android-sdk/
+*.apk
+/insights-cardapio-default-rtdb-export*.json
+/firebase_importar_raiz_completo_empresa_principal*.json
+/firebase_usuarios_comuns_teste_importar_em_usuarios.json

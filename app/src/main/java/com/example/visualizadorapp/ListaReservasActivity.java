@@ -10,6 +10,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.example.visualizadorapp.model.Reserva;
+import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.viewmodel.ReservaViewModel;
 
 import java.text.SimpleDateFormat;
@@ -37,7 +38,10 @@ public class ListaReservasActivity extends AppCompatActivity {
         reservaViewModel = new ViewModelProvider(this).get(ReservaViewModel.class);
 
         inicializarComponentes();
-        carregarReservas();
+        EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
+            reservaViewModel.configurarEmpresa(empresaId);
+            carregarReservas();
+        });
     }
 
     private void inicializarComponentes() {
@@ -62,6 +66,7 @@ public class ListaReservasActivity extends AppCompatActivity {
                 TextView txtVazio = new TextView(this);
                 txtVazio.setText("📋 Nenhuma reserva para hoje");
                 txtVazio.setTextSize(16);
+                txtVazio.setTextColor(android.graphics.Color.parseColor("#E2EAF2"));
                 txtVazio.setPadding(20, 40, 20, 20);
                 txtVazio.setTextAlignment(TextView.TEXT_ALIGNMENT_CENTER);
                 containerReservas.addView(txtVazio);
