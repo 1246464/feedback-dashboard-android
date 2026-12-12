@@ -163,30 +163,6 @@ public class CardapioRepository {
         firebaseRef.addValueEventListener(firebaseListener);
     }
     
-    private void syncCardapioFromFirebase(String data) {
-        executarComFirebase(ref -> ref.child(data).addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(DataSnapshot snapshot) {
-                if (snapshot.exists()) {
-                    AppDatabase.databaseWriteExecutor.execute(() -> {
-                        // Firebase structure: cardapios/{data}/tarde/{fields}
-                        DataSnapshot fonte = snapshot.hasChild("tarde")
-                                ? snapshot.child("tarde") : snapshot;
-                        Cardapio cardapio = montarCardapio(data, fonte);
-                        if (cardapio.getPratoPrincipal() != null && !cardapio.getPratoPrincipal().isEmpty()) {
-                            cardapioDao.insert(cardapio);
-                        }
-                    });
-                }
-            }
-            
-            @Override
-            public void onCancelled(DatabaseError error) {
-                // Handle error
-            }
-        }));
-    }
-    
     public void deleteOlderThan(String data) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             cardapioDao.deleteOlderThan(data);
