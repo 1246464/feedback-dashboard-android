@@ -1,0 +1,64 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {JSDOM, VirtualConsole} = require('jsdom');
+const {fixture} = require('./realtime-browser-server.cjs');
+const root = path.join(__dirname,'../site-menugestor');
+const pause = () => new Promise(resolve => setTimeout(resolve,180));
+async function open() {
+  const errors=[]; const console=new VirtualConsole();
+  console.on('jsdomError',e=>errors.push(e.message)); console.on('error',(...args)=>errors.push(args.join(' ')));
+  const html=fs.readFileSync(path.join(root,'dashboard.html'),'utf8').replace(/<script[^>]*>[\s\S]*?<\/script>/g,'');
+  const dom=new JSDOM(html,{url:'https://example.invalid/dashboard.html#produtos',runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:console});
+  dom.window.scrollTo=()=>{}; dom.window.HTMLElement.prototype.scrollIntoView=()=>{}; dom.window.HTMLElement.prototype.scrollTo=()=>{}; dom.window.eval(fixture);
+  for(const file of ['operational-planning.js','realtime-sync.js','access-policy.js','dashboard.js']) dom.window.eval(fs.readFileSync(path.join(root,file),'utf8'));
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline && !dom.window.document.querySelector('#headerSource')?.textContent.includes('atualização automática')) await pause();
+  return {dom,document:dom.window.document,errors};
+}
+test('painel completo atualiza estoque e exclusão sem recarregar a página',async()=>{
+  const h=await open(); try {
+    const root=h.document.querySelector('#dashboardRoot');
+    assert.match(root.textContent,/Arroz teste/); assert.match(root.textContent,/10 kg/);
+    h.document.querySelector('#simulate-stock').click(); await pause();
+    assert.match(root.textContent,/26 kg/); assert.equal(h.document.querySelector('#dashboardRoot'),root);
+    h.document.querySelector('#simulate-delete').click(); await pause();
+    assert.doesNotMatch(root.textContent,/Arroz teste/); assert.deepEqual(h.errors,[]);
+  } finally {h.dom.window.close();}
+});
+test('painel completo mantém formulário aberto e mostra atualização ao cancelar',async()=>{
+  const h=await open(); try {
+    h.dom.window.eval('openCatalogModal("produto")');
+    const input=h.document.querySelector('[data-catalog-form] input'); input.value='Rascunho preservado'; input.focus();
+    h.document.querySelector('#simulate-stock').click(); await pause();
+    assert.equal(input.value,'Rascunho preservado'); assert.equal(input.isConnected,true);
+    assert.match(h.document.querySelector('#headerSource').textContent,/conclua a edição/);
+    h.document.querySelector('[data-close-operational]').click(); await pause();
+    assert.match(h.document.querySelector('#dashboardRoot').textContent,/26 kg/); assert.deepEqual(h.errors,[]);
+  } finally {h.dom.window.close();}
+});
+
+test('revogação de estoque limpa dados e fecha o editor sem aguardar o formulário',async()=>{
+  const h=await open(); try {
+    assert.ok(!h.dom.window.fixtureListenerPaths().includes('empresas/teste'));
+    h.dom.window.eval('openCatalogModal("produto")');
+    h.dom.window.fixtureProfile({empresaId:'teste',ativo:true,tipo:'admin',cargo:'GERENTE',unidadeId:'matriz',permissoes:{estoque:false}});
+    for(let i=0;i<20 && !h.document.querySelector('#dashboardRoot').textContent.includes('Acesso não autorizado');i++) await pause();
+    assert.equal(h.document.querySelector('[data-operational-modal]'),null);
+    assert.match(h.document.querySelector('#dashboardRoot').textContent,/Acesso não autorizado/);
+    assert.doesNotMatch(h.document.querySelector('#dashboardRoot').textContent,/Arroz teste/);
+    assert.ok(!h.dom.window.fixtureListenerPaths().includes('empresas/teste/ingredientes'));
+    assert.deepEqual(h.errors,[]);
+  } finally {h.dom.window.close();}
+});
+
+test('bloqueio do usuário elimina os dados já carregados',async()=>{
+  const h=await open(); try {
+    h.dom.window.fixtureProfile({empresaId:'teste',ativo:false,tipo:'admin',cargo:'GERENTE',unidadeId:'matriz'});
+    for(let i=0;i<20 && !h.document.querySelector('#dashboardRoot').textContent.includes('inativo');i++) await pause();
+    assert.match(h.document.querySelector('#dashboardRoot').textContent,/inativo/);
+    assert.doesNotMatch(h.document.querySelector('#dashboardRoot').textContent,/Arroz teste/);
+    assert.deepEqual(h.errors,[]);
+  } finally {h.dom.window.close();}
+});

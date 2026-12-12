@@ -1,0 +1,151 @@
+import fs from 'node:fs';
+import { before, beforeEach, after, test } from 'node:test';
+import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
+import { ref, set, get, update, remove } from 'firebase/database';
+
+let env;
+const company = 'stage1_company';
+const profile = (extra = {}) => ({ empresaId: company, email: 'user@example.test',
+  ativo: true, excluido: false, tipo: 'usuario', cargo: 'USUARIO_COMUM', funcionario: false,
+  unidadeId: 'unit_a', permissoes: {}, ...extra });
+const reservation = (userId) => ({ userId, data: '2026-10-22', statusReserva: 'ATIVA' });
+const reservationPath = `empresas/${company}/reservas/2026-10-22`;
+const stockPath = `empresas/${company}/ingredientes/arroz`;
+const movementPath = `empresas/${company}/movimentacoesEstoque/2026-10-22/event`;
+const paths = uid => [`usuarios/${uid}`, `empresas/${company}/usuarios/${uid}`];
+const db = uid => env.authenticatedContext(uid, { email: 'user@example.test' }).database();
+
+before(async () => {
+  if (process.env.FIREBASE_DATABASE_EMULATOR_HOST !== '127.0.0.1:9105') throw new Error('Use the local emulator');
+  env = await initializeTestEnvironment({ projectId: 'demo-menugestor-rules', database: {
+    host: '127.0.0.1', port: 9105, rules: fs.readFileSync('database.rules.json', 'utf8') } });
+});
+beforeEach(async () => {
+  await env.clearDatabase();
+  const users = {
+    owner: profile(), other: profile(),
+    admin: profile({ tipo: 'admin', cargo: 'GERENTE', funcionario: true }),
+    adminDenied: profile({ tipo: 'admin', cargo: 'GERENTE', funcionario: true, permissoes: { estoque: false } }),
+    stock: profile({ cargo: 'ESTOQUISTA', funcionario: true }),
+    stockDenied: profile({ cargo: 'ESTOQUISTA', funcionario: true, permissoes: { estoque: false } }),
+    stockLegacyDenied: profile({ cargo: 'ESTOQUISTA', funcionario: true, permissions: { estoque: false } }),
+    stockCanonicalAllowed: profile({ cargo: 'ESTOQUISTA', funcionario: true,
+      permissoes: { estoque: true }, permissions: { estoque: false } }),
+    granted: profile({ permissoes: { estoque: true } }),
+    blocked: profile({ ativo: false, cargo: 'ESTOQUISTA', permissoes: { estoque: true } }),
+    outsider: profile({ empresaId: 'another', tipo: 'admin' })
+  };
+  await env.withSecurityRulesDisabled(ctx => set(ref(ctx.database()), {
+    usuarios: users,
+    codigosEmpresa: { JOIN: { empresaId: company, ativo: true }, DISABLED: { empresaId: company, ativo: false } },
+    empresas: { [company]: { usuarios: users, ingredientes: { arroz: { unidadeId: 'unit_a', quantidadeNumero: 10 } },
+      reservas: { '2026-10-22': { owned: reservation('owner'), someoneElse: reservation('other') } } } }
+  }));
+});
+after(async () => { await env?.cleanup(); });
+
+test('cadastro dos dois fluxos Android mantém perfil comum e grava cópia da empresa', async () => {
+  for (const tipo of ['comum', 'usuario']) {
+    const uid = 'new_' + tipo;
+    const p = profile({ tipo, codigoCadastro: 'JOIN', perfil: 'COMUM', papel: 'COMUM', validado: true });
+    await assertSucceeds(update(ref(db(uid)), Object.fromEntries(paths(uid).map(path => [path, p]))));
+    await assertSucceeds(get(ref(db(uid), `usuarios/${uid}`)));
+    await assertFails(get(ref(db(uid), `empresas/${company}`)));
+    await assertFails(set(ref(db(uid), stockPath), { unidadeId: 'unit_a', quantidadeNumero: 99 }));
+  }
+});
+
+test('cadastro rejeita variações de cargos privilegiados em cada cópia do perfil', async () => {
+  for (const cargo of ['Gerente', 'GERENTE', 'gerente', 'Administrador', 'admin', 'ESTOQUISTA', 'Médico', 'TECNICA']) {
+    for (const path of paths('newuser')) {
+      await assertFails(set(ref(db('newuser'), path), profile({ codigoCadastro: 'JOIN', cargo })));
+    }
+  }
+});
+
+test('cadastro rejeita privilégios explícitos, aliases de acesso e perfil de funcionário', async () => {
+  const attempts = [
+    { permissoes: { estoque: true } }, { permissoes: { usuarios: true } },
+    { permissions: { estoque: true } }, { unidadesAcesso: { other: true } },
+    { unitAccess: { other: true } }, { role: 'Gerente' }, { tipo: 'Admin' },
+    { papel: 'GESTOR' }, { perfil: 'FUNCIONARIO' }, { funcionario: true }, { excluido: true }
+  ];
+  for (const extra of attempts) {
+    for (const path of paths('newuser')) {
+      await assertFails(set(ref(db('newuser'), path), profile({ codigoCadastro: 'JOIN', ...extra })));
+    }
+  }
+});
+
+test('cadastro exige código ativo, empresa correspondente e e-mail autenticado', async () => {
+  for (const extra of [{ codigoCadastro: 'DISABLED' }, { codigoCadastro: 'ABSENT' },
+    { empresaId: 'another' }, { email: 'another@example.test' }]) {
+    await assertFails(set(ref(db('newuser'), 'usuarios/newuser'), profile({ codigoCadastro: 'JOIN', ...extra })));
+  }
+});
+
+test('cadastro multipath não permite perfil comum na raiz e gestor na cópia', async () => {
+  await assertFails(update(ref(db('newuser')), {
+    'usuarios/newuser': profile({ codigoCadastro: 'JOIN' }),
+    [`empresas/${company}/usuarios/newuser`]: profile({ codigoCadastro: 'JOIN', cargo: 'Gerente' })
+  }));
+});
+
+test('perfil próprio permite nome/token, mas não alterar aliases de autorização', async () => {
+  for (const path of paths('owner')) {
+    await assertSucceeds(update(ref(db('owner'), path), { nome: 'Nome atualizado', fcmToken: 'test-token' }));
+    for (const extra of [{ permissions: { estoque: true } }, { role: 'admin' },
+      { unitAccess: { another: true } }, { unitId: 'another' }, { active: true }, { deleted: false }]) {
+      await assertFails(update(ref(db('owner'), path), extra));
+    }
+  }
+});
+
+test('administrador continua atribuindo cargo e permissões na própria empresa', async () => {
+  await assertSucceeds(update(ref(db('admin')), Object.fromEntries(paths('owner').map(path => [path,
+    profile({ cargo: 'ESTOQUISTA', funcionario: true, permissoes: { estoque: true } })]))));
+  await assertSucceeds(set(ref(db('owner'), stockPath), { unidadeId: 'unit_a', quantidadeNumero: 12 }));
+  await assertFails(update(ref(db('outsider'), 'usuarios/owner'), { cargo: 'GERENTE' }));
+});
+
+test('estoque explicitamente negado bloqueia criar, atualizar, excluir e registrar movimento', async () => {
+  for (const uid of ['stockDenied', 'adminDenied', 'stockLegacyDenied', 'blocked']) {
+    await assertFails(set(ref(db(uid), stockPath + '_new'), { unidadeId: 'unit_a', quantidadeNumero: 1 }));
+    await assertFails(update(ref(db(uid), stockPath), { unidadeId: 'unit_a', quantidadeNumero: 20 }));
+    await assertFails(remove(ref(db(uid), stockPath)));
+    await assertFails(set(ref(db(uid), movementPath), { empresaId: company, unidadeId: 'unit_a', timestamp: 1 }));
+  }
+});
+
+test('estoque mantém permissão explícita, padrão do cargo e precedência da chave canônica', async () => {
+  for (const uid of ['admin', 'stock', 'granted', 'stockCanonicalAllowed']) {
+    await assertSucceeds(update(ref(db(uid), stockPath), { unidadeId: 'unit_a', quantidadeNumero: 11 }));
+    await assertSucceeds(set(ref(db(uid), movementPath), { empresaId: company, unidadeId: 'unit_a', timestamp: 1 }));
+  }
+  await assertFails(update(ref(db('other'), stockPath), { unidadeId: 'unit_a', quantidadeNumero: 20 }));
+  await assertFails(update(ref(db('outsider'), stockPath), { unidadeId: 'unit_a', quantidadeNumero: 20 }));
+});
+
+test('titular pode criar, cancelar e excluir a própria reserva', async () => {
+  const d = db('owner');
+  await assertSucceeds(set(ref(d, `${reservationPath}/new`), reservation('owner')));
+  await assertSucceeds(update(ref(d, `${reservationPath}/owned`), { statusReserva: 'CANCELADA' }));
+  await assertSucceeds(remove(ref(d, `${reservationPath}/owned`)));
+});
+
+test('usuário não captura, cancela nem apaga reserva de outra pessoa', async () => {
+  const target = ref(db('owner'), `${reservationPath}/someoneElse`);
+  await assertFails(set(target, reservation('owner')));
+  await assertFails(update(target, { userId: 'owner', statusReserva: 'CANCELADA' }));
+  await assertFails(update(target, { statusReserva: 'CANCELADA' }));
+  await assertFails(remove(target));
+  await assertFails(set(ref(db('owner'), `${reservationPath}/forOther`), reservation('other')));
+});
+
+test('proprietário permanece imutável e administrador pode gerenciar a reserva', async () => {
+  await assertFails(update(ref(db('owner'), `${reservationPath}/owned`), { userId: 'other' }));
+  await assertFails(update(ref(db('admin'), `${reservationPath}/owned`), { userId: 'other' }));
+  await assertSucceeds(update(ref(db('admin'), `${reservationPath}/owned`), { statusReserva: 'UTILIZADA' }));
+  await assertSucceeds(remove(ref(db('admin'), `${reservationPath}/owned`)));
+  await assertSucceeds(set(ref(db('admin'), `${reservationPath}/managed`), reservation('other')));
+});

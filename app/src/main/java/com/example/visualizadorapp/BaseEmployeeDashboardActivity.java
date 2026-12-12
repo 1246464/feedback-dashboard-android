@@ -328,7 +328,7 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
     }
 
     private void loadTechnicalSheet(DatabaseReference company) {
-        company.child(FirebaseConstants.NODE_FICHAS_TECNICAS)
+        company.child(FirebaseConstants.NODE_FICHAS_TECNICAS).orderByChild("unidadeId").equalTo(unidadeId)
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
@@ -362,7 +362,7 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
     }
 
     private void loadTaskCount(DatabaseReference company, String today) {
-        company.child(FirebaseConstants.NODE_TAREFAS)
+        company.child(FirebaseConstants.NODE_TAREFAS).orderByChild("unidadeId").equalTo(unidadeId)
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
@@ -384,7 +384,7 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
     }
 
     private void loadStockCount(DatabaseReference company) {
-        company.child(FirebaseConstants.NODE_INGREDIENTES)
+        company.child(FirebaseConstants.NODE_INGREDIENTES).orderByChild("unidadeId").equalTo(unidadeId)
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
@@ -407,7 +407,7 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
     }
 
     private void loadLatestWaste(DatabaseReference company) {
-        company.child(FirebaseConstants.NODE_DESPERDICIOS).orderByChild("criadoEm").limitToLast(20)
+        company.child(FirebaseConstants.NODE_DESPERDICIOS).orderByChild("unidadeId").equalTo(unidadeId)
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {

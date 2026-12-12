@@ -110,7 +110,7 @@ public class ListaComprasActivity extends AppCompatActivity {
     }
 
     private void carregarStatusDaLista() {
-        listaComprasRef.addListenerForSingleValueEvent(new ValueEventListener() {
+        listaComprasRef.orderByChild("unidadeId").equalTo(unidadeIdAtual).addListenerForSingleValueEvent(new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
                 statusItens.clear();
@@ -143,9 +143,9 @@ public class ListaComprasActivity extends AppCompatActivity {
     }
 
     private void carregarIngredientesDoEstoque() {
-        empresaNode(FirebaseConstants.NODE_INGREDIENTES).get().addOnSuccessListener(estoque -> {
-            empresaNode(FirebaseConstants.NODE_PLANEJAMENTO_DESPERDICIO).get().addOnSuccessListener(planos -> {
-                empresaNode("entregas").get().addOnCompleteListener(task -> {
+        empresaNode(FirebaseConstants.NODE_INGREDIENTES).orderByChild("unidadeId").equalTo(unidadeIdAtual).get().addOnSuccessListener(estoque -> {
+            com.example.visualizadorapp.utils.UnitPlanningReader.load(empresaNode(FirebaseConstants.NODE_PLANEJAMENTO_DESPERDICIO), unidadeIdAtual, datasProximos7Dias[0], datasProximos7Dias[6]).addOnSuccessListener(planos -> {
+                empresaNode("entregas").orderByChild("unidadeId").equalTo(unidadeIdAtual).get().addOnCompleteListener(task -> {
                     Map<String, ComprasPlanejadas.Item> calculados = ComprasPlanejadas.calcular(planos, estoque,
                             task.isSuccessful() ? task.getResult() : null, unidadeIdAtual,
                             datasProximos7Dias[0], datasProximos7Dias[6]);

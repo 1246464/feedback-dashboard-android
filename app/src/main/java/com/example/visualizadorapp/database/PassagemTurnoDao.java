@@ -50,4 +50,6 @@ public interface PassagemTurnoDao {
     
     @Query("SELECT * FROM passagem_turno WHERE data BETWEEN :dataInicio AND :dataFim ORDER BY timestamp DESC")
     LiveData<List<PassagemTurno>> getPassagensPorPeriodo(String dataInicio, String dataFim);
+    @Query("DELETE FROM passagem_turno")
+    void deleteAll();
 }

@@ -178,8 +178,7 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
     }
 
     private void listenQueue() {
-        Query queueQuery = canManage ? requestsRef
-                : requestsRef.orderByChild("unidadeId").equalTo(unidadeId);
+        Query queueQuery = requestsRef.orderByChild("unidadeId").equalTo(unidadeId);
         queueQuery.addValueEventListener(new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {

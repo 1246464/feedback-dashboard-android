@@ -18,6 +18,13 @@ const adminName = document.querySelector("#adminName");
 const adminAvatar = document.querySelector("#adminAvatar");
 
 let firebaseReady = null;
+let realtimeGeneration = 0;
+let stopRealtimeSubscription = null;
+let settleRealtimeLoad = null;
+let pendingRealtimeUpdate = null;
+let realtimeEditorDirty = false;
+let realtimeConnected = null;
+let currentAccessProfile = null;
 const backendBaseUrl = String(window.MENUGESTOR_CONFIG?.backendUrl || "").replace(/\/$/, "");
 let currentPage = "dashboard";
 let currentEmpresaId = "demo_empresa";
@@ -667,7 +674,7 @@ function normalizeUserRecord(item, fallbackUnit = null) {
     funcionario: isFuncionario,
     horario: item.horario || (role === "Cozinheiro" ? "18:00-06:00" : "07:00-17:00"),
     plantao: item.plantao || (role === "Cozinheiro" ? "Plantão A" : "Plantão B"),
-    permissions: { ...buildUserPermissions(role), ...(item.permissions || item.permissoes || {}) },
+    permissions: { ...buildUserPermissions(role), ...(item.permissions || {}), ...(item.permissoes || {}) },
     unitAccess: { ...(unitId ? { [unitId]: true } : {}), ...(item.unitAccess || item.unidadesAcesso || {}) },
     deleted: item.excluido === true || item.deleted === true,
     deletionRequestedAt: Number(item.exclusaoSolicitadaEm || 0)
@@ -781,6 +788,7 @@ function openEmployeeModal(userData = null) {
 
 function closeEmployeeModal() {
   document.querySelector("[data-employee-modal]")?.remove();
+  window.setTimeout(flushRealtimeUpdate, 0);
 }
 
 function destinationModalTemplate(destination = null) {
@@ -946,6 +954,7 @@ async function saveCatalogForm(form) {
 
 function closeOperationalModal() {
   document.querySelector("[data-operational-modal]")?.remove();
+  window.setTimeout(flushRealtimeUpdate, 0);
 }
 
 function mealRequestModalTemplate() {
@@ -1657,8 +1666,16 @@ function entity(name, subtitle, avatarText) {
   `;
 }
 
-function render() {
-  document.body.classList.remove("menu-open");
+function render({automatic = false} = {}) {
+  if (!automatic) {
+    realtimeEditorDirty = false;
+    if (pendingRealtimeUpdate && !document.querySelector("[data-operational-modal], [data-employee-modal]")) {
+      const apply = pendingRealtimeUpdate;
+      pendingRealtimeUpdate = null;
+      apply();
+    }
+  }
+  if (!automatic) document.body.classList.remove("menu-open");
   document.body.classList.remove("exec-style");
   document.body.classList.toggle("dashboard-page", currentPage === "dashboard");
   document.body.classList.toggle("users-page", currentPage === "usuarios");
@@ -1692,7 +1709,8 @@ function render() {
 
   let pageContent = "";
   try {
-    pageContent = (renderers[currentPage] || renderDashboard)();
+    pageContent = pageAllowed(currentPage) ? (renderers[currentPage] || renderDashboard)()
+      : emptyState("Acesso não autorizado", "Seu perfil não tem permissão para este módulo.");
   } catch (error) {
     console.error(`Falha ao renderizar ${currentPage}:`, error);
     pageContent = `<section class="data-status-banner error" role="alert"><div><strong>Não foi possível montar este painel.</strong><span>${escapeHtml(error?.message || "Erro de renderização")}</span></div><button class="secondary-button" type="button" data-action="recarregar-dados">Tentar novamente</button></section>`;
@@ -1701,7 +1719,8 @@ function render() {
   window.lucide?.createIcons({ attrs: { "stroke-width": 1.8 } });
   // attach bottom navigation handlers for the exec-style preview
   attachExecNavHandlers();
-  root.focus({ preventScroll: true });
+  if (!automatic) root.focus({ preventScroll: true });
+  updateRealtimeHeader();
 }
 
 function dataStatusBanner() {
@@ -1750,10 +1769,23 @@ function execNavClickHandler(e) {
 
 function updateNav() {
   sideNav.querySelectorAll("a").forEach((link) => {
+    link.hidden = !pageAllowed(link.dataset.page);
     link.classList.toggle("active", link.dataset.page === currentPage);
   });
   const activeLink = sideNav.querySelector("a.active");
   requestAnimationFrame(() => activeLink?.scrollIntoView({ block: "nearest", inline: "nearest" }));
+}
+
+function pageAllowed(page) {
+  if (isDemoMode()) return true;
+  if (!MenuGestorAccess.active(currentAccessProfile)) return false;
+  const keys = {cardapios:['cardapios'],producao:['producao'],produtos:['estoque'],pedidos:['compras'],
+    entregas:['entregas'],notas:['financeiro'],percapita:['planejamentoSemanal'],destinos:['producao'],
+    solicitacoes:['solicitacoesRefeicaoCriar','solicitacoesRefeicaoAprovar','solicitacoesRefeicaoAtender','solicitacoesRefeicaoGerenciar'],
+    censo:['censoAlimentarAtender','censoAlimentarGerenciar'],qualidade:['qualidade'],financeiro:['financeiro'],
+    clientes:['usuarios'],usuarios:['usuarios'],relatorios:['relatorios'],analises:['relatorios'],
+    unidades:['configuracoes'],configuracoes:['configuracoes'],integracoes:['configuracoes']};
+  return page === 'dashboard' || (keys[page] || []).some(key => MenuGestorAccess.allowed(currentAccessProfile,key));
 }
 
 function updateHeader() {
@@ -4624,7 +4656,7 @@ function userManagementPanel(selected, activities) {
         ${userPermissionToggle("active", "Usuário ativo", "Permite que o usuário acesse o sistema.", selected.active)}
         <details class="user-permission-groups" open>
           <summary>Atribuições funcionais <span>${Object.values(permissions).filter(Boolean).length}</span></summary>
-          ${userPermissionCatalog.map(([key, title, description]) => userPermissionToggle(key, title, description, manager || permissions[key] === true)).join("")}
+          ${userPermissionCatalog.map(([key, title, description]) => userPermissionToggle(key, title, description, permissions[key] === true)).join("")}
         </details>
         <details class="user-unit-access">
           <summary>Unidades permitidas <span>${units.length}</span></summary>
@@ -5295,100 +5327,147 @@ async function optionalFirebaseSnapshot(ref, label, warnings = null) {
   }
 }
 
+function stopRealtimeData() {
+  realtimeGeneration++;
+  stopRealtimeSubscription?.();
+  stopRealtimeSubscription = null;
+  settleRealtimeLoad?.();
+  settleRealtimeLoad = null;
+  pendingRealtimeUpdate = null;
+  realtimeEditorDirty = false;
+  realtimeConnected = null;
+}
+
+function realtimeEditing() {
+  return realtimeEditorDirty
+    || Boolean(document.querySelector("[data-operational-modal], [data-employee-modal]"))
+    || Boolean(document.activeElement?.matches("input, textarea, select, [contenteditable='true']"));
+}
+
+function updateRealtimeHeader() {
+  if (!headerSource || isDemoMode() || currentData.connectionError) return;
+  headerSource.textContent = realtimeConnected === false ? "Sem conexão · aguardando reconectar"
+    : pendingRealtimeUpdate ? "Novos dados recebidos · conclua a edição"
+    : currentData.sourceLabel;
+}
+
+function flushRealtimeUpdate() {
+  if (!pendingRealtimeUpdate || realtimeEditing()) return;
+  const apply = pendingRealtimeUpdate;
+  pendingRealtimeUpdate = null;
+  apply();
+  render({automatic: true});
+}
+
 async function loadFirebaseData(userAuth) {
-  const empresaId = await resolveEmpresaId(userAuth);
+  stopRealtimeData();
+  const generation = realtimeGeneration;
+  const isCurrent = () => generation === realtimeGeneration && firebase.auth().currentUser?.uid === userAuth.uid;
+  let empresaId;
+  try { empresaId = await resolveEmpresaId(userAuth); }
+  catch (error) { if (isCurrent()) throw error; return; }
+  if (!isCurrent()) return;
   if (!empresaId) {
     currentEmpresaId = "empresa_nao_vinculada";
-    currentData = buildEmptyCompanyData({
-      sourceLabel: "Sem empresa vinculada",
-      connectionError: "Este login foi autenticado, mas não possui empresaId nem uma contratação associada."
-    });
+    currentData = buildEmptyCompanyData({sourceLabel: "Sem empresa vinculada", connectionError: "Este login não possui uma empresa associada."});
     render();
     return;
   }
+  const db = firebase.database();
+  const profileRef = db.ref(`usuarios/${userAuth.uid}`);
+  const profile = (await profileRef.get()).val();
+  if (!isCurrent()) return;
+  currentAccessProfile = profile;
+  if (!MenuGestorAccess.active(profile) || profile.empresaId !== empresaId) {
+    currentEmpresaId = empresaId;
+    currentData = buildEmptyCompanyData({sourceLabel: "Acesso bloqueado", connectionError: "Seu perfil está inativo ou não pertence a esta empresa."});
+    closeEmployeeModal(); closeOperationalModal(); render(); return;
+  }
+  const censusDate = dashboardFilters.censo.data || dateIsoFromToday(0);
+  const accessSources = MenuGestorAccess.sources(db, empresaId, profile, censusDate);
+  let initial = true;
+  const loaded = new Promise(resolve => { settleRealtimeLoad = resolve; });
+  const finish = () => { settleRealtimeLoad?.(); settleRealtimeLoad = null; };
+  const stopData = MenuGestorRealtime.subscribe({
+    sources: [...accessSources, {key: "accessProfile", ref: profileRef, required: true}],
+    onData: (snapshots, warnings) => {
+      if (!isCurrent()) return;
+      if (JSON.stringify(snapshots.accessProfile?.val()) !== JSON.stringify(profile)) {
+        // Revocation must clear stale records even while a form is open.
+        stopRealtimeData(); currentAccessProfile = null;
+        currentData = buildEmptyCompanyData({sourceLabel: "Atualizando permissões"});
+        closeEmployeeModal(); closeOperationalModal(); render();
+        loadFirebaseData(userAuth).catch(error => showToast(error.message));
+        return;
+      }
+      const apply = () => applyRealtimeSnapshots(empresaId, MenuGestorAccess.assemble(accessSources, snapshots), warnings);
+      // Keep both the form and its in-memory draft until the user saves or navigates.
+      if (!initial && realtimeEditing()) { pendingRealtimeUpdate = apply; updateRealtimeHeader(); return; }
+      pendingRealtimeUpdate = null;
+      apply();
+      render({automatic: !initial});
+      if (initial) { initial = false; scheduleSessionTimeout(); finish(); }
+    },
+    onError: error => {
+      if (!isCurrent()) return;
+      stopRealtimeData();
+      currentAccessProfile = null;
+      currentEmpresaId = empresaId;
+      currentData = buildEmptyCompanyData({sourceLabel: "Sincronização interrompida", connectionError: error?.message || "Não foi possível acompanhar os dados desta empresa."});
+      closeEmployeeModal();
+      closeOperationalModal();
+      render();
+    }
+  });
+  if (!isCurrent()) { stopData(); return loaded; }
+  const connectionRef = db.ref(".info/connected");
+  const connectionChanged = snapshot => {
+    if (!isCurrent()) return;
+    realtimeConnected = snapshot.val() === true;
+    updateRealtimeHeader();
+  };
+  connectionRef.on("value", connectionChanged);
+  stopRealtimeSubscription = () => { stopData(); connectionRef.off("value", connectionChanged); };
+  return loaded;
+}
 
-  const empresaRef = firebase.database().ref(`empresas/${empresaId}`);
-  const accessWarnings = [];
-  const getChild = (path, label = path) => optionalFirebaseSnapshot(empresaRef.child(path), label, accessWarnings);
-  const [
-    empresaSnap,
-    usersSnap,
-    unitsSnap,
-    cardapiosSnap,
-    cardapiosTurnoSnap,
-    ingredientesSnap,
-    productionSnap,
-    deliveriesSnap,
-    invoicesSnap,
-    technicalSheetsSnap,
-    wasteRecordsSnap,
-    costRecordsSnap,
-    qualityAuditsSnap,
-    perCapitasSnap,
-    destinationsSnap,
-    rotatingMenusSnap,
-    evaluationsSnap,
-    reservationsSnap,
-    choicesSnap,
-    analyticsHistorySnap,
-    ordersSnap,
-    clientsSnap,
-    suggestionsSnap,
-    billingSnap,
-    integrationsSnap,
-    integrationLogsSnap,
-    userAuditSnap,
-    deletionRequestsSnap,
-    mealRequestsSnap,
-    censusSnap,
-    stockActivitySnap,
-    menuChangesSnap,
-    shiftActivitySnap,
-    prepActivitySnap
-  ] = await Promise.all([
-    empresaRef.get(),
-    getChild("usuarios", "Usuários"),
-    getChild("unidades", "Unidades"),
-    getChild("cardapios", "Cardápios"),
-    getChild("cardapios_turno", "Cardápios por turno"),
-    getChild("ingredientes", "Estoque"),
-    getChild("producaoMapas", "Mapas de produção"),
-    getChild("entregas", "Entregas"),
-    getChild("notasFiscais", "Notas fiscais"),
-    getChild("fichasTecnicas", "Fichas técnicas"),
-    getChild("desperdicios", "Desperdícios"),
-    optionalFirebaseSnapshot(firebase.database().ref(`dadosFinanceirosEmpresas/${empresaId}/apuracoesCusto`), "Apurações de custo", accessWarnings),
-    optionalFirebaseSnapshot(firebase.database().ref(`dadosQualidadeEmpresas/${empresaId}/auditorias`), "Auditorias de qualidade", accessWarnings),
-    getChild("perCapitas", "Per capita"),
-    getChild("destinosProducao", "Destinos de produção"),
-    getChild("cardapioRotativo", "Cardápio rotativo"),
-    getChild("avaliacoes", "Avaliações"),
-    getChild("reservas", "Reservas"),
-    getChild("escolhas", "Escolhas"),
-    getChild("historicoIndicadores", "Histórico de indicadores"),
-    getChild("pedidos", "Pedidos"),
-    getChild("clientes", "Clientes"),
-    getChild("sugestoes", "Sugestões"),
-    getChild("faturas", "Faturas"),
-    getChild("integracoes", "Integrações"),
-    getChild("logsIntegracoes", "Logs de integrações"),
-    getChild("auditoriaUsuarios", "Auditoria de usuários"),
-    getChild("solicitacoesExclusao", "Solicitações de exclusão"),
-    optionalFirebaseSnapshot(firebase.database().ref(`solicitacoesRefeicaoEmpresas/${empresaId}`), "Solicitações de refeições", accessWarnings),
-    optionalFirebaseSnapshot(firebase.database().ref(`censosAlimentaresEmpresas/${empresaId}/${dateIsoFromToday(0)}`), "Censo alimentar", accessWarnings),
-    getChild("movimentacoesEstoque", "Movimentações de estoque"),
-    getChild("mudancas_cardapio", "Mudanças de cardápio"),
-    getChild("passagemTurno", "Passagens de turno"),
-    getChild("tarefasPreparo", "Tarefas de preparo")
-  ]);
-
+function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
+  const {empresaSnap, costRecordsSnap, qualityAuditsSnap, mealRequestsSnap, censusSnap} = snapshots;
+  const usersSnap = empresaSnap.child("usuarios");
+  const unitsSnap = empresaSnap.child("unidades");
+  const cardapiosSnap = empresaSnap.child("cardapios");
+  const cardapiosTurnoSnap = empresaSnap.child("cardapios_turno");
+  const ingredientesSnap = empresaSnap.child("ingredientes");
+  const productionSnap = empresaSnap.child("producaoMapas");
+  const deliveriesSnap = empresaSnap.child("entregas");
+  const invoicesSnap = empresaSnap.child("notasFiscais");
+  const technicalSheetsSnap = empresaSnap.child("fichasTecnicas");
+  const wasteRecordsSnap = empresaSnap.child("desperdicios");
+  const perCapitasSnap = empresaSnap.child("perCapitas");
+  const destinationsSnap = empresaSnap.child("destinosProducao");
+  const rotatingMenusSnap = empresaSnap.child("cardapioRotativo");
+  const evaluationsSnap = empresaSnap.child("avaliacoes");
+  const reservationsSnap = empresaSnap.child("reservas");
+  const choicesSnap = empresaSnap.child("escolhas");
+  const analyticsHistorySnap = empresaSnap.child("historicoIndicadores");
+  const ordersSnap = empresaSnap.child("pedidos");
+  const clientsSnap = empresaSnap.child("clientes");
+  const suggestionsSnap = empresaSnap.child("sugestoes");
+  const billingSnap = empresaSnap.child("faturas");
+  const integrationsSnap = empresaSnap.child("integracoes");
+  const integrationLogsSnap = empresaSnap.child("logsIntegracoes");
+  const userAuditSnap = empresaSnap.child("auditoriaUsuarios");
+  const deletionRequestsSnap = empresaSnap.child("solicitacoesExclusao");
+  const stockActivitySnap = empresaSnap.child("movimentacoesEstoque");
+  const menuChangesSnap = empresaSnap.child("mudancas_cardapio");
+  const shiftActivitySnap = empresaSnap.child("passagemTurno");
+  const prepActivitySnap = empresaSnap.child("tarefasPreparo");
   if (!empresaSnap.exists()) {
     currentEmpresaId = empresaId;
     currentData = buildEmptyCompanyData({
       sourceLabel: "Empresa não encontrada",
       connectionError: `O cadastro empresas/${empresaId} não existe ou não está acessível para este usuário.`
     });
-    render();
     return;
   }
 
@@ -5408,7 +5487,8 @@ async function loadFirebaseData(userAuth) {
     tipo: index === 0 ? "Principal" : item.tipo || "Filial",
     atualizado: formatLastAccess(item),
     operationalRules: normalizeUnitOperationalRules(item.regrasOperacionais || item.regras || {})
-  }));
+  })).filter(unit => !currentAccessProfile || MenuGestorAccess.unitAllowed(currentAccessProfile, unit.id)
+    || MenuGestorAccess.unitAllowed(currentAccessProfile, unit.codigo));
   const users = baseUsers.map((item) => normalizeUserRecord(item, units.find((unitItem) => unitItem.id === (item.unidadeId || "") || unitItem.nome === (item.unidadeNome || item.unidade))));
   const menus = parseFirebaseMenus(cardapiosSnap, cardapiosTurnoSnap, units);
   const products = parseFirebaseProducts(ingredientesSnap, units);
@@ -5449,7 +5529,7 @@ async function loadFirebaseData(userAuth) {
   currentEmpresaId = empresaId;
   currentData = buildEmptyCompanyData({
     company: empresa.nome || empresa.empresaNome || "Empresa",
-    sourceLabel: "Dados reais do Firebase",
+    sourceLabel: "Dados reais · atualização automática",
     accessWarnings,
     activationCode: empresa.codigoCadastro || empresa.codigoAtivacao || "",
     plan: empresa.plano || "Não informado",
@@ -5496,23 +5576,13 @@ async function loadFirebaseData(userAuth) {
     analyticsHistory,
     orders
   });
-  scheduleSessionTimeout();
-  render();
 }
 
 async function loadCensusDate(date) {
   dashboardFilters.censo.data = date || dateIsoFromToday(0);
-  if (isDemoMode()) {
-    render();
-    return;
-  }
-  const snapshot = await optionalFirebaseSnapshot(
-    firebase.database().ref(`censosAlimentaresEmpresas/${currentEmpresaId}/${dashboardFilters.censo.data}`),
-    "Censo alimentar"
-  );
-  currentData.censusRecords = parseCollection(snapshot).map(normalizeCensusRecord);
-  selectedRows.censo = currentData.censusRecords[0]?.id || "";
-  render();
+  if (isDemoMode()) { render(); return; }
+  // Rebind the date-scoped subscription; old callbacks cannot replace this date.
+  await loadFirebaseData(firebase.auth().currentUser);
 }
 
 async function refreshCensusDate(date) {
@@ -5715,14 +5785,24 @@ async function generateCompanyBackup() {
     return;
   }
   const generatedAt = Date.now();
+  const backupSources = MenuGestorAccess.sources(firebase.database(), currentEmpresaId, currentAccessProfile, dateIsoFromToday(0))
+    .filter(source => source.target.startsWith("empresa/"));
+  const backupSnapshots = {}, unavailable = [];
+  await Promise.all(backupSources.map(async source => {
+    try { backupSnapshots[source.key] = await source.ref.get(); }
+    catch (error) { unavailable.push(source.target); }
+  }));
   const [company, financial, quality] = await Promise.all([
-    safeBackupValue(firebase.database().ref(`empresas/${currentEmpresaId}`), "dados da empresa"),
+    Promise.resolve(MenuGestorAccess.assemble(backupSources, backupSnapshots).empresaSnap.val() || {}),
     safeBackupValue(firebase.database().ref(`dadosFinanceirosEmpresas/${currentEmpresaId}`), "dados financeiros"),
     safeBackupValue(firebase.database().ref(`dadosQualidadeEmpresas/${currentEmpresaId}`), "auditorias de qualidade")
   ]);
   const payload = {
     formato: "MenuGestor backup",
-    versao: 1,
+    versao: 2,
+    escopo: "Exportação dos módulos autorizados carregados pelo painel; não é uma cópia integral do banco.",
+    modulosIncluidos: [...new Set(backupSources.map(source => source.target))],
+    modulosIndisponiveis: unavailable,
     empresaId: currentEmpresaId,
     geradoEm: new Date(generatedAt).toISOString(),
     empresa: company,
@@ -5737,7 +5817,7 @@ async function generateCompanyBackup() {
   };
   await firebase.database().ref(`empresas/${currentEmpresaId}/configuracoes/backup`).set(currentData.settings.backup);
   render();
-  showToast("Backup da empresa gerado.");
+  showToast(unavailable.length ? "Exportação parcial gerada; confira os módulos indisponíveis no arquivo." : "Exportação dos módulos autorizados gerada.");
 }
 
 function scheduleSessionTimeout() {
@@ -6392,6 +6472,8 @@ async function adjustProductStock(type) {
     updates[`empresas/${currentEmpresaId}/ingredientes/${key}/timestampVerificacao`] = Date.now();
     await firebase.database().ref().update(updates);
     await firebase.database().ref(`empresas/${currentEmpresaId}/movimentacoesEstoque/${today}`).push().set({
+      empresaId: currentEmpresaId,
+      unidadeId: product.unidadeId || "",
       ingredienteId: key,
       ingredienteNome: product.nome,
       tipo: type === "entrada" ? "ENTRADA" : "SAIDA",
@@ -7468,6 +7550,9 @@ async function updateMealRequestStatus(nextStatus) {
 
 async function handleAction(action) {
   if (!action) return;
+  if (!pageAllowed(currentPage) && !['dashboard-refresh','recarregar-dados'].includes(action)) {
+    return showToast("Seu perfil não tem permissão para esta ação.");
+  }
   if (action === "dashboard-refresh") {
     const userAuth = typeof firebase !== "undefined" ? firebase.auth?.().currentUser : null;
     if (userAuth) return loadFirebaseData(userAuth);
@@ -7914,6 +7999,15 @@ document.addEventListener("submit", async (event) => {
   }
 });
 
+["input", "change"].forEach(type => document.addEventListener(type, event => {
+  if (root.contains(event.target) && event.target.matches("input, textarea, select, [contenteditable='true']")) realtimeEditorDirty = true;
+}, true));
+document.addEventListener("focusout", () => window.setTimeout(flushRealtimeUpdate, 0));
+window.addEventListener("pagehide", stopRealtimeData);
+window.addEventListener("pageshow", event => {
+  if (event.persisted && currentAuthUser() && getQueryParam("demo") !== "1") loadFirebaseData(currentAuthUser()).catch(error => showToast(error.message));
+});
+
 document.addEventListener("input", (event) => {
   const companyField = event.target.closest("[data-company-field]");
   if (companyField) {
@@ -8069,6 +8163,9 @@ render();
 initFirebase()
   .then(() => {
     firebase.auth().onAuthStateChanged((userAuth) => {
+      stopRealtimeData();
+      closeEmployeeModal();
+      closeOperationalModal();
       setAuthUi(userAuth);
       if (getQueryParam("demo") === "1") {
         currentData = { ...buildDemoData(), sourceLabel: "Demonstração solicitada" };
@@ -8084,6 +8181,7 @@ initFirebase()
         return;
       }
       loadFirebaseData(userAuth).catch((error) => {
+        if (firebase.auth().currentUser?.uid !== userAuth.uid) return;
         currentEmpresaId = "empresa_com_erro";
         currentData = buildEmptyCompanyData({
           sourceLabel: "Falha ao carregar Firebase",

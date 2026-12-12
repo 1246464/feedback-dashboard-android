@@ -200,8 +200,9 @@ beforeEach(seed);
 after(async () => env?.cleanup());
 
 describe("isolamento de empresa e bloqueio", () => {
-  test("administrador ativo lê a empresa inteira", async () => {
-    await assertSucceeds(get(ref(db("admin_a", "admin@a.test"), `empresas/${empresaA}`)));
+  test("administrador ativo lê módulos autorizados sem leitura irrestrita na raiz", async () => {
+    await assertFails(get(ref(db("admin_a", "admin@a.test"), `empresas/${empresaA}`)));
+    await assertSucceeds(get(ref(db("admin_a", "admin@a.test"), `empresas/${empresaA}/usuarios`)));
   });
 
   test("usuário comum lê cardápio, mas não o nó inteiro nem usuários", async () => {
@@ -312,10 +313,10 @@ describe("provisionamento e códigos", () => {
 describe("módulos operacionais", () => {
   test("estoquista autorizado movimenta estoque; usuário comum não", async () => {
     await assertSucceeds(set(ref(db("estoque_a", "estoque@a.test"), `empresas/${empresaA}/ingredientes/arroz`), {
-      nome: "Arroz", estoque: 10
+      nome: "Arroz", unidadeId: "unidade_a", estoque: 10
     }));
     await assertFails(set(ref(db("comum_a", "comum@a.test"), `empresas/${empresaA}/ingredientes/feijao`), {
-      nome: "Feijão", estoque: 10
+      nome: "Feijão", unidadeId: "unidade_a", estoque: 10
     }));
   });
 
@@ -424,4 +425,23 @@ describe("censo alimentar", () => {
       servidoPor: "copeira_a", servidoEm: 2000
     }));
   });
+});
+
+
+test("etapa 2: revogar aprovação bloqueia médico mesmo com cargo padrão", async () => {
+  await env.withSecurityRulesDisabled(ctx => update(ref(ctx.database(), 'usuarios/medico_a/permissoes'), {solicitacoesRefeicaoAprovar:false}));
+  const d=db('medico_a','medico@a.test');
+  await assertFails(get(query(ref(d,'solicitacoesRefeicaoEmpresas/empresa_a'),orderByChild('unidadeId'),equalTo('unidade_a'))));
+  await assertFails(update(ref(d,'solicitacoesRefeicaoEmpresas/empresa_a/req_pendente'), {status:'APROVADA',atualizadoPor:'medico_a',atualizadoEm:2000,aprovadoPor:'medico_a',aprovadoPorNome:'Médico A',aprovadoEm:2000}));
+});
+test("etapa 2: unidade adicional autoriza ação clínica sem permitir outras unidades", async () => {
+  await env.withSecurityRulesDisabled(ctx => update(ref(ctx.database(), 'usuarios/medico_unidade_b'), {unidadesAcesso:{unidade_a:true}}));
+  const d=db('medico_unidade_b','medico-b@a.test');
+  await assertSucceeds(update(ref(d,'solicitacoesRefeicaoEmpresas/empresa_a/req_pendente'), {status:'APROVADA',atualizadoPor:'medico_unidade_b',atualizadoEm:2000,aprovadoPor:'medico_unidade_b',aprovadoPorNome:'Médico B',aprovadoEm:2000}));
+});
+test("etapa 2: negar módulo censo prevalece sobre atender habilitado", async () => {
+  await env.withSecurityRulesDisabled(ctx => update(ref(ctx.database(), 'usuarios/copeira_a/permissoes'), {censoAlimentar:false,censoAlimentarAtender:true}));
+  const d=db('copeira_a','copeira@a.test');
+  await assertFails(get(query(ref(d,'censosAlimentaresEmpresas/empresa_a/2026-08-27'),orderByChild('unidadeId'),equalTo('unidade_a'))));
+  await assertFails(update(ref(d,'censosAlimentaresEmpresas/empresa_a/2026-08-27/censo_a'),{status:'SERVIDO',atualizadoPor:'copeira_a',atualizadoEm:2000,servidoPor:'copeira_a',servidoEm:2000}));
 });

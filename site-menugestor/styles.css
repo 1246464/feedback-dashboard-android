@@ -1282,6 +1282,124 @@ input:focus {
   }
 }
 
+/* Landing page contrast, scoped to preserve the account and checkout screens. */
+.home-page {
+  --muted: #4e6075;
+  --line: #c4d3e3;
+  background: #e8eff7;
+}
+
+.home-page .topbar {
+  color: #f6f9ff;
+  background: #102b46;
+  border-bottom-color: #36516b;
+}
+
+.home-page .nav {
+  color: #d6e4f3;
+}
+
+.home-page .nav a:hover {
+  color: #ffd687;
+}
+
+.home-page .top-cta,
+.home-page .hero .button.primary {
+  color: #172d43;
+  background: #f2c66d;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+
+.home-page .top-cta:hover,
+.home-page .hero .button.primary:hover {
+  background: #ffda90;
+}
+
+.home-page .hero {
+  color: #f6f9ff;
+  background:
+    radial-gradient(ellipse at 90% 15%, rgba(87, 147, 190, 0.26), transparent 50%),
+    radial-gradient(ellipse at 85% 95%, rgba(242, 198, 109, 0.1), transparent 42%),
+    linear-gradient(125deg, #102b46, #1b4669);
+  border-bottom: 4px solid #d5ac61;
+}
+
+.home-page .hero .eyebrow,
+.home-page .screens-section .eyebrow {
+  color: #ffd687;
+}
+
+.home-page .hero-text,
+.home-page .hero-metrics dd,
+.home-page .screen-copy > p:not(.eyebrow) {
+  color: #d6e4f3;
+}
+
+.home-page .hero .button.secondary {
+  color: #f6f9ff;
+  background: #244b6b;
+  border-color: #7795af;
+}
+
+.home-page .hero .button.secondary:hover {
+  background: #305c7f;
+  border-color: #c3d9ed;
+}
+
+.home-page .hero-metrics div {
+  background: #204461;
+  border-color: #59758d;
+  border-top: 3px solid #d5ac61;
+}
+
+.home-page .store-badge {
+  border: 1px solid #59758d;
+}
+
+.home-page .product-showcase {
+  padding: clamp(8px, 1.2vw, 16px);
+  border: 1px solid #7795af;
+  border-radius: 16px;
+  background: #305575;
+  box-shadow: 0 24px 64px rgba(4, 16, 29, 0.38);
+}
+
+.home-page .product-section {
+  background: linear-gradient(145deg, #e5eef8, #f0f4f9);
+  scroll-margin-top: 90px;
+}
+
+.home-page .steps-grid article {
+  border-top: 3px solid #3667a6;
+  box-shadow: 0 12px 28px rgba(23, 58, 94, 0.1);
+}
+
+.home-page .gallery-grid strong {
+  color: #f6f9ff;
+  background: #173a5e;
+}
+
+.home-page .screens-section {
+  color: #f6f9ff;
+  background: #173a5e;
+  border-color: #365975;
+  scroll-margin-top: 90px;
+}
+
+.home-page .screens-section .button.primary {
+  color: #172d43;
+  background: #f2c66d;
+}
+
+.home-page .screens-section .button.primary:hover {
+  background: #ffda90;
+}
+
+.home-page a:focus-visible {
+  outline: 3px solid #e5a936;
+  outline-offset: 4px;
+}
+
 /* Shared MenuGestor brand symbol. Keep its original proportions at every breakpoint. */
 img.brand-mark {
   display: block;

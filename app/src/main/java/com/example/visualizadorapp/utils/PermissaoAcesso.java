@@ -32,6 +32,18 @@ public final class PermissaoAcesso {
     private PermissaoAcesso() {}
 
     public static boolean permitido(DataSnapshot usuario, String chave, String cargoRaw) {
+        if (!Boolean.TRUE.equals(usuario.child("ativo").getValue())
+                || Boolean.TRUE.equals(usuario.child("excluido").getValue())) return false;
+        String grupo = chave.startsWith(SOLICITACOES_REFEICAO) ? SOLICITACOES_REFEICAO
+                : chave.startsWith(CENSO_ALIMENTAR) ? CENSO_ALIMENTAR : null;
+        if (grupo != null && !grupo.equals(chave)) {
+            DataSnapshot parent = usuario.child("permissoes").child(grupo);
+            if (!parent.exists()) parent = usuario.child("permissions").child(grupo);
+            if (parent.exists() && !booleanValue(parent)) return false;
+        }
+        DataSnapshot valor = usuario.child("permissoes").child(chave);
+        if (!valor.exists()) valor = usuario.child("permissions").child(chave);
+        if (valor.exists()) return booleanValue(valor);
         if (SOLICITACOES_REFEICAO.equals(chave)) {
             return permitido(usuario, SOLICITACOES_REFEICAO_CRIAR, cargoRaw)
                     || permitido(usuario, SOLICITACOES_REFEICAO_APROVAR, cargoRaw)
@@ -42,13 +54,10 @@ public final class PermissaoAcesso {
             return permitido(usuario, CENSO_ALIMENTAR_ATENDER, cargoRaw)
                     || permitido(usuario, CENSO_ALIMENTAR_GERENCIAR, cargoRaw);
         }
-        DataSnapshot permissoes = usuario.child("permissoes");
-        DataSnapshot valor = permissoes.child(chave);
-        if (!valor.exists()) valor = usuario.child("permissions").child(chave);
-        if (valor.exists()) return booleanValue(valor);
+        if ("admin".equals(usuario.child("tipo").getValue(String.class))) return true;
         String cargoNormalizado = cargoRaw == null ? "" : cargoRaw.trim().toUpperCase();
         if (SOLICITACOES_REFEICAO_APROVAR.equals(chave)
-                && (cargoNormalizado.contains("MÉDIC") || cargoNormalizado.contains("MEDIC") || cargoNormalizado.contains("DOUTOR"))) {
+                && (cargoNormalizado.equals("MÉDICO") || cargoNormalizado.equals("MEDICO") || cargoNormalizado.equals("DOUTOR"))) {
             return true;
         }
         return padraoDoCargo(Cargo.fromString(cargoRaw), chave);
@@ -102,7 +111,6 @@ public final class PermissaoAcesso {
 
     private static boolean booleanValue(DataSnapshot snapshot) {
         Object value = snapshot.getValue();
-        if (value instanceof Boolean) return (Boolean) value;
-        return value != null && Boolean.parseBoolean(String.valueOf(value));
+        return Boolean.TRUE.equals(value);
     }
 }

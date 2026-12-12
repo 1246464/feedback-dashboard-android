@@ -28,7 +28,7 @@ import java.util.concurrent.Executors;
     TarefaPreparo.class,
     PassagemTurno.class,
     MudancaCardapio.class
-}, version = 11, exportSchema = false)
+}, version = 12, exportSchema = false)
 public abstract class AppDatabase extends RoomDatabase {
     public static final androidx.room.migration.Migration MIGRATION_10_11 = new androidx.room.migration.Migration(10, 11) {
         @Override public void migrate(@androidx.annotation.NonNull androidx.sqlite.db.SupportSQLiteDatabase database) {
@@ -36,6 +36,12 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
     
+    public static final androidx.room.migration.Migration MIGRATION_11_12 = new androidx.room.migration.Migration(11, 12) {
+        @Override public void migrate(@androidx.annotation.NonNull androidx.sqlite.db.SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE tarefas_preparo ADD COLUMN unidadeId TEXT");
+            database.execSQL("ALTER TABLE passagem_turno ADD COLUMN unidadeId TEXT");
+        }
+    };
     public abstract CardapioDao cardapioDao();
     public abstract CardapioTurnoDao cardapioTurnoDao();
     public abstract FuncionarioDao funcionarioDao();
@@ -62,7 +68,7 @@ public abstract class AppDatabase extends RoomDatabase {
                         context.getApplicationContext(),
                         AppDatabase.class,
                         requestedDatabaseName
-                ).addMigrations(MIGRATION_10_11).build();
+                ).addMigrations(MIGRATION_10_11, MIGRATION_11_12).build();
                 currentDatabaseName = requestedDatabaseName;
             }
             return INSTANCE;

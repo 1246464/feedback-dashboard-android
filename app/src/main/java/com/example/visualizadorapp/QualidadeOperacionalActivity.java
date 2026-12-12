@@ -116,8 +116,7 @@ public class QualidadeOperacionalActivity extends AppCompatActivity {
                         boolean productionPermission = Boolean.TRUE.equals(
                                 snapshot.child("permissoes").child("producao").getValue(Boolean.class));
                         Cargo cargo = Cargo.fromString(cargoRaw);
-                        boolean canWrite = "admin".equalsIgnoreCase(tipo)
-                                || cargo == Cargo.GERENTE || cargo == Cargo.TECNICA || productionPermission;
+                        boolean canWrite = com.example.visualizadorapp.utils.PermissaoAcesso.permitido(snapshot, "qualidade", cargoRaw);
                         wasteForm.setVisibility(canWrite ? View.VISIBLE : View.GONE);
                         txtContext.setText((unidadeNome.isEmpty() ? "Unidade não informada" : unidadeNome)
                                 + " · Dados operacionais");
@@ -134,7 +133,7 @@ public class QualidadeOperacionalActivity extends AppCompatActivity {
     }
 
     private void loadSheets() {
-        companyNode(FirebaseConstants.NODE_FICHAS_TECNICAS)
+        companyNode(FirebaseConstants.NODE_FICHAS_TECNICAS).orderByChild("unidadeId").equalTo(unidadeId)
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
@@ -195,7 +194,7 @@ public class QualidadeOperacionalActivity extends AppCompatActivity {
     }
 
     private void loadLatestWaste() {
-        companyNode(FirebaseConstants.NODE_DESPERDICIOS).orderByChild("criadoEm").limitToLast(20)
+        companyNode(FirebaseConstants.NODE_DESPERDICIOS).orderByChild("unidadeId").equalTo(unidadeId)
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {

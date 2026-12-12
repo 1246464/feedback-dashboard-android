@@ -184,8 +184,11 @@ public class CadastroEmpresaActivity extends AppCompatActivity {
                                                  String telefoneEmpresa, String nomeGestor, String emailGestor,
                                                  String plano, String valorPlano, String cidade, String documento) {
         btnCriarEmpresa.setText("Vinculando empresa...");
-        database.child(FirebaseConstants.NODE_EMPRESAS).child(empresaId).get()
-                .addOnSuccessListener(snapshot -> {
+        DatabaseReference company = database.child(FirebaseConstants.NODE_EMPRESAS).child(empresaId);
+        com.google.android.gms.tasks.Tasks.whenAllSuccess(company.child("nome").get(),
+                company.child(FirebaseConstants.FIELD_CODIGO_CADASTRO).get(), company.child("unidades").get())
+                .addOnSuccessListener(values -> {
+                    DataSnapshot snapshot = (DataSnapshot) values.get(0);
                     if (!snapshot.exists()) {
                         restaurarBotao();
                         Toast.makeText(this, "Empresa do código não foi encontrada.", Toast.LENGTH_LONG).show();
@@ -193,9 +196,9 @@ public class CadastroEmpresaActivity extends AppCompatActivity {
                     }
 
                     long agora = System.currentTimeMillis();
-                    String empresaNome = texto(snapshot.child("nome"), nomeEmpresa);
-                    String codigoCadastro = texto(snapshot.child(FirebaseConstants.FIELD_CODIGO_CADASTRO), gerarCodigoCadastroEmpresa(empresaNome));
-                    DataSnapshot unidadeSnap = primeiroFilho(snapshot.child("unidades"));
+                    String empresaNome = texto(snapshot, nomeEmpresa);
+                    String codigoCadastro = texto((DataSnapshot) values.get(1), gerarCodigoCadastroEmpresa(empresaNome));
+                    DataSnapshot unidadeSnap = primeiroFilho((DataSnapshot) values.get(2));
                     String unidadeId = unidadeSnap != null ? unidadeSnap.getKey() : "matriz";
                     String unidadeNome = unidadeSnap != null ? texto(unidadeSnap.child("nome"), "Matriz") : "Matriz";
                     String unidadeCodigo = unidadeSnap != null

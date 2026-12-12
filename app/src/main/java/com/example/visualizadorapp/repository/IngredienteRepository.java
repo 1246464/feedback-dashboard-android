@@ -19,7 +19,7 @@ import java.util.List;
 public class IngredienteRepository {
     private IngredienteDao ingredienteDao;
     private DatabaseReference firebaseRef;
-    private ValueEventListener firebaseListener;
+    private com.example.visualizadorapp.utils.ScopedCompanyCollection scopedCollection;
     
     public IngredienteRepository(Application application) {
         AppDatabase db = AppDatabase.getDatabase(application);
@@ -29,10 +29,8 @@ public class IngredienteRepository {
     }
 
     public void configurarEmpresa(String empresaId) {
-        if (firebaseRef != null && firebaseListener != null) {
-            firebaseRef.removeEventListener(firebaseListener);
-        }
-        firebaseListener = null;
+        if (scopedCollection != null) scopedCollection.close();
+        scopedCollection = null;
         if (empresaId == null || empresaId.trim().isEmpty()) {
             firebaseRef = null;
             return;
@@ -50,31 +48,22 @@ public class IngredienteRepository {
     
     // Sincronizar do Firebase para Room
     private void syncFromFirebase() {
-        if (firebaseRef == null || firebaseListener != null) return;
-        firebaseListener = new ValueEventListener() {
-            @Override
-            public void onDataChange(DataSnapshot dataSnapshot) {
-                AppDatabase.databaseWriteExecutor.execute(() -> {
-                    ingredienteDao.deleteAll();
-                    for (DataSnapshot snapshot : dataSnapshot.getChildren()) {
-                        Ingrediente ingrediente = snapshot.getValue(Ingrediente.class);
-                        if (ingrediente != null) {
-                            int id = resolverIdIngrediente(snapshot, ingrediente);
-                            if (id > 0) {
-                                ingrediente.setId(id);
-                            }
-                            ingredienteDao.insert(ingrediente);
-                        }
-                    }
-                });
+        if (firebaseRef == null || scopedCollection != null) return;
+        String company = firebaseRef.getParent().getKey();
+        scopedCollection = new com.example.visualizadorapp.utils.ScopedCompanyCollection(firebaseRef, company, "estoque", rows -> {
+            ingredienteDao.deleteAll();
+            for (DataSnapshot snapshot : rows) {
+                try {
+                    Ingrediente item = snapshot.getValue(Ingrediente.class);
+                    if (item == null) continue;
+                    int id = resolverIdIngrediente(snapshot, item);
+                    if (id > 0) item.setId(id);
+                    ingredienteDao.insert(item);
+                } catch (RuntimeException error) {
+                    android.util.Log.e("ScopedRepository", "Registro inválido: " + snapshot.getKey(), error);
+                }
             }
-            
-            @Override
-            public void onCancelled(DatabaseError error) {
-                // Log error
-            }
-        };
-        firebaseRef.addValueEventListener(firebaseListener);
+        });
     }
 
     private int resolverIdIngrediente(DataSnapshot snapshot, Ingrediente ingrediente) {
@@ -146,14 +135,18 @@ public class IngredienteRepository {
     
     // Inserir com sincronia Firebase
     public void insert(Ingrediente ingrediente) {
-        AppDatabase.databaseWriteExecutor.execute(() -> {
+        com.example.visualizadorapp.utils.ScopedCompanyCollection.requirePrimaryUnit("estoque")
+                .addOnSuccessListener(unit -> AppDatabase.databaseWriteExecutor.execute(() -> {
+            if (ingrediente.getUnidadeId() == null || ingrediente.getUnidadeId().isEmpty()) {
+                ingrediente.setUnidadeId(unit);
+            }
             long id = ingredienteDao.insert(ingrediente);
             if (ingrediente.getId() == 0 && id > 0) {
                 ingrediente.setId((int) id);
                 ingredienteDao.update(ingrediente);
             }
             executarComFirebase(ref -> ref.child(String.valueOf(ingrediente.getId())).setValue(ingrediente));
-        });
+        })).addOnFailureListener(error -> android.util.Log.e("ScopedRepository", "Não foi possível validar o cadastro na unidade", error));
     }
     
     // Atualizar com sincronia Firebase

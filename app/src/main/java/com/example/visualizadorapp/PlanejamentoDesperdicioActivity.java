@@ -196,7 +196,7 @@ public class PlanejamentoDesperdicioActivity extends AppCompatActivity {
     }
 
     private void carregarCatalogoIngredientes() {
-        empresaNode(FirebaseConstants.NODE_INGREDIENTES)
+        empresaNode(FirebaseConstants.NODE_INGREDIENTES).orderByChild("unidadeId").equalTo(unidadeIdAtual)
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
@@ -475,18 +475,17 @@ public class PlanejamentoDesperdicioActivity extends AppCompatActivity {
     }
 
     private void carregarHistorico() {
-        empresaNode(FirebaseConstants.NODE_PLANEJAMENTO_DESPERDICIO).addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                historico.clear();
-                for (DataSnapshot dia : snapshot.getChildren()) {
-                    for (DataSnapshot turno : dia.getChildren()) {
-                        DataSnapshot plano = planoDaUnidade(turno);
+        com.example.visualizadorapp.utils.UnitPlanningReader.load(empresaNode(FirebaseConstants.NODE_PLANEJAMENTO_DESPERDICIO),
+                unidadeIdAtual, java.time.LocalDate.now().minusDays(90).toString(), java.time.LocalDate.now().toString())
+                .addOnSuccessListener(plans -> {
+                    historico.clear();
+                    for (com.example.visualizadorapp.utils.UnitPlanningReader.Plan entry : plans) {
+                        DataSnapshot plano = entry.snapshot;
                         if (!Boolean.TRUE.equals(plano.child("fechado").getValue(Boolean.class))) continue;
                         for (DataSnapshot item : plano.child("itens").getChildren()) {
                             if (!item.hasChild("produzidoReal") || !item.hasChild("sobraReal")) continue;
                             PlanejamentoInteligente.Observacao o = new PlanejamentoInteligente.Observacao();
-                            o.data = dia.getKey(); o.turno = turno.getKey(); o.unidadeId = unidadeIdAtual;
+                            o.data = entry.date; o.turno = entry.shift; o.unidadeId = unidadeIdAtual;
                             o.ingrediente = item.child("nome").getValue(String.class);
                             o.medida = item.child("unidade").getValue(String.class);
                             o.previsto = previsaoOriginal(item);
@@ -496,45 +495,28 @@ public class PlanejamentoDesperdicioActivity extends AppCompatActivity {
                             historico.add(o);
                         }
                     }
-                }
-                historicoCarregado = true;
-            }
-
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {
-                historicoCarregado = false;
-                txtResultado.setText("Histórico indisponível. Reabra a tela para tentar novamente.");
-            }
-        });
+                    historicoCarregado = true;
+                }).addOnFailureListener(error -> {
+                    historicoCarregado = false;
+                    historico.clear();
+                    txtResultado.setText("Histórico da unidade indisponível. Reabra a tela para tentar novamente.");
+                });
     }
 
     private void carregarPlanoSemanal() {
         if (unidadeIdAtual == null) return;
         txtResultado.setText("Carregando plano semanal...");
-        empresaNode(FirebaseConstants.NODE_PLANEJAMENTO_DESPERDICIO).addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                StringBuilder plano = new StringBuilder("Plano semanal para o estoque\n\n");
-                Calendar calendar = Calendar.getInstance();
-                SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
-
-                for (int i = 0; i < 7; i++) {
-                    String data = sdf.format(calendar.getTime());
-                    plano.append(data).append("\n");
-                    adicionarTurnoAoPlano(plano, planoDaUnidade(snapshot.child(data).child("TARDE")), "TARDE");
-                    adicionarTurnoAoPlano(plano, planoDaUnidade(snapshot.child(data).child("NOITE")), "NOITE");
-                    plano.append("\n");
-                    calendar.add(Calendar.DAY_OF_MONTH, 1);
-                }
-
-                txtResultado.setText(plano.toString());
-            }
-
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {
-                txtResultado.setText("Nao foi possivel carregar o plano semanal.");
-            }
-        });
+        com.example.visualizadorapp.utils.UnitPlanningReader.load(empresaNode(FirebaseConstants.NODE_PLANEJAMENTO_DESPERDICIO),
+                unidadeIdAtual, java.time.LocalDate.now().toString(), java.time.LocalDate.now().plusDays(6).toString())
+                .addOnSuccessListener(plans -> {
+                    StringBuilder text = new StringBuilder("Plano semanal da unidade\n\n");
+                    String lastDate = "";
+                    for (com.example.visualizadorapp.utils.UnitPlanningReader.Plan entry : plans) {
+                        if (!entry.date.equals(lastDate)) { text.append(entry.date).append("\n"); lastDate = entry.date; }
+                        adicionarTurnoAoPlano(text, entry.snapshot, entry.shift);
+                    }
+                    txtResultado.setText(text.toString());
+                }).addOnFailureListener(error -> txtResultado.setText("Não foi possível carregar o plano da unidade."));
     }
 
     private void adicionarTurnoAoPlano(StringBuilder plano, DataSnapshot turnoSnap, String turno) {

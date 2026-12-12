@@ -16,6 +16,9 @@ import java.util.UUID;
 @Entity(tableName = "tarefas_preparo")
 @IgnoreExtraProperties
 public class TarefaPreparo {
+    private String unidadeId;
+    public String getUnidadeId() { return unidadeId; }
+    public void setUnidadeId(String unidadeId) { this.unidadeId = unidadeId; }
     
     @PrimaryKey
     @NonNull

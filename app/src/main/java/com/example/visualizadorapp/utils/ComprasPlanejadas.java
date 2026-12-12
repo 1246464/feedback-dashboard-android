@@ -48,13 +48,21 @@ public final class ComprasPlanejadas {
     }
     public static Map<String, Item> calcular(DataSnapshot planos, DataSnapshot estoque, DataSnapshot entregas,
                                             String unidadeId, String inicio, String fim) {
+        List<UnitPlanningReader.Plan> list = new ArrayList<>();
+        for (DataSnapshot day : planos.getChildren()) for (DataSnapshot shift : day.getChildren()) {
+            DataSnapshot plan = shift.child("unidades").child(unidadeId);
+            if (!plan.exists() && unidadeId.equals(texto(shift, "unidadeId"))) plan = shift;
+            list.add(new UnitPlanningReader.Plan(day.getKey(), shift.getKey(), plan));
+        }
+        return calcular(list, estoque, entregas, unidadeId, inicio, fim);
+    }
+    public static Map<String, Item> calcular(List<UnitPlanningReader.Plan> planos, DataSnapshot estoque, DataSnapshot entregas,
+                                            String unidadeId, String inicio, String fim) {
         if (unidadeId == null || unidadeId.isEmpty()) throw new IllegalArgumentException("Unidade obrigatória");
         Map<String, Item> itens = new LinkedHashMap<>();
-        for (DataSnapshot dia : planos.getChildren()) {
-            if (!dataValida(dia.getKey()) || dia.getKey().compareTo(inicio) < 0 || dia.getKey().compareTo(fim) > 0) continue;
-            for (DataSnapshot turno : dia.getChildren()) {
-                DataSnapshot plano = turno.child("unidades").child(unidadeId);
-                if (!plano.exists() && unidadeId.equals(texto(turno, "unidadeId"))) plano = turno;
+        for (UnitPlanningReader.Plan entry : planos) {
+            if (!dataValida(entry.date) || entry.date.compareTo(inicio) < 0 || entry.date.compareTo(fim) > 0) continue;
+            DataSnapshot plano = entry.snapshot;
                 if (!plano.exists() || Boolean.TRUE.equals(plano.child("fechado").getValue(Boolean.class))) continue;
                 for (DataSnapshot ingrediente : plano.child("itens").getChildren()) {
                     String nome = texto(ingrediente, "nome"), medida = texto(ingrediente, "unidade");
@@ -62,9 +70,8 @@ public final class ComprasPlanejadas {
                     Item i = item(itens, nome, medida);
                     double qtd = numero(ingrediente, "quantidadeSeparar");
                     if (Double.isNaN(qtd)) { i.revisar = true; continue; }
-                    i.demandas.add(new PlanejamentoInteligente.Demanda(dia.getKey(), qtd));
+                    i.demandas.add(new PlanejamentoInteligente.Demanda(entry.date, qtd));
                 }
-            }
         }
         for (DataSnapshot saldo : estoque.getChildren()) {
             if (!unidadeId.equals(texto(saldo, "unidadeId"))) continue;

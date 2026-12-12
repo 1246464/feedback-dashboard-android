@@ -12,6 +12,9 @@ import java.util.UUID;
 @Entity(tableName = "passagem_turno")
 @IgnoreExtraProperties
 public class PassagemTurno {
+    private String unidadeId;
+    public String getUnidadeId() { return unidadeId; }
+    public void setUnidadeId(String unidadeId) { this.unidadeId = unidadeId; }
     
     @PrimaryKey
     @NonNull

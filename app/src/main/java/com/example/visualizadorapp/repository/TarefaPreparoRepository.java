@@ -20,7 +20,7 @@ import java.util.List;
 public class TarefaPreparoRepository {
     private TarefaPreparoDao tarefaDao;
     private DatabaseReference firebaseRef;
-    private ChildEventListener firebaseListener;
+    private com.example.visualizadorapp.utils.ScopedCompanyCollection scopedCollection;
     
     public TarefaPreparoRepository(Application application) {
         AppDatabase db = AppDatabase.getDatabase(application);
@@ -30,10 +30,8 @@ public class TarefaPreparoRepository {
     }
 
     public void configurarEmpresa(String empresaId) {
-        if (firebaseRef != null && firebaseListener != null) {
-            firebaseRef.removeEventListener(firebaseListener);
-        }
-        firebaseListener = null;
+        if (scopedCollection != null) scopedCollection.close();
+        scopedCollection = null;
         if (empresaId == null || empresaId.trim().isEmpty()) {
             firebaseRef = null;
             return;
@@ -50,35 +48,21 @@ public class TarefaPreparoRepository {
     }
     
     private void syncFromFirebase() {
-        if (firebaseRef == null || firebaseListener != null) return;
-        firebaseListener = new ChildEventListener() {
-            @Override
-            public void onChildAdded(DataSnapshot snapshot, String previousChildName) {
-                salvarLocal(snapshot);
-            }
-
-            @Override
-            public void onChildChanged(DataSnapshot snapshot, String previousChildName) {
-                salvarLocal(snapshot);
-            }
-
-            @Override
-            public void onChildRemoved(DataSnapshot snapshot) {
+        if (firebaseRef == null || scopedCollection != null) return;
+        String company = firebaseRef.getParent().getKey();
+        scopedCollection = new com.example.visualizadorapp.utils.ScopedCompanyCollection(firebaseRef, company, "producao", rows -> {
+            tarefaDao.deleteAll();
+            for (DataSnapshot snapshot : rows) {
                 try {
-                    TarefaPreparo tarefa = snapshot.getValue(TarefaPreparo.class);
-                    if (tarefa != null) {
-                        tarefa.setId(snapshot.getKey());
-                        AppDatabase.databaseWriteExecutor.execute(() -> tarefaDao.delete(tarefa));
-                    }
-                } catch (Exception e) {
-                    Log.e("Repository", "Erro ao remover: " + e.getMessage());
+                    TarefaPreparo item = snapshot.getValue(TarefaPreparo.class);
+                    if (item == null) continue;
+                    item.setId(snapshot.getKey());
+                    tarefaDao.insert(item);
+                } catch (RuntimeException error) {
+                    android.util.Log.e("ScopedRepository", "Registro inválido: " + snapshot.getKey(), error);
                 }
             }
-
-            @Override public void onChildMoved(DataSnapshot snapshot, String previousChildName) {}
-            @Override public void onCancelled(DatabaseError error) {}
-        };
-        firebaseRef.addChildEventListener(firebaseListener);
+        });
     }
 
     private void salvarLocal(DataSnapshot snapshot) {
@@ -129,10 +113,14 @@ public class TarefaPreparoRepository {
         if (tarefa.getId() == null || tarefa.getId().isEmpty()) {
             tarefa.setId(java.util.UUID.randomUUID().toString());
         }
-        AppDatabase.databaseWriteExecutor.execute(() -> {
+        com.example.visualizadorapp.utils.ScopedCompanyCollection.requirePrimaryUnit("producao")
+                .addOnSuccessListener(unit -> AppDatabase.databaseWriteExecutor.execute(() -> {
+            if (tarefa.getUnidadeId() == null || tarefa.getUnidadeId().isEmpty()) {
+                tarefa.setUnidadeId(unit);
+            }
             tarefaDao.insert(tarefa);
             executarComFirebase(ref -> ref.child(tarefa.getId()).setValue(tarefa));
-        });
+        })).addOnFailureListener(error -> android.util.Log.e("ScopedRepository", "Não foi possível validar o cadastro na unidade", error));
     }
     
     public void update(TarefaPreparo tarefa) {
