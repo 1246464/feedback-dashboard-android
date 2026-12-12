@@ -1,7 +1,8 @@
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
 import { before, beforeEach, after, test } from 'node:test';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { ref, set, get, update, remove } from 'firebase/database';
+import { ref, set, get, update, remove, push } from 'firebase/database';
 
 let env;
 const company = 'stage1_company';
@@ -92,8 +93,14 @@ test('cadastro multipath não permite perfil comum na raiz e gestor na cópia', 
 });
 
 test('perfil próprio permite nome/token, mas não alterar aliases de autorização', async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    await update(ref(ctx.database()), Object.fromEntries(paths('owner').map(path =>
+      [path + '/permissoes', { usuarios: false, reservas: true }])));
+  });
   for (const path of paths('owner')) {
     await assertSucceeds(update(ref(db('owner'), path), { nome: 'Nome atualizado', fcmToken: 'test-token' }));
+    const saved = await get(ref(db('owner'), path));
+    assert.deepEqual(saved.child('permissoes').val(), { usuarios: false, reservas: true });
     for (const extra of [{ permissions: { estoque: true } }, { role: 'admin' },
       { unitAccess: { another: true } }, { unitId: 'another' }, { active: true }, { deleted: false }]) {
       await assertFails(update(ref(db('owner'), path), extra));
@@ -148,4 +155,28 @@ test('proprietário permanece imutável e administrador pode gerenciar a reserva
   await assertSucceeds(update(ref(db('admin'), `${reservationPath}/owned`), { statusReserva: 'UTILIZADA' }));
   await assertSucceeds(remove(ref(db('admin'), `${reservationPath}/owned`)));
   await assertSucceeds(set(ref(db('admin'), `${reservationPath}/managed`), reservation('other')));
+});
+
+
+test('dois clientes criam reservas independentes e acompanham mudança de status', async () => {
+  const firstClient = db('owner');
+  const secondClient = db('other');
+  const first = push(ref(firstClient, reservationPath));
+  const second = push(ref(secondClient, reservationPath));
+
+  await Promise.all([
+    assertSucceeds(set(first, reservation('owner'))),
+    assertSucceeds(set(second, reservation('other')))
+  ]);
+
+  assert.notEqual(first.key, second.key);
+  const before = await get(ref(secondClient, reservationPath));
+  assert.equal(before.child(first.key).child('userId').val(), 'owner');
+  assert.equal(before.child(second.key).child('userId').val(), 'other');
+  assert.equal(before.child('owned').child('statusReserva').val(), 'ATIVA');
+
+  await assertSucceeds(update(first, { statusReserva: 'CANCELADA' }));
+  const after = await get(ref(secondClient, reservationPath));
+  assert.equal(after.child(first.key).child('statusReserva').val(), 'CANCELADA');
+  assert.equal(after.child(second.key).child('statusReserva').val(), 'ATIVA');
 });

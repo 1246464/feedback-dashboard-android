@@ -1,233 +1,197 @@
 package com.example.visualizadorapp.repository;
 
 import android.app.Application;
+import android.util.Log;
+import androidx.annotation.NonNull;
 import androidx.lifecycle.LiveData;
+import androidx.lifecycle.MutableLiveData;
+import androidx.lifecycle.Transformations;
+
 import com.example.visualizadorapp.database.AppDatabase;
 import com.example.visualizadorapp.database.ReservaDao;
 import com.example.visualizadorapp.model.Reserva;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
-import com.google.firebase.database.*;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseError;
+import com.google.firebase.database.DatabaseReference;
+import com.google.firebase.database.MutableData;
+import com.google.firebase.database.Transaction;
+import com.google.firebase.database.ValueEventListener;
+
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public class ReservaRepository {
-    private ReservaDao reservaDao;
-    private DatabaseReference firebaseRef;
-    private ValueEventListener firebaseListener;
-    
+    private static final String TAG = "ReservaRepository";
+    private final AppDatabase database;
+    private final ReservaDao reservaDao;
+    private final String uid;
+    private final MutableLiveData<String> empresa = new MutableLiveData<>();
+    private volatile DatabaseReference reservasRef;
+    private ValueEventListener listener;
+    private boolean closed;
+
     public ReservaRepository(Application application) {
-        AppDatabase database = AppDatabase.getDatabase(application);
+        database = AppDatabase.getDatabase(application);
         reservaDao = database.reservaDao();
-        firebaseRef = null;
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        uid = user == null ? null : user.getUid();
         EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(this::configurarEmpresa);
     }
 
-    public void configurarEmpresa(String empresaId) {
-        if (firebaseRef != null && firebaseListener != null) {
-            firebaseRef.removeEventListener(firebaseListener);
-        }
-        firebaseListener = null;
-        if (empresaId == null || empresaId.trim().isEmpty()) {
-            firebaseRef = null;
-            return;
-        }
-        firebaseRef = criarRefEmpresa(empresaId);
-        syncFromFirebase();
+    private boolean usuarioAtual() {
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        return user != null && user.getUid().equals(uid);
     }
 
-    private DatabaseReference criarRefEmpresa(String empresaId) {
-        return FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL)
-                .getReference(FirebaseConstants.NODE_EMPRESAS)
-                .child(EmpresaContext.normalizarEmpresaId(empresaId))
-                .child(FirebaseConstants.NODE_RESERVAS);
-    }
-    
-    // LiveData operations
-    public LiveData<List<Reserva>> getAllReservas() {
-        return reservaDao.getAllReservas();
-    }
-    
-    public LiveData<List<Reserva>> getReservasByUser(String userId) {
-        return reservaDao.getReservasByUser(userId);
-    }
-    
-    public LiveData<List<Reserva>> getReservasByData(String data) {
-        return reservaDao.getReservasByData(data);
-    }
-    
-    public LiveData<Reserva> getReservaAtiva(String data, String userId) {
-        return reservaDao.getReservaAtiva(data, userId);
-    }
-    
-    public LiveData<List<Reserva>> getReservasByStatus(String status) {
-        return reservaDao.getReservasByStatus(status);
-    }
-    
-    public LiveData<Integer> getCountReservasAtivasByData(String data) {
-        return reservaDao.getCountReservasAtivasByData(data);
-    }
-    
-    // Insert/Update/Delete operations
-    public void insert(Reserva reserva, OnSuccessListener listener) {
-        AppDatabase.databaseWriteExecutor.execute(() -> {
-            try {
-                // 1. Salva no banco local (Room) primeiro
-                long id = reservaDao.insert(reserva);
-                reserva.setId((int) id);
+    private void configurarEmpresa(String empresaId) {
+        if (closed || empresaId == null || !usuarioAtual()) return;
 
-                // 2. Salva no Firebase usando o caminho correto: reservas/DATA/ID
-                // O "reserva.getData()" deve retornar algo como "2026-05-08"
-                if (reserva.getData() != null) {
-                    executarComFirebase(ref -> ref.child(reserva.getData())
-                            .child(String.valueOf(id))
-                            .setValue(reserva)
-                            .addOnSuccessListener(aVoid -> {
-                                if (listener != null) listener.onSuccess();
-                            })
-                            .addOnFailureListener(e -> {
-                                android.util.Log.e("FirebaseError", "Erro ao sincronizar reserva: " + e.getMessage());
-                            }));
-                } else {
-                    android.util.Log.e("ReservaRepository", "Data da reserva é nula");
-                    if (listener != null) listener.onSuccess();
-                }
-            } catch (Exception e) {
-                android.util.Log.e("ReservaRepository", "Erro ao inserir reserva: " + e.getMessage(), e);
-            }
-        });
-    }
-    
-    public void update(Reserva reserva) {
-        AppDatabase.databaseWriteExecutor.execute(() -> {
-            try {
-                reservaDao.update(reserva);
-                // Sync to Firebase com caminho correto
-                if (reserva.getData() != null) {
-                    executarComFirebase(ref -> ref.child(reserva.getData())
-                            .child(String.valueOf(reserva.getId()))
-                            .setValue(reserva)
-                            .addOnFailureListener(e -> {
-                                android.util.Log.e("FirebaseError", "Erro ao atualizar reserva: " + e.getMessage());
-                            }));
-                }
-            } catch (Exception e) {
-                android.util.Log.e("ReservaRepository", "Erro ao atualizar reserva: " + e.getMessage(), e);
-            }
-        });
-    }
-    
-    public void delete(Reserva reserva) {
-        AppDatabase.databaseWriteExecutor.execute(() -> {
-            try {
-                reservaDao.delete(reserva);
-                // Delete from Firebase com caminho correto
-                if (reserva.getData() != null) {
-                    executarComFirebase(ref -> ref.child(reserva.getData())
-                            .child(String.valueOf(reserva.getId()))
-                            .removeValue()
-                            .addOnFailureListener(e -> {
-                                android.util.Log.e("FirebaseError", "Erro ao deletar reserva: " + e.getMessage());
-                            }));
-                }
-            } catch (Exception e) {
-                android.util.Log.e("ReservaRepository", "Erro ao deletar reserva: " + e.getMessage(), e);
-            }
-        });
-    }
-    
-    public void updateStatus(int id, String status) {
-        AppDatabase.databaseWriteExecutor.execute(() -> {
-            try {
-                Reserva reserva = reservaDao.getReservaByIdSync(id);
-                reservaDao.updateStatus(id, status);
-                if (reserva != null && reserva.getData() != null) {
-                    executarComFirebase(ref -> ref.child(reserva.getData())
-                            .child(String.valueOf(id))
-                            .child("statusReserva")
-                            .setValue(status)
-                            .addOnFailureListener(e -> android.util.Log.e(
-                                    "FirebaseError",
-                                    "Erro ao atualizar status da reserva: " + e.getMessage())));
-                }
-            } catch (Exception e) {
-                android.util.Log.e("ReservaRepository", "Erro ao atualizar status: " + e.getMessage(), e);
-            }
-        });
-    }
-    
-    // Sync operations
-    private void syncFromFirebase() {
-        if (firebaseRef == null || firebaseListener != null) return;
-        firebaseListener = new ValueEventListener() {
+        DatabaseReference ref = FirebaseConstants.empresasRef()
+                .child(empresaId).child(FirebaseConstants.NODE_RESERVAS);
+        reservasRef = ref;
+        empresa.setValue(empresaId);
+
+        listener = new ValueEventListener() {
             @Override
-            public void onDataChange(DataSnapshot snapshot) {
-                AppDatabase.databaseWriteExecutor.execute(() -> {
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                if (reservasRef != ref || !usuarioAtual()) return;
+                List<Reserva> reservas = lerReservas(empresaId, snapshot);
+                database.getTransactionExecutor().execute(() -> {
+                    if (reservasRef != ref || !usuarioAtual()) return;
                     try {
-                        reservaDao.deleteAll();
-                        // Firebase structure: reservas/{data}/{id}/{fields}
-                        for (DataSnapshot dateSnap : snapshot.getChildren()) {
-                            for (DataSnapshot reservaSnap : dateSnap.getChildren()) {
-                                try {
-                                    if (reservaSnap.getValue() instanceof java.util.List) {
-                                        android.util.Log.w("ReservaRepository",
-                                            "Ignorando reserva com formato incorreto: " + reservaSnap.getKey());
-                                        continue;
-                                    }
-                                    Reserva reserva = reservaSnap.getValue(Reserva.class);
-                                    if (reserva != null && reserva.getUserId() != null &&
-                                        reserva.getData() != null) {
-                                        reservaDao.insert(reserva);
-                                    } else {
-                                        android.util.Log.w("ReservaRepository",
-                                            "Ignorando reserva inválida do Firebase: " + reservaSnap.getKey());
-                                    }
-                                } catch (Exception e) {
-                                    android.util.Log.e("ReservaRepository",
-                                        "Erro ao processar reserva do Firebase: " + e.getMessage(), e);
-                                }
-                            }
-                        }
-                    } catch (Exception e) {
-                        android.util.Log.e("ReservaRepository", 
-                            "Erro geral ao sincronizar do Firebase: " + e.getMessage(), e);
+                        reservaDao.applySnapshot(empresaId, reservas);
+                    } catch (RuntimeException e) {
+                        Log.e(TAG, "Erro ao atualizar o cache de reservas", e);
                     }
                 });
             }
-            
+
             @Override
-            public void onCancelled(DatabaseError error) {
-                android.util.Log.e("ReservaRepository", 
-                    "Erro ao sincronizar Firebase: " + error.getMessage());
+            public void onCancelled(@NonNull DatabaseError error) {
+                if (reservasRef != ref) return;
+                reservasRef = null;
+                empresa.setValue(null);
+                Log.w(TAG, "Sincronização de reservas interrompida", error.toException());
             }
         };
-        firebaseRef.addValueEventListener(firebaseListener);
-    }
-    
-    public void deleteOlderThan(String data) {
-        AppDatabase.databaseWriteExecutor.execute(() -> {
-            reservaDao.deleteOlderThan(data);
-        });
+        ref.addValueEventListener(listener);
     }
 
-    private void executarComFirebase(RefAction action) {
-        DatabaseReference refAtual = firebaseRef;
-        if (refAtual != null) {
-            action.execute(refAtual);
+    private static List<Reserva> lerReservas(String empresaId, DataSnapshot snapshot) {
+        List<Reserva> reservas = new ArrayList<>();
+        for (DataSnapshot dia : snapshot.getChildren()) {
+            for (DataSnapshot registro : dia.getChildren()) {
+                try {
+                    Reserva reserva = registro.getValue(Reserva.class);
+                    if (reserva != null && reserva.getUserId() != null) {
+                        // A chave e a data do caminho são a identidade, inclusive para registros antigos.
+                        reserva.setId(0);
+                        reserva.setData(dia.getKey());
+                        reserva.setEmpresaId(empresaId);
+                        reserva.setFirebaseKey(registro.getKey());
+                        reservas.add(reserva);
+                    }
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "Reserva ignorada por formato inválido", e);
+                }
+            }
+        }
+        return reservas;
+    }
+
+    public LiveData<List<Reserva>> getAllReservas() {
+        return Transformations.switchMap(empresa, id -> id == null
+                ? new MutableLiveData<>(Collections.emptyList()) : reservaDao.getAllReservas(id));
+    }
+
+    public LiveData<List<Reserva>> getReservasByUser(String userId) {
+        return Transformations.switchMap(empresa, id -> id == null
+                ? new MutableLiveData<>(Collections.emptyList()) : reservaDao.getReservasByUser(id, userId));
+    }
+
+    public LiveData<List<Reserva>> getReservasByData(String data) {
+        return Transformations.switchMap(empresa, id -> id == null
+                ? new MutableLiveData<>(Collections.emptyList()) : reservaDao.getReservasByData(id, data));
+    }
+
+    public LiveData<Reserva> getReservaAtiva(String data, String userId) {
+        return Transformations.switchMap(empresa, id -> id == null
+                ? new MutableLiveData<>((Reserva) null) : reservaDao.getReservaAtiva(id, data, userId));
+    }
+
+    public LiveData<List<Reserva>> getReservasByStatus(String status) {
+        return Transformations.switchMap(empresa, id -> id == null
+                ? new MutableLiveData<>(Collections.emptyList()) : reservaDao.getReservasByStatus(id, status));
+    }
+
+    public LiveData<Integer> getCountReservasAtivasByData(String data) {
+        return Transformations.switchMap(empresa, id -> id == null
+                ? new MutableLiveData<>(0) : reservaDao.getCountReservasAtivasByData(id, data));
+    }
+
+    public void insert(Reserva reserva, Resultado callback) {
+        DatabaseReference ref = reservasRef;
+        if (ref == null || !usuarioAtual() || !uid.equals(reserva.getUserId()) || reserva.getData() == null) {
+            callback.onComplete("Não foi possível enviar a reserva. Verifique sua sessão e tente novamente.");
             return;
         }
-        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(empresaId -> {
-            if (empresaId == null || empresaId.trim().isEmpty()) return;
-            configurarEmpresa(empresaId);
-            DatabaseReference refCarregada = firebaseRef;
-            if (refCarregada != null) action.execute(refCarregada);
+        DatabaseReference dia = ref.child(reserva.getData());
+        DatabaseReference registro = reserva.getFirebaseKey() == null
+                ? dia.push() : dia.child(reserva.getFirebaseKey());
+        reserva.setFirebaseKey(registro.getKey());
+        registro.setValue(reserva).addOnCompleteListener(task -> {
+            if (!task.isSuccessful()) Log.w(TAG, "Erro ao salvar reserva", task.getException());
+            callback.onComplete(task.isSuccessful() ? null : "Não foi possível salvar a reserva.");
         });
     }
 
-    private interface RefAction {
-        void execute(DatabaseReference ref);
+    public void updateStatus(Reserva reserva, String status, Resultado callback) {
+        DatabaseReference ref = reservasRef;
+        if (ref == null || !usuarioAtual() || reserva == null || reserva.getFirebaseKey() == null
+                || !ref.getParent().getKey().equals(reserva.getEmpresaId())) {
+            callback.onComplete("Reserva indisponível. Atualize a lista e tente novamente.");
+            return;
+        }
+        ref.child(reserva.getData()).child(reserva.getFirebaseKey()).child("statusReserva")
+                .runTransaction(new Transaction.Handler() {
+                    @NonNull
+                    @Override
+                    public Transaction.Result doTransaction(@NonNull MutableData current) {
+                        Object atual = current.getValue();
+                        if ("ATIVA".equals(atual)) {
+                            current.setValue(status);
+                        } else if (atual != null && !status.equals(atual)) {
+                            return Transaction.abort();
+                        }
+                        // Um valor ainda não carregado é comparado com a versão do servidor.
+                        return Transaction.success(current);
+                    }
+
+                    @Override
+                    public void onComplete(DatabaseError error, boolean committed, DataSnapshot snapshot) {
+                        if (error != null) Log.w(TAG, "Erro ao mudar status da reserva", error.toException());
+                        boolean confirmado = error == null && committed && snapshot != null
+                                && status.equals(snapshot.getValue());
+                        callback.onComplete(confirmado ? null : "Não foi possível alterar a reserva. Atualize a lista.");
+                    }
+                }, false);
     }
-    
-    public interface OnSuccessListener {
-        void onSuccess();
+
+    public void close() {
+        closed = true;
+        DatabaseReference ref = reservasRef;
+        reservasRef = null;
+        if (ref != null && listener != null) {
+            ref.removeEventListener(listener);
+        }
+    }
+
+    public interface Resultado {
+        void onComplete(String erro);
     }
 }

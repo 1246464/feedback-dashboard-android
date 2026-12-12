@@ -62,6 +62,7 @@ public class ReservaActivity extends AppCompatActivity {
     private TextView txtInfoReserva;
     private String dataRef;
     private String plantaoRef;
+    private String turnoReservaEmEnvio;
     private boolean dadosCarregados = false;
 
     @Override
@@ -121,7 +122,6 @@ public class ReservaActivity extends AppCompatActivity {
                 plantaoUsuario = snapshot.child("plantao").getValue(String.class);
                 empresaIdAtual = EmpresaContext.normalizarEmpresaId(snapshot.child("empresaId").getValue(String.class));
                 cardapioViewModel.configurarEmpresa(empresaIdAtual);
-                reservaViewModel.configurarEmpresa(empresaIdAtual);
                 loadCardapio();
 
                 // 2. Após dados do usuário, carrega referência de plantão para cálculo 12x36
@@ -174,8 +174,12 @@ public class ReservaActivity extends AppCompatActivity {
         if (reservaAlmoco != null || reservaJanta != null) {
             cardMinhasReservas.setVisibility(View.VISIBLE);
             StringBuilder sb = new StringBuilder("Suas Reservas para hoje:\n");
-            if (reservaAlmoco != null) sb.append("• Almoço ✅ (Confirmado)\n");
-            if (reservaJanta != null) sb.append("• Jantar ✅ (Confirmado)");
+            if (reservaAlmoco != null) {
+                sb.append("• Almoço").append(statusExibido(TurnoUtil.TURNO_ALMOCO)).append("\n");
+            }
+            if (reservaJanta != null) {
+                sb.append("• Jantar").append(statusExibido(TurnoUtil.TURNO_JANTA));
+            }
             txtReservaAtiva.setText(sb.toString().trim());
         } else {
             cardMinhasReservas.setVisibility(View.GONE);
@@ -186,8 +190,12 @@ public class ReservaActivity extends AppCompatActivity {
             String h = horarioUsuario.trim();
             boolean isNoite = h.equals("18:00-06:00") || h.equalsIgnoreCase("NOITE");
             boolean podeAindaReservar = isNoite ? (reservaJanta == null) : (reservaAlmoco == null);
-            btnReservar.setEnabled(podeAindaReservar);
+            btnReservar.setEnabled(podeAindaReservar && turnoReservaEmEnvio == null);
         }
+    }
+
+    private String statusExibido(String turno) {
+        return turno.equals(turnoReservaEmEnvio) ? " (aguardando confirmação)" : " ✅ (Confirmado)";
     }
 
     private void loadCardapio() {
@@ -280,6 +288,10 @@ public class ReservaActivity extends AppCompatActivity {
             .setTitle("Confirmar Reserva")
             .setMessage("Deseja confirmar sua reserva para o " + turno + "?\n⏰ Válida até às " + TurnoUtil.getHoraLimiteRetirada(turno))
             .setPositiveButton("Sim, Reservar", (dialog, which) -> {
+                if (turnoReservaEmEnvio != null) return;
+                turnoReservaEmEnvio = turno;
+                atualizarInterfaceReservas();
+
                 Reserva r = new Reserva();
                 r.setUserId(user.getUid());
                 r.setData(dataHoje);
@@ -290,9 +302,16 @@ public class ReservaActivity extends AppCompatActivity {
                 r.setEscolhaPrato(escolhaUsuario != null ? escolhaUsuario : "Padrão");
                 r.setObservacao(edtObservacao.getText().toString());
                 
-                reservaViewModel.insert(r, () -> {
+                reservaViewModel.insert(r, erro -> {
+                    turnoReservaEmEnvio = null;
                     FirebaseUser usuarioAtual = mAuth.getCurrentUser();
-                    if (usuarioAtual == null || !user.getUid().equals(usuarioAtual.getUid())) return;
+                    if (isDestroyed() || isFinishing() || usuarioAtual == null
+                            || !user.getUid().equals(usuarioAtual.getUid())) return;
+                    atualizarInterfaceReservas();
+                    if (erro != null) {
+                        Toast.makeText(this, erro, Toast.LENGTH_LONG).show();
+                        return;
+                    }
                     Toast.makeText(this, "✅ Reserva concluída com sucesso!", Toast.LENGTH_SHORT).show();
                     edtObservacao.setText("");
                     NotificationHelper.notificarNovaReserva(this, "Confirmação", turno, "Sua reserva está garantida.");
@@ -388,8 +407,13 @@ public class ReservaActivity extends AppCompatActivity {
             .setTitle("Qual reserva deseja cancelar?")
             .setItems(opcoes, (d, which) -> {
                 Reserva paraCancelar = (opcoes[which].contains("Almoço")) ? reservaAlmoco : reservaJanta;
-                reservaViewModel.updateStatus(paraCancelar.getId(), "CANCELADA");
-                Toast.makeText(this, "Reserva cancelada.", Toast.LENGTH_SHORT).show();
+                btnCancelarReserva.setEnabled(false);
+                reservaViewModel.updateStatus(paraCancelar, "CANCELADA", erro -> {
+                    if (isDestroyed() || isFinishing()) return;
+                    btnCancelarReserva.setEnabled(true);
+                    Toast.makeText(this, erro == null ? "Reserva cancelada." : erro,
+                            Toast.LENGTH_SHORT).show();
+                });
             })
             .setNegativeButton("Voltar", null)
             .show();

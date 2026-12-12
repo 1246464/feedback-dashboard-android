@@ -9,8 +9,8 @@ import com.example.visualizadorapp.repository.ReservaRepository;
 import java.util.List;
 
 public class ReservaViewModel extends AndroidViewModel {
-    private ReservaRepository repository;
-    private LiveData<List<Reserva>> allReservas;
+    private final ReservaRepository repository;
+    private final LiveData<List<Reserva>> allReservas;
     
     public ReservaViewModel(@NonNull Application application) {
         super(application);
@@ -22,10 +22,7 @@ public class ReservaViewModel extends AndroidViewModel {
         return allReservas;
     }
 
-    public void configurarEmpresa(String empresaId) {
-        repository.configurarEmpresa(empresaId);
-    }
-    
+
     public LiveData<List<Reserva>> getReservasByUser(String userId) {
         return repository.getReservasByUser(userId);
     }
@@ -46,23 +43,16 @@ public class ReservaViewModel extends AndroidViewModel {
         return repository.getCountReservasAtivasByData(data);
     }
     
-    public void insert(Reserva reserva, ReservaRepository.OnSuccessListener listener) {
-        repository.insert(reserva, listener);
+    public void insert(Reserva reserva, ReservaRepository.Resultado callback) {
+        repository.insert(reserva, callback);
     }
-    
-    public void update(Reserva reserva) {
-        repository.update(reserva);
+
+    public void updateStatus(Reserva reserva, String status, ReservaRepository.Resultado callback) {
+        repository.updateStatus(reserva, status, callback);
     }
-    
-    public void delete(Reserva reserva) {
-        repository.delete(reserva);
-    }
-    
-    public void updateStatus(int id, String status) {
-        repository.updateStatus(id, status);
-    }
-    
-    public void deleteOlderThan(String data) {
-        repository.deleteOlderThan(data);
+
+    @Override
+    protected void onCleared() {
+        repository.close();
     }
 }

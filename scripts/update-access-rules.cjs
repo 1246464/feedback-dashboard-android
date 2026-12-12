@@ -86,6 +86,13 @@ for (const node of [r.usuarios.$uid, r.funcionarios.$uid]) {
 for (const node of [company.usuarios.$uid, company.funcionarios.$uid]) {
   node['.read'] = `auth != null && (auth.uid === $uid || ((${active}) && ${manager} && ${permission('usuarios')}))`;
 }
+// Leaf writes preserve the permission maps during a personal profile edit.
+const ownProfile = "auth != null && auth.uid === $uid && data.parent().exists() && root.child('usuarios').child($uid).child('ativo').val() === true && root.child('usuarios').child($uid).child('excluido').val() !== true";
+const ownCompanyProfile = ownProfile + " && root.child('usuarios').child($uid).child('empresaId').val() === $empresaId && data.parent().child('empresaId').val() === $empresaId";
+for (const [node, owner] of [[r.usuarios.$uid, ownProfile], [company.usuarios.$uid, ownCompanyProfile]]) {
+  node.nome = {'.write': owner + ' && newData.isString()'};
+  node.fcmToken = {'.write': owner + ' && (!newData.exists() || newData.isString())'};
+}
 function gate(node, expression) {
   const suffix = ` && (${expression})`;
   if (!node['.write'].endsWith(suffix)) node['.write'] = `(${node['.write']})` + suffix;
