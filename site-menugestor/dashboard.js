@@ -5124,7 +5124,7 @@ function normalizeRole(userData) {
     lider_cozinha: "Líder de Cozinha", auxiliar: "Auxiliar de Cozinha",
     usuario_comum: "Usuário"
   };
-  return employeeRoles.find((role) => slugify(role) === label) || aliases[label] || "Usuário";
+  return employeeRoles.find((role) => slugify(role) === label) || (Object.hasOwn(aliases, label) ? aliases[label] : "Usuário");
 }
 
 function formatLastAccess(userData) {
