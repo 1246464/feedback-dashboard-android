@@ -652,10 +652,10 @@ function user(name, email, role, unit, active, lastAccess) {
 }
 
 function normalizeUserRecord(item, fallbackUnit = null) {
-  const role = normalizeRole(item) || item.role || item.cargo || "Usuário comum";
+  const role = normalizeRole(item);
   const unitName = item.unidadeNome || item.unit || item.unidade || fallbackUnit?.nome || "Matriz";
   const unitId = item.unidadeId || item.unitId || fallbackUnit?.id || "";
-  const isFuncionario = item.funcionario !== false && role !== "Usuário comum";
+  const isFuncionario = item.funcionario !== false && role !== "Usuário";
   return {
     id: item.id || item.uid || slugify(item.email || item.nome || `${role}_${Date.now()}`),
     name: item.nome || item.name || item.email || "Usuário",
@@ -672,8 +672,8 @@ function normalizeUserRecord(item, fallbackUnit = null) {
     joinedAt: Number(item.dataAdmissao || item.dataRegistro || 0),
     shift: item.turno || item.shift || "Não informado",
     funcionario: isFuncionario,
-    horario: item.horario || (role === "Cozinheiro" ? "18:00-06:00" : "07:00-17:00"),
-    plantao: item.plantao || (role === "Cozinheiro" ? "Plantão A" : "Plantão B"),
+    horario: item.horario || item.turno || "",
+    plantao: item.plantao || "",
     permissions: { ...buildUserPermissions(role), ...(item.permissions || {}), ...(item.permissoes || {}) },
     unitAccess: { ...(unitId ? { [unitId]: true } : {}), ...(item.unitAccess || item.unidadesAcesso || {}) },
     deleted: item.excluido === true || item.deleted === true,
@@ -1899,11 +1899,17 @@ function isMenuInSevenDayWindow(menu) {
 }
 
 function canUserSeeMenu(userData, menu) {
-  if (!userData?.active || userData.funcionario === false || userData.role === "Usuário comum") return false;
-  if (menu?.unidadeId && userData.unidadeId && menu.unidadeId !== userData.unidadeId) return false;
-  if (menu?.unidadeNome && userData.unit && menu.unidadeNome !== "Todas" && menu.unidadeNome !== userData.unit) return false;
+  if (!userData?.active || userData.deleted || userData.funcionario === false
+      || ["Usuário", "Usuário comum"].includes(userData.role)) return false;
+  const gestor = ["Gerente", "Administrador"].includes(userData.role);
+  const unit = menu?.unidadeId;
+  if (!gestor && unit && unit !== "todas"
+      && unit !== userData.unitId && unit !== userData.unidadeId && userData.unitAccess?.[unit] !== true) return false;
+  if (!gestor && !unit && menu?.unidadeNome && menu.unidadeNome !== "Todas" && menu.unidadeNome !== userData.unit) return false;
 
   const turno = normalizeTurno(menu?.turno);
+  if (gestor) return isMenuInSevenDayWindow(menu);
+  if (!userData.horario) return false;
   const horario = normalizeHorario(userData.horario);
   const turnoOk = (horario === "18:00-06:00" && turno === "NOITE")
     || ((horario === "06:00-18:00" || horario === "07:00-17:00") && turno === "TARDE");
@@ -1931,11 +1937,13 @@ function getFilteredMenus() {
 }
 
 function getMenuReach(menu) {
-  if (!menu) return { users: [], topics: [] };
+  if (!menu) return { users: [] };
   const filters = dashboardFilters.cardapios;
   const users = currentData.users.filter((userData) => {
-    if (filters.unidade !== "todas" && userData.unidadeId && userData.unidadeId !== filters.unidade) return false;
-    if (filters.unidade !== "todas" && !userData.unidadeId) {
+    const unitId = userData.unitId || userData.unidadeId;
+    if (filters.unidade !== "todas" && unitId && unitId !== filters.unidade
+        && userData.unitAccess?.[filters.unidade] !== true) return false;
+    if (filters.unidade !== "todas" && !unitId) {
       const unit = currentData.units.find((item) => item.id === filters.unidade);
       if (unit && userData.unit !== unit.nome) return false;
     }
@@ -1943,14 +1951,7 @@ function getMenuReach(menu) {
     return userData.permissions?.notificacoes !== false
       && userData.permissions?.cardapios !== false && canUserSeeMenu(userData, menu);
   });
-  const empresaTopic = `empresa_${slugify(currentEmpresaId)}`;
-  const unitTopic = menu.unidadeId || filters.unidade;
-  const topics = [
-    unitTopic && unitTopic !== "todas" ? `${empresaTopic}_unidade_${slugify(unitTopic)}` : `${empresaTopic}_todos`,
-    `${empresaTopic}_turno_${slugify(normalizeTurno(menu.turno))}`
-  ];
-  if (filters.cargo !== "todos") topics.push(`${empresaTopic}_cargo_${slugify(filters.cargo)}`);
-  return { users, topics: Array.from(new Set(topics)) };
+  return { users };
 }
 
 function daysUntil(value) {
@@ -2915,7 +2916,6 @@ function renderCardapios() {
         ["Refeições previstas", estimate.total],
         ["Origem da demanda", estimate.origem],
         ["Funcionários no alcance", selectedReach.users.length],
-        ["Tópicos preparados", selectedReach.topics.join(", ") || "Sem tópico"],
         ["Status", selected.status || "Sem registro"]
       ], ["Editar", "Duplicar", "Publicar"])}
     </section>
@@ -2928,7 +2928,7 @@ function renderCardapios() {
         return `<tr class="${isSelected("cardapioRotativo", id, index) ? "selected" : ""}" data-row-type="cardapioRotativo" data-row-id="${escapeHtml(id)}"><td>${escapeHtml(item.proxima || "-")}</td><td><strong>${escapeHtml(item.data || "-")}</strong></td><td>${escapeHtml(item.proteina || "-")}</td><td>${escapeHtml(item.proteinaPaciente || "-")}</td><td>${escapeHtml(item.guarnicao || "-")}</td><td>${escapeHtml(item.guarnicaoPaciente || item.guarnicao || "-")}</td><td>${escapeHtml(item.salada || "-")}</td><td>${escapeHtml(item.sobremesaLocal || "-")}</td><td>${escapeHtml(item.sobremesaJacira || "-")}</td><td><div class="row-actions"><button class="small-action" type="button" data-apply-rotation="${escapeHtml(id)}">Aplicar</button><button class="icon-menu" type="button" data-edit-rotation="${escapeHtml(id)}" aria-label="Editar linha rotativa">⋮</button></div></td></tr>`;
       })
     ) : emptyState("Rotativo vazio", "Cadastre a primeira combinação para reutilizá-la no planejamento."), '<button class="secondary-button" type="button" data-action="nova-rotacao">Nova linha</button>')}
-    ${panel("Prévia de notificação", "Funcionários que receberiam aviso ao publicar este cardápio", `
+    ${panel("Prévia de notificação", "Funcionários elegíveis pelos filtros, escala e permissões", `
       <div class="notification-preview">
         ${selectedReach.users.slice(0, 8).map((item) => entity(item.name, `${item.role} · ${item.unit} · ${item.horario || "sem turno"}`, initials(item.name))).join("") || '<p class="muted">Nenhum funcionário ativo combina com os filtros atuais.</p>'}
       </div>
@@ -5118,13 +5118,13 @@ function toggle(title, subtitle, on) {
 }
 
 function normalizeRole(userData) {
-  const raw = String(userData.cargo || userData.tipo || userData.papel || "").trim().toUpperCase();
-  if (raw.includes("ADMIN") || raw.includes("GERENTE")) return "Administrador";
-  if (raw.includes("TECNICA") || raw.includes("TÉCNICA")) return "Técnica";
-  if (raw.includes("ESTOQUISTA")) return "Estoquista";
-  if (raw.includes("COZIN")) return "Cozinheiro";
-  if (raw.includes("AUXILIAR")) return "Auxiliar";
-  return "Usuário comum";
+  const label = slugify(userData.cargo || userData.role || userData.tipo || userData.papel);
+  const aliases = {
+    admin: "Gerente", administrador: "Gerente", tecnica: "Técnica em Nutrição",
+    lider_cozinha: "Líder de Cozinha", auxiliar: "Auxiliar de Cozinha",
+    usuario_comum: "Usuário"
+  };
+  return employeeRoles.find((role) => slugify(role) === label) || aliases[label] || "Usuário";
 }
 
 function formatLastAccess(userData) {

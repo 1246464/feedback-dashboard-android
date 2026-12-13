@@ -4,23 +4,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('site-menugestor/dashboard.js','utf8');
-function context(extra={}) {
-  const c={...extra}; vm.createContext(c);
-  for(const name of ['normalizeRole','buildUserPermissions','normalizeUserRecord','slugify']) {
-    const match = source.match(new RegExp('(?:async )?function '+name+'\\('));
-    const start = match.index;
-    const tail=source.slice(start+match[0].length);
-    const next=tail.search(/\n(?:async )?function /);
-    vm.runInContext(source.slice(start,start+match[0].length+next),c);
-  }
-  return c;
-}
-test('AUDIT: normalização perde cargo de copeira, médico e líder',()=>{
-  const c=context();
-  assert.equal(c.normalizeRole({cargo:'Copeira'}),'Usuário comum');
-  assert.equal(c.normalizeRole({cargo:'Médico'}),'Usuário comum');
-  assert.equal(c.normalizeRole({cargo:'Líder de Cozinha'}),'Cozinheiro');
-});
 test('AUDIT: o salvamento de duas unidades usa a mesma chave de cardápio',async()=>{
   // Execute the real saveMenuPlan with fake Firebase and a minimal form.
   const start=source.indexOf('async function saveMenuPlan(');

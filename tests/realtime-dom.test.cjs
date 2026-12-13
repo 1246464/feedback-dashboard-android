@@ -81,10 +81,12 @@ test('prévia de cardápio respeita horário, plantão, referência e opção de
         canUserSeeMenu(usuario, domingo), canUserSeeMenu(usuario, segunda),
         canUserSeeMenu(usuario, { ...domingo, turno: "Jantar" }),
         canUserSeeMenu(cincoPorDois, domingo), canUserSeeMenu(cincoPorDois, segunda),
-        getMenuReach(domingo).users.length
+        getMenuReach(domingo).users.length,
+        normalizeRole({ cargo: "Copeira" }), normalizeRole({ cargo: "Médico" }),
+        normalizeRole({ cargo: "Líder de Cozinha" })
       ]);
     })()`);
-    assert.deepEqual(JSON.parse(result), ['B', '06:00-18:00', true, false, false, false, true, 0]);
+    assert.deepEqual(JSON.parse(result), ['B', '06:00-18:00', true, false, false, false, true, 0, 'Copeira', 'Médico', 'Líder de Cozinha']);
     assert.deepEqual(h.errors, []);
   } finally { h.dom.window.close(); }
 });
