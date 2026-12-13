@@ -1348,29 +1348,21 @@ function currentAuthUser() {
   }
 }
 
-async function createAuthUserWithoutChangingSession(email, password) {
+async function callAccountFunction(name, data) {
   await initFirebase();
-  const appName = `employeeCreator_${Date.now()}`;
-  const secondaryApp = firebase.initializeApp(firebaseConfig, appName);
-  let createdUser = null;
-  try {
-    const result = await secondaryApp.auth().createUserWithEmailAndPassword(email, password);
-    createdUser = result.user;
-    return {
-      uid: createdUser.uid,
-      async complete() {
-        await secondaryApp.auth().signOut();
-        await secondaryApp.delete();
-      },
-      async rollback() {
-        await createdUser.delete();
-        await secondaryApp.delete();
-      }
-    };
-  } catch (error) {
-    await secondaryApp.delete().catch(() => {});
-    throw error;
+  const user = currentAuthUser();
+  if (!user) throw new Error("Entre novamente para continuar.");
+  const token = await user.getIdToken();
+  const response = await fetch(`https://us-central1-${firebaseConfig.projectId}.cloudfunctions.net/${name}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ data })
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload.result) {
+    throw new Error(payload.error?.message || "Não foi possível confirmar a operação de conta.");
   }
+  return payload.result;
 }
 
 async function saveEmployeeForm(form) {
@@ -1385,12 +1377,18 @@ async function saveEmployeeForm(form) {
   if (!existing && currentData.users.some((item) => item.email.toLowerCase() === email)) throw new Error("Já existe uma conta com este e-mail.");
 
   let uid = existing?.id;
-  let authCreation = null;
   if (!uid) {
     if (isDemoMode()) uid = `demo_user_${Date.now()}`;
     else {
-      authCreation = await createAuthUserWithoutChangingSession(email, String(data.get("password") || ""));
-      uid = authCreation.uid;
+      form.dataset.operationId ||= crypto.randomUUID();
+      ({ uid } = await callAccountFunction("createManagedAccount", {
+        operationId: form.dataset.operationId, empresaId: currentEmpresaId,
+        nome: name, email, senha: String(data.get("password") || ""), cargo: role,
+        unidadeId: unit.id, telefone: String(data.get("phone") || "").trim(),
+        setor: String(data.get("sector") || "").trim() || "Não informado",
+        turno: String(data.get("shift") || ""), horario: String(data.get("schedule") || ""),
+        plantao: String(data.get("plantao") || "")
+      }));
     }
   }
   const employee = {
@@ -1416,23 +1414,18 @@ async function saveEmployeeForm(form) {
     lastAccess: existing?.lastAccess || "Nunca acessou",
     lastAccessAt: existing?.lastAccessAt || 0
   };
-  try {
-    if (!isDemoMode()) await saveUserToFirebase(employee);
-    if (authCreation) await authCreation.complete();
-  } catch (error) {
-    if (authCreation) await authCreation.rollback().catch(() => {});
-    throw error;
-  }
+  if (existing && !isDemoMode()) await saveUserToFirebase(employee);
   if (existing) Object.assign(existing, employee);
-  else currentData.users.unshift(employee);
+  else if (!currentData.users.some(item => item.id === uid)) currentData.users.unshift(employee);
   selectedRows.usuarios = uid;
-  await logUserAudit(existing ? "USUARIO_EDITADO" : "USUARIO_CRIADO", employee, existing ? "Dados profissionais e permissões foram atualizados" : "Conta de funcionário criada no painel web");
+  if (existing) await logUserAudit("USUARIO_EDITADO", employee, "Dados profissionais e permissões foram atualizados");
   closeEmployeeModal();
   render();
   showToast(existing ? "Funcionário atualizado." : "Funcionário criado e pronto para acessar.");
 }
 
 async function createUserFromPrompt() {
+  if (!isDemoMode()) return openEmployeeModal();
   const name = window.prompt("Nome do funcionário", "");
   if (name === null) return;
   const email = window.prompt("E-mail", "");
@@ -4670,7 +4663,7 @@ function userManagementPanel(selected, activities) {
           <button class="users-block-button" type="button" data-action="${selected.deleted ? "cancelar-exclusao" : selected.active ? "bloquear-usuario" : "reativar-usuario"}" ${isSelf ? "disabled" : ""}><i data-lucide="${selected.active ? "lock-keyhole" : "lock-keyhole-open"}"></i>${selected.deleted ? "Cancelar exclusão" : selected.active ? "Bloquear usuário" : "Reativar usuário"}</button>
           <button class="users-reset-button" type="button" data-action="redefinir-senha"><i data-lucide="key-round"></i>Redefinir senha</button>
         </div>
-        <button class="users-delete-link" type="button" data-action="excluir-usuario" ${isSelf || selected.deleted ? "disabled" : ""}>Excluir conta e acesso</button>
+        <button class="users-delete-link" type="button" data-action="excluir-usuario" ${isSelf ? "disabled" : ""}>Excluir conta e acesso</button>
       </div>
 
       <details class="user-drawer-activity"><summary>Atividade recente <span>${activities.length}</span></summary>${activities.length ? activities.map(userActivityItem).join("") : '<p class="muted">Nenhuma atividade registrada.</p>'}</details>
@@ -5998,26 +5991,18 @@ async function deleteSelectedUser() {
     return;
   }
 
-  selected.active = false;
-  selected.deleted = true;
-  selected.deletionRequestedAt = Date.now();
   if (!isDemoMode()) {
-    await saveUserToFirebase(selected);
-    const request = {
-      uid: selected.id,
-      email: selected.email,
-      nome: selected.name,
-      empresaId: currentEmpresaId,
-      status: "PENDENTE_ADMIN_SDK",
-      solicitadoPor: currentAuthUser()?.uid || "",
-      solicitadoEm: selected.deletionRequestedAt
-    };
-    await firebase.database().ref(`empresas/${currentEmpresaId}/solicitacoesExclusao/${selected.id}`).set(request);
-    currentData.deletionRequests = [request, ...(currentData.deletionRequests || []).filter((item) => item.uid !== selected.id)];
+    await callAccountFunction("deleteManagedAccount", { uid: selected.id, empresaId: currentEmpresaId });
+    currentData.users = currentData.users.filter(item => item.id !== selected.id);
+    selectedRows.usuarios = null;
+  } else {
+    selected.active = false;
+    selected.deleted = true;
+    selected.deletionRequestedAt = Date.now();
   }
-  await logUserAudit("EXCLUSAO_SOLICITADA", selected, "Acesso revogado e remoção definitiva do Firebase Auth solicitada");
   render();
-  showToast("Acesso revogado. A exclusão definitiva ficou pendente para o servidor seguro.");
+  showToast(isDemoMode() ? "Conta removida no modo demonstração." : "Conta excluída do Firebase.");
+
 }
 
 async function cancelSelectedUserDeletion() {
@@ -6152,47 +6137,25 @@ function menuFirebasePayload(menu, extra = {}) {
 async function publishMenu() {
   const menu = selectedMenu();
   if (!menu) return;
-  menu.status = "Aprovado";
-  const reach = getMenuReach(menu);
   const notificationsEnabled = currentData.settings?.notificacoes?.cardapioPublicado !== false;
-
-  if (currentEmpresaId !== "demo_empresa") {
-    if (notificationsEnabled) {
-      const notificationRef = firebase.database().ref(`empresas/${currentEmpresaId}/notifications/cardapioWeb`).push();
-      const payload = {
-        tipo: "cardapio_alterado",
-        status: "pendente_envio",
-        criadoEm: Date.now(),
-        criadoPor: firebase.auth().currentUser?.uid || "web",
-        cardapioId: menu.id || "",
-        data: menu.dataIso || menu.data || "",
-        turno: menu.turno || "",
-        unidadeId: menu.unidadeId || dashboardFilters.cardapios.unidade || "todas",
-        unidadeNome: menu.unidadeNome || "Todas",
-        titulo: "Cardápio atualizado",
-        mensagem: `${menu.prato || "Cardápio"} disponível para ${menu.turno || "o turno"}.`,
-        destinatarios: reach.users.map((item) => item.id).filter(Boolean),
-        topicos: reach.topics
-      };
-      await notificationRef.set(payload);
-    }
-
-    if (menu.dataIso) {
-      const turnoKey = normalizeTurno(menu.turno) === "NOITE" ? "noite" : "tarde";
-      await firebase.database()
-        .ref(`empresas/${currentEmpresaId}/cardapios/${menu.dataIso}/${turnoKey}`)
-        .set(menuFirebasePayload(menu, {
-          status: "Aprovado",
-          publicadoEm: Date.now(),
-          atualizadoEm: Date.now()
-        }));
-    }
+  if (!isDemoMode()) {
+    if (!menu.dataIso) throw new Error("Selecione a data do cardápio.");
+    const turnoKey = normalizeTurno(menu.turno) === "NOITE" ? "noite" : "tarde";
+    await firebase.database()
+      .ref(`empresas/${currentEmpresaId}/cardapios/${menu.dataIso}/${turnoKey}`)
+      .set(menuFirebasePayload(menu, {
+        status: "Aprovado",
+        unidadeId: menu.unidadeId || dashboardFilters.cardapios.unidade || "",
+        publicadoEm: firebase.database.ServerValue.TIMESTAMP,
+        atualizadoEm: Date.now()
+      }));
   }
-
+  menu.status = "Aprovado";
   render();
-  showToast(notificationsEnabled
-    ? `Cardápio publicado. Aviso registrado para ${reach.users.length} funcionário(s) e aguardando o serviço de envio.`
-    : "Cardápio publicado sem gerar notificação, conforme a configuração da empresa.");
+  showToast(notificationsEnabled && !isDemoMode()
+    ? "Cardápio publicado. O serviço de notificações avisará os destinatários elegíveis."
+    : "Cardápio publicado.");
+
 }
 
 async function saveMenuPlan() {
@@ -7459,20 +7422,6 @@ async function saveMealRequestForm(form) {
   }
   if (ref) {
     await ref.set(request);
-    const eventRef = firebase.database().ref(`notificacoesSolicitacoesRefeicao/${currentEmpresaId}`).push();
-    await eventRef.set({
-      id: eventRef.key,
-      solicitacaoId: id,
-      empresaId: currentEmpresaId,
-      unidadeId: request.unidadeId,
-      setorId: request.setorId,
-      plantao: request.plantao,
-      refeicao: request.refeicao,
-      status: request.status,
-      criadoPor: currentAuthUser()?.uid || "admin_web",
-      criadoEm: now,
-      processada: false
-    });
   }
   currentData.mealRequests = [request, ...(currentData.mealRequests || [])];
   selectedRows.solicitacoes = id;
@@ -7528,20 +7477,6 @@ async function updateMealRequestStatus(nextStatus) {
     const base = firebase.database().ref(`solicitacoesRefeicaoEmpresas/${currentEmpresaId}/${request.id}`);
     await base.update(updates);
     await base.child("historico").push().set({ status: nextStatus, responsavelUid: currentAuthUser()?.uid || "admin_web", responsavelNome: currentAdminLabel(), criadoEm: now });
-    const eventRef = firebase.database().ref(`notificacoesSolicitacoesRefeicao/${currentEmpresaId}`).push();
-    await eventRef.set({
-      id: eventRef.key,
-      solicitacaoId: request.id,
-      empresaId: currentEmpresaId,
-      unidadeId: request.unidadeId,
-      setorId: request.setorId,
-      plantao: request.plantao,
-      refeicao: request.refeicao,
-      status: nextStatus,
-      criadoPor: currentAuthUser()?.uid || "admin_web",
-      criadoEm: now,
-      processada: false
-    });
   }
   await logUserAudit("SOLICITACAO_REFEICAO_STATUS", { id: request.id, name: request.protocolo }, `Status operacional alterado para ${meta.label}`);
   render();

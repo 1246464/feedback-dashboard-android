@@ -1,131 +1,77 @@
 package com.example.visualizadorapp.service;
 
-import android.app.NotificationChannel;
+import android.Manifest;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.os.Build;
-import android.util.Log;
+
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
-import com.example.visualizadorapp.MainActivity;
+import androidx.core.content.ContextCompat;
+
+import com.example.visualizadorapp.LoginActivity;
 import com.example.visualizadorapp.R;
-import com.example.visualizadorapp.utils.EmpresaContext;
-import com.example.visualizadorapp.utils.FirebaseConstants;
-import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.auth.FirebaseUser;
-import com.google.firebase.database.DatabaseReference;
-import com.google.firebase.database.FirebaseDatabase;
+import com.example.visualizadorapp.utils.NotificationHelper;
+import com.example.visualizadorapp.utils.PushDeviceRegistration;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 
+import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Map;
 
 public class MyFirebaseMessagingService extends FirebaseMessagingService {
-    private static final String CHANNEL_ID_ALERTA = "alerta_geral";
-    private static final String CHANNEL_ID_COZINHA = "cozinha_operacional";
-
     @Override
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
-        super.onMessageReceived(remoteMessage);
-
         Map<String, String> data = remoteMessage.getData();
-        if (data.isEmpty()) return;
+        if (!PushDeviceRegistration.matches(this, data.get("targetUid"), data.get("empresaId"))) return;
 
-        String targetTurno = data.get("targetTurno"); // Opcional: MANHA, NOITE, 5X2
-        String targetCargo = data.get("targetCargo"); // Opcional: COZINHA, ADMIN
-        String urgencia = data.get("urgencia"); // ALTA, NORMAL
+        String eventId = data.get("eventId");
+        String type = data.get("tipo");
+        String title = data.get("titulo");
+        String body = data.get("mensagem");
+        if (eventId == null || !eventId.matches("[a-f0-9]{64}") || type == null || title == null || body == null) return;
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this,
+                Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
 
-        // BUSCA DADOS LOCAIS DO USUÁRIO PARA FILTRAR
-        FirebaseAuth auth = FirebaseAuth.getInstance();
-        if (auth.getCurrentUser() == null) return;
+        SharedPreferences prefs = getSharedPreferences("app_prefs", MODE_PRIVATE);
+        if (("cardapio".equals(type) && !prefs.getBoolean("notificacoes_cardapio", true))
+                || ("reserva".equals(type) && !prefs.getBoolean("notificacoes_reservas", true))) return;
+        if (alreadyDelivered(eventId)) return;
 
-        // SE NÃO FOR URGENTE, SÓ EXIBE SE O CONTEXTO BATER
-        if (!"ALTA".equals(urgencia)) {
-            // Aqui poderíamos checar SharedPreferences se o usuário quer ser incomodado fora do turno
-            // Por enquanto, vamos focar no direcionamento por tipo
+        String channel = "cardapio".equals(type) ? NotificationHelper.CHANNEL_ID_DEFAULT
+                : NotificationHelper.CHANNEL_ID_PREPARO;
+        Intent intent = new Intent(this, LoginActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openApp = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
+        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager != null) {
+            manager.notify("menugestor-" + eventId, 0, new NotificationCompat.Builder(this, channel)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle(title)
+                    .setContentText(body)
+                    .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+                    .setAutoCancel(true)
+                    .setContentIntent(openApp)
+                    .build());
         }
-
-        processarNotificacao(data);
     }
 
-    private void processarNotificacao(Map<String, String> data) {
-        String tipo = data.get("tipo");
-        String titulo = data.get("titulo");
-        String mensagem = data.get("mensagem");
-
-        if (tipo == null) return;
-
-        switch (tipo) {
-            case "reserva":
-                sendNotification("🍽️ Nova Reserva", mensagem, "cozinha");
-                break;
-            case "mudanca_cardapio":
-                sendNotification("⚠️ Mudança Urgente", mensagem, "alerta");
-                break;
-            case "ingrediente_faltando":
-                sendNotification("📦 Estoque Baixo", mensagem, "cozinha");
-                break;
-            default:
-                sendNotification(titulo != null ? titulo : "Notificação", mensagem, "alerta");
-                break;
-        }
+    private boolean alreadyDelivered(String id) {
+        SharedPreferences prefs = getSharedPreferences("push_device", MODE_PRIVATE);
+        ArrayDeque<String> recent = new ArrayDeque<>(Arrays.asList(prefs.getString("recent", "").split(",")));
+        if (recent.contains(id)) return true;
+        recent.addLast(id);
+        if (recent.size() > 128) recent.removeFirst();
+        prefs.edit().putString("recent", String.join(",", recent)).apply();
+        return false;
     }
 
     @Override
     public void onNewToken(@NonNull String token) {
-        super.onNewToken(token);
-        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-        if (user == null) return;
-
-        String uid = user.getUid();
-        DatabaseReference root = FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL).getReference();
-        root.child(FirebaseConstants.NODE_USUARIOS)
-                .child(uid)
-                .child(FirebaseConstants.FIELD_FCM_TOKEN)
-                .setValue(token);
-        root.child(FirebaseConstants.NODE_USUARIOS)
-                .child(uid)
-                .child(FirebaseConstants.FIELD_EMPRESA_ID)
-                .get()
-                .addOnSuccessListener(snapshot -> {
-                    String empresaId = snapshot.getValue(String.class);
-                    if (empresaId == null || empresaId.trim().isEmpty()) return;
-                    root.child(FirebaseConstants.NODE_EMPRESAS)
-                            .child(empresaId.trim())
-                            .child(FirebaseConstants.NODE_USUARIOS)
-                            .child(uid)
-                            .child(FirebaseConstants.FIELD_FCM_TOKEN)
-                            .setValue(token);
-                });
-    }
-
-    private void sendNotification(String title, String message, String channelType) {
-        String channelId = "cozinha".equals(channelType) ? CHANNEL_ID_COZINHA : CHANNEL_ID_ALERTA;
-        
-        Intent intent = new Intent(this, MainActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        
-        PendingIntent pendingIntent = PendingIntent.getActivity(this, (int)System.currentTimeMillis(),
-                intent, PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
-
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(title)
-            .setContentText(message)
-            .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setContentIntent(pendingIntent);
-
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (nm != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                NotificationChannel channel = new NotificationChannel(channelId,
-                        channelId.equals(CHANNEL_ID_COZINHA) ? "Cozinha" : "Alertas",
-                        NotificationManager.IMPORTANCE_HIGH);
-                nm.createNotificationChannel(channel);
-            }
-            nm.notify((int) System.currentTimeMillis(), builder.build());
-        }
+        PushDeviceRegistration.register(this);
     }
 }

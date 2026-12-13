@@ -29,8 +29,6 @@ import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.ValidadorCPF;
 import com.example.visualizadorapp.utils.ValidadorTelefone;
-import com.google.firebase.FirebaseApp;
-import com.google.firebase.FirebaseOptions;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.database.DataSnapshot;
@@ -38,6 +36,10 @@ import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
+import com.google.firebase.functions.FirebaseFunctions;
+import com.google.firebase.functions.FirebaseFunctionsException;
+
+import java.util.UUID;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -231,6 +233,7 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
         AlertDialog dialog = builder.create();
         dialog.show();
 
+        String operationId = UUID.randomUUID().toString();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             if (spCargo.getSelectedItem() == null || spTurno.getSelectedItem() == null) {
                 Toast.makeText(this, "Aguarde o carregamento das opções", Toast.LENGTH_SHORT).show();
@@ -284,100 +287,64 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
                 data.put("plantao", spPlantao.getSelectedItem().toString());
             }
 
-            executarCriacaoSegura(email, senha, data, dialog);
+            executarCriacaoSegura(senha, data, dialog, operationId);
         });
     }
 
-    private void executarCriacaoSegura(String email, String senha, Map<String, Object> dados, AlertDialog dialog) {
+    private void executarCriacaoSegura(String senha, Map<String, Object> dados, AlertDialog dialog,
+                                        String operationId) {
+        dados.put("senha", senha);
+        dados.put("operationId", operationId);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
         if (progressBar != null) progressBar.setVisibility(View.VISIBLE);
-        FirebaseOptions options = FirebaseApp.getInstance().getOptions();
-        String tempAppName = "TempUserCreator_" + System.currentTimeMillis();
-        FirebaseApp tempApp = FirebaseApp.initializeApp(this, options, tempAppName);
-        FirebaseAuth tempAuth = FirebaseAuth.getInstance(tempApp);
-
-        tempAuth.createUserWithEmailAndPassword(email, senha)
-            .addOnCompleteListener(task -> {
-                if (task.isSuccessful()) {
-                    FirebaseUser createdUser = task.getResult().getUser();
-                    if (createdUser == null) {
-                        if (progressBar != null) progressBar.setVisibility(View.GONE);
-                        tempApp.delete();
-                        Toast.makeText(this, "O Firebase não retornou a conta criada.", Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    salvarDadosAtomicos(createdUser, dados, dialog, tempAuth, tempApp);
-                } else {
+        FirebaseFunctions.getInstance().getHttpsCallable("createManagedAccount").call(dados)
+                .addOnCompleteListener(this, task -> {
                     if (progressBar != null) progressBar.setVisibility(View.GONE);
-                    Toast.makeText(this, "Erro Auth: " + task.getException().getMessage(), Toast.LENGTH_LONG).show();
-                    tempApp.delete();
-                }
-            });
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+                    if (task.isSuccessful()) {
+                        dialog.dismiss();
+                        Toast.makeText(this, "Funcionário criado com sucesso.", Toast.LENGTH_SHORT).show();
+                    } else {
+                        exibirErroConta(task.getException(), "Não foi possível concluir. Tente novamente neste formulário.");
+                    }
+                });
     }
 
-    private void salvarDadosAtomicos(FirebaseUser createdUser, Map<String, Object> d, AlertDialog dialog,
-                                     FirebaseAuth tempAuth, FirebaseApp tempApp) {
-        String uid = createdUser.getUid();
-        Map<String, Object> updates = new HashMap<>();
-        Map<String, Object> userNode = new HashMap<>();
-        userNode.put("nome", d.get("nome"));
-        userNode.put("email", d.get("email"));
-        userNode.put("cargo", d.get("cargo"));
-        userNode.put("turno", d.get("turno"));
-        userNode.put("horario", d.get("horario"));
-        userNode.put("setor", d.get("setor"));
-        userNode.put("empresaId", d.containsKey("empresaId") ? d.get("empresaId") : empresaIdAtual);
-        userNode.put("empresaNome", d.containsKey("empresaNome") ? d.get("empresaNome") : empresaNomeAtual);
-        if (d.containsKey("plantao")) userNode.put("plantao", d.get("plantao"));
-        if (d.containsKey(FirebaseConstants.FIELD_UNIDADE_ID)) userNode.put(FirebaseConstants.FIELD_UNIDADE_ID, d.get(FirebaseConstants.FIELD_UNIDADE_ID));
-        if (d.containsKey(FirebaseConstants.FIELD_UNIDADE_CODIGO)) userNode.put(FirebaseConstants.FIELD_UNIDADE_CODIGO, d.get(FirebaseConstants.FIELD_UNIDADE_CODIGO));
-        if (d.containsKey(FirebaseConstants.FIELD_UNIDADE_NOME)) userNode.put(FirebaseConstants.FIELD_UNIDADE_NOME, d.get(FirebaseConstants.FIELD_UNIDADE_NOME));
+    private void confirmarExclusao(Usuario usuario, AlertDialog editor) {
+        new AlertDialog.Builder(this)
+                .setTitle("Excluir conta de acesso")
+                .setMessage("Excluir definitivamente a conta de " + usuario.getNome() + "?")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Excluir conta", (dialog, which) -> {
+                    editor.dismiss();
+                    Map<String, String> dados = new HashMap<>();
+                    dados.put("uid", usuario.getUid());
+                    dados.put("empresaId", empresaIdAtual);
+                    FirebaseFunctions.getInstance().getHttpsCallable("deleteManagedAccount").call(dados)
+                            .addOnSuccessListener(this, result -> Toast.makeText(this,
+                                    "Conta excluída.", Toast.LENGTH_SHORT).show())
+                            .addOnFailureListener(this, error -> exibirErroConta(error,
+                                    "Não foi possível confirmar a exclusão. Atualize a lista antes de tentar novamente."));
+                }).show();
+    }
 
-        Cargo c = Cargo.fromString((String) d.get("cargo"));
-        boolean gestor = c != null && c.isAdmin();
-        userNode.put("tipo", gestor ? "admin" : "usuario");
-        userNode.put("papel", gestor ? "GESTOR" : "FUNCIONARIO");
-        userNode.put("perfil", PERFIL_FUNCIONARIO);
-        userNode.put("funcionario", true);
-        userNode.put("ativo", true);
-        userNode.put("dataRegistro", System.currentTimeMillis());
-        FirebaseAuth auth = FirebaseAuth.getInstance();
-        if (auth.getCurrentUser() != null) {
-            userNode.put("criadoPor", auth.getCurrentUser().getUid());
-        }
-
-        Map<String, Object> funcNode = new HashMap<>(userNode);
-        funcNode.put("cpf", d.get("cpf"));
-        funcNode.put("telefone", d.get("telefone"));
-        if (d.containsKey(FirebaseConstants.FIELD_UNIDADE_ID)) funcNode.put(FirebaseConstants.FIELD_UNIDADE_ID, d.get(FirebaseConstants.FIELD_UNIDADE_ID));
-        if (d.containsKey(FirebaseConstants.FIELD_UNIDADE_CODIGO)) funcNode.put(FirebaseConstants.FIELD_UNIDADE_CODIGO, d.get(FirebaseConstants.FIELD_UNIDADE_CODIGO));
-        if (d.containsKey(FirebaseConstants.FIELD_UNIDADE_NOME)) funcNode.put(FirebaseConstants.FIELD_UNIDADE_NOME, d.get(FirebaseConstants.FIELD_UNIDADE_NOME));
-        funcNode.put("ativo", true);
-        funcNode.put("dataAdmissao", System.currentTimeMillis());
-        funcNode.put("ultimaAtualizacao", System.currentTimeMillis());
-
-        updates.put("/usuarios/" + uid, userNode);
-        updates.put("/funcionarios/" + uid, funcNode);
-        updates.put("/empresas/" + empresaIdAtual + "/usuarios/" + uid, funcNode);
-        updates.put("/empresas/" + empresaIdAtual + "/funcionarios/" + uid, funcNode);
-
-        FirebaseDatabase.getInstance().getReference().updateChildren(updates).addOnCompleteListener(task -> {
-            if (progressBar != null) progressBar.setVisibility(View.GONE);
-            if (task.isSuccessful()) {
-                Toast.makeText(this, "Funcionário criado com sucesso!", Toast.LENGTH_SHORT).show();
-                dialog.dismiss();
-                tempAuth.signOut();
-                tempApp.delete();
-            } else {
-                createdUser.delete().addOnCompleteListener(rollbackTask -> {
-                    tempAuth.signOut();
-                    tempApp.delete();
-                    String detalhe = rollbackTask.isSuccessful()
-                            ? "A conta incompleta foi removida automaticamente."
-                            : "A conta incompleta precisa ser removida pelo servidor administrativo.";
-                    Toast.makeText(this, "Erro ao salvar funcionário. " + detalhe, Toast.LENGTH_LONG).show();
-                });
+    private void exibirErroConta(Exception error, String fallback) {
+        String mensagem = fallback;
+        if (error instanceof FirebaseFunctionsException) {
+            FirebaseFunctionsException functionsError = (FirebaseFunctionsException) error;
+            switch (functionsError.getCode()) {
+                case ALREADY_EXISTS:
+                case INVALID_ARGUMENT:
+                case PERMISSION_DENIED:
+                case FAILED_PRECONDITION:
+                case NOT_FOUND:
+                    mensagem = functionsError.getMessage();
+                    break;
+                default:
+                    break;
             }
-        });
+        }
+        Toast.makeText(this, mensagem, Toast.LENGTH_LONG).show();
     }
 
     private void configurarSpinnersFuncionario(Spinner spCargo, Spinner spSetor, Spinner spTurno,
@@ -646,7 +613,15 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
                 .setPositiveButton("Salvar", null)
                 .setNegativeButton("Cancelar", (d, w) -> d.dismiss());
         AlertDialog dialog = builder.create();
+        FirebaseUser current = FirebaseAuth.getInstance().getCurrentUser();
+        if (current != null && !current.getUid().equals(usuario.getUid())) {
+            dialog.setButton(AlertDialog.BUTTON_NEUTRAL, "Excluir conta",
+                    (android.content.DialogInterface.OnClickListener) null);
+        }
         dialog.show();
+        if (current != null && !current.getUid().equals(usuario.getUid())) {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> confirmarExclusao(usuario, dialog));
+        }
 
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String nome = edtNome.getText().toString().trim();

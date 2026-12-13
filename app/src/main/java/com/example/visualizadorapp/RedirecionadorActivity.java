@@ -15,8 +15,8 @@ import androidx.core.content.ContextCompat;
 
 import com.example.visualizadorapp.model.Cargo;
 import com.example.visualizadorapp.utils.EmpresaContext;
-import com.example.visualizadorapp.utils.FiltroVisibilidadeCardapio;
 import com.example.visualizadorapp.utils.FcmSubscriptionManager;
+import com.example.visualizadorapp.utils.PushDeviceRegistration;
 import com.example.visualizadorapp.utils.SessionManager;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.RegrasHorarioUnidade;
@@ -27,10 +27,7 @@ import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
-import com.google.firebase.messaging.FirebaseMessaging;
 
-import java.util.HashSet;
-import java.util.Set;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -80,8 +77,6 @@ public class RedirecionadorActivity extends AppCompatActivity {
                 String tipo = snapshot.child("tipo").getValue(String.class);
                 String perfil = snapshot.child("perfil").getValue(String.class);
                 String papel = snapshot.child("papel").getValue(String.class);
-                String horario = snapshot.child("horario").getValue(String.class);
-                String plantao = snapshot.child("plantao").getValue(String.class);
                 String empresaId = EmpresaContext.normalizarEmpresaId(snapshot.child(FirebaseConstants.FIELD_EMPRESA_ID).getValue(String.class));
                 String unidadeId = snapshot.child(FirebaseConstants.FIELD_UNIDADE_ID).getValue(String.class);
                 String unidadeCodigo = snapshot.child(FirebaseConstants.FIELD_UNIDADE_CODIGO).getValue(String.class);
@@ -98,7 +93,8 @@ public class RedirecionadorActivity extends AppCompatActivity {
                 }
 
                 atualizarUltimoAcesso(uid, empresaId, nome);
-                atualizarTokenETopicos(uid, cargoStr, tipo, horario, plantao, empresaId, unidadeId, unidadeCodigo);
+                FcmSubscriptionManager.clear(RedirecionadorActivity.this);
+                PushDeviceRegistration.register(RedirecionadorActivity.this);
                 String unidadeRegra = unidadeId != null && !unidadeId.trim().isEmpty() ? unidadeId : unidadeCodigo;
                 RegrasHorarioUnidade.carregar(database, empresaId, unidadeRegra,
                         () -> redirecionarPorPerfil(cargoStr, tipo, perfil, papel, funcionario));
@@ -179,46 +175,6 @@ public class RedirecionadorActivity extends AppCompatActivity {
         }
         database.updateChildren(updates).addOnFailureListener(error ->
                 Log.w("Redirecionador", "Falha ao atualizar ultimo acesso", error));
-    }
-
-    private void atualizarTokenETopicos(String uid, String cargo, String tipo, String horario, String plantao, String empresaId,
-                                        String unidadeId, String unidadeCodigo) {
-        FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token -> {
-            database.child("usuarios").child(uid).child("fcmToken").setValue(token);
-            database.child(FirebaseConstants.NODE_EMPRESAS)
-                    .child(EmpresaContext.normalizarEmpresaId(empresaId))
-                    .child(FirebaseConstants.NODE_USUARIOS)
-                    .child(uid)
-                    .child(FirebaseConstants.FIELD_FCM_TOKEN)
-                    .setValue(token);
-
-            Set<String> topics = new HashSet<>();
-            String prefixoEmpresa = "empresa_" + FiltroVisibilidadeCardapio.normalizarTopico(empresaId);
-            topics.add(prefixoEmpresa + "_todos");
-            if (cargo != null) topics.add(prefixoEmpresa + "_cargo_" + FiltroVisibilidadeCardapio.normalizarTopico(cargo));
-            String turnoCardapio = topicoTurnoCardapio(horario);
-            if (turnoCardapio != null) topics.add(prefixoEmpresa + "_turno_" + turnoCardapio);
-            if (plantao != null) topics.add(prefixoEmpresa + "_plantao_" + FiltroVisibilidadeCardapio.normalizarTopico(plantao));
-            String unidadeTopico = unidadeId != null && !unidadeId.trim().isEmpty() ? unidadeId : unidadeCodigo;
-            if (unidadeTopico != null && !unidadeTopico.trim().isEmpty()) {
-                String unidadeNormalizada = FiltroVisibilidadeCardapio.normalizarTopico(unidadeTopico);
-                topics.add(prefixoEmpresa + "_unidade_" + unidadeNormalizada);
-                if (cargo != null) {
-                    topics.add(prefixoEmpresa + "_unidade_" + unidadeNormalizada
-                            + "_cargo_" + FiltroVisibilidadeCardapio.normalizarTopico(cargo));
-                }
-            }
-            if ("admin".equals(tipo)) topics.add(prefixoEmpresa + "_admin");
-            FcmSubscriptionManager.replaceTopics(this, topics);
-        });
-    }
-
-    private String topicoTurnoCardapio(String horario) {
-        if (horario == null) return null;
-        String h = horario.trim().toUpperCase();
-        if (h.contains("18") || h.contains("NOITE")) return "noite";
-        if (h.contains("06") || h.contains("07") || h.contains("MAN") || h.contains("5X2")) return "tarde";
-        return FiltroVisibilidadeCardapio.normalizarTopico(horario);
     }
 
 }

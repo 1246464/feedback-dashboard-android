@@ -1,6 +1,7 @@
 package com.example.visualizadorapp.model;
 
 import androidx.room.Entity;
+import androidx.room.Ignore;
 import androidx.room.PrimaryKey;
 import androidx.room.ColumnInfo;
 import androidx.annotation.NonNull;
@@ -34,6 +35,8 @@ public class PassagemTurno {
     private String tipoAtribuicao;
     private String cargoDestinatario;
     private String funcionarioDestinatario;
+    @Ignore
+    private String funcionarioDestinatarioUid;
     private String tarefasConcluidas;
     private String tarefasPendentes;
     private String problemas;
@@ -96,6 +99,9 @@ public class PassagemTurno {
     public void setTipoAtribuicao(String tipoAtribuicao) { this.tipoAtribuicao = tipoAtribuicao; }
     public String getCargoDestinatario() { return cargoDestinatario; }
     public void setCargoDestinatario(String cargoDestinatario) { this.cargoDestinatario = cargoDestinatario; }
+    public String getFuncionarioDestinatarioUid() { return funcionarioDestinatarioUid; }
+    public void setFuncionarioDestinatarioUid(String uid) { this.funcionarioDestinatarioUid = uid; }
+
     public String getFuncionarioDestinatario() { return funcionarioDestinatario; }
     public void setFuncionarioDestinatario(String funcionarioDestinatario) { this.funcionarioDestinatario = funcionarioDestinatario; }
     public String getTarefasConcluidas() { return tarefasConcluidas; }

@@ -20,7 +20,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.example.visualizadorapp.adapter.PassagemTurnoAdapter;
 import com.example.visualizadorapp.model.Cargo;
 import com.example.visualizadorapp.model.PassagemTurno;
-import com.example.visualizadorapp.utils.NotificationHelper;
+import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.viewmodel.PassagemTurnoViewModel;
 import com.google.android.material.badge.BadgeDrawable;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
@@ -28,7 +28,6 @@ import com.google.android.material.tabs.TabLayout;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
-import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 
 import java.text.SimpleDateFormat;
@@ -181,6 +180,7 @@ public class PassagemTurnoActivity extends AppCompatActivity {
 
         // Lista dinamica de funcionarios
         List<String> nomesFuncionarios = new ArrayList<>();
+        List<String> idsFuncionarios = new ArrayList<>();
         nomesFuncionarios.add("Carregando...");
         ArrayAdapter<String> funcionarioAdapter = new ArrayAdapter<>(this,
             android.R.layout.simple_spinner_item, nomesFuncionarios);
@@ -231,15 +231,24 @@ public class PassagemTurnoActivity extends AppCompatActivity {
             String cargoSel = (String) spinnerCargo.getSelectedItem();
             String plantaoSel = (String) spinnerPlantaoCargo.getSelectedItem();
             nomesFuncionarios.clear();
+            idsFuncionarios.clear();
             nomesFuncionarios.add("Carregando...");
             funcionarioAdapter.notifyDataSetChanged();
             textFuncionarioHint.setVisibility(View.VISIBLE);
             textFuncionarioHint.setText("Buscando funcionarios...");
-            FirebaseDatabase.getInstance().getReference("usuarios")
+            EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(empresaId -> {
+                if (empresaId == null) {
+                    textFuncionarioHint.setText("Empresa indisponível");
+                    return;
+                }
+                EmpresaContext.empresaNodeRef(empresaId, "funcionarios")
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(DataSnapshot snapshot) {
+                        if (!cargoSel.equals(spinnerCargo.getSelectedItem())
+                                || !plantaoSel.equals(spinnerPlantaoCargo.getSelectedItem())) return;
                         List<String> encontrados = new ArrayList<>();
+                        idsFuncionarios.clear();
                         Cargo cargoEnum = Cargo.fromString(cargoSel);
                         for (DataSnapshot snap : snapshot.getChildren()) {
                             String cargo = snap.child("cargo").getValue(String.class);
@@ -255,7 +264,11 @@ public class PassagemTurnoActivity extends AppCompatActivity {
                                 && cargoEnum != Cargo.USUARIO_COMUM;
                             boolean plantaoOk = "Todos os Plantoes".equals(plantaoSel)
                                 || plantaoNorm.equalsIgnoreCase(plantaoSel);
-                            if (cargoOk && plantaoOk) encontrados.add(nome);
+                            if (cargoOk && plantaoOk && snap.getKey() != null
+                                    && Boolean.TRUE.equals(snap.child("ativo").getValue(Boolean.class))) {
+                                encontrados.add(nome);
+                                idsFuncionarios.add(snap.getKey());
+                            }
                         }
                         nomesFuncionarios.clear();
                         if (encontrados.isEmpty()) {
@@ -270,11 +283,13 @@ public class PassagemTurnoActivity extends AppCompatActivity {
                     @Override
                     public void onCancelled(DatabaseError error) {
                         nomesFuncionarios.clear();
+                        idsFuncionarios.clear();
                         nomesFuncionarios.add("Erro ao carregar");
                         funcionarioAdapter.notifyDataSetChanged();
                         textFuncionarioHint.setText("Erro ao carregar funcionarios");
                     }
                 });
+            });
         };
 
         // Mostrar/ocultar secoes conforme tipo
@@ -334,12 +349,10 @@ public class PassagemTurnoActivity extends AppCompatActivity {
                 return;
             }
             int tipoPos = spinnerTipoDestinatario.getSelectedItemPosition();
-            if (tipoPos == 2) {
-                String funcSel = nomesFuncionarios.isEmpty() ? "" : nomesFuncionarios.get(0);
-                if (funcSel.startsWith("Nenhum") || funcSel.startsWith("Erro") || funcSel.startsWith("Carregando")) {
-                    Toast.makeText(this, "Selecione um funcionario valido", Toast.LENGTH_SHORT).show();
-                    return;
-                }
+            int funcionarioPos = spinnerFuncionario.getSelectedItemPosition();
+            if (tipoPos == 2 && (funcionarioPos < 0 || funcionarioPos >= idsFuncionarios.size())) {
+                Toast.makeText(this, "Selecione um funcionário válido", Toast.LENGTH_SHORT).show();
+                return;
             }
 
             PassagemTurno novaPassagem = new PassagemTurno();
@@ -370,16 +383,13 @@ public class PassagemTurnoActivity extends AppCompatActivity {
                     novaPassagem.setTipoAtribuicao("FUNCIONARIO_ESPECIFICO");
                     novaPassagem.setCargoDestinatario((String) spinnerCargo.getSelectedItem());
                     novaPassagem.setTurnoDestino((String) spinnerPlantaoCargo.getSelectedItem());
-                    novaPassagem.setFuncionarioDestinatario(
-                        nomesFuncionarios.get(spinnerFuncionario.getSelectedItemPosition()));
+                    novaPassagem.setFuncionarioDestinatario(nomesFuncionarios.get(funcionarioPos));
+                    novaPassagem.setFuncionarioDestinatarioUid(idsFuncionarios.get(funcionarioPos));
                     break;
             }
 
             viewModel.inserirPassagem(novaPassagem);
             Toast.makeText(this, "Passagem enviada com sucesso!", Toast.LENGTH_SHORT).show();
-            NotificationHelper.notificarPassagemTurno(this,
-                novaPassagem.getTurnoDestino(),
-                novaPassagem.getMensagem());
             dialog.dismiss();
         }));
 

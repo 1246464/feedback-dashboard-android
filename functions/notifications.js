@@ -1,0 +1,130 @@
+const { createHash } = require("node:crypto");
+const { HttpsError } = require("firebase-functions/v2/https");
+const { active, manager, normalize, permission } = require("./accounts");
+
+const lead = ["tecnica", "tecnica_em_nutricao", "lider_cozinha", "lider_de_cozinha"];
+const kitchen = [
+  ...lead,
+  "cozinheiro", "auxiliar", "auxiliar_de_cozinha", "meio_oficial_plantao", "meio_oficial_5x2"
+];
+const service = ["copeira", "copeira_5x2", "copeiro_noturno"];
+const operationalRoles = [...kitchen, ...service];
+const managed = (p, roles) => manager(p) || roles.includes(normalize(p.cargo));
+const sameUnit = (p, unit) => manager(p) || (unit && (
+  p.unidadeId === unit || p.unidadeCodigo === unit
+  || (Object.hasOwn(p.unidadesAcesso || {}, unit) && p.unidadesAcesso[unit] === true)
+));
+
+function shift(value) {
+  const label = normalize(value);
+  if (/^(18_00|noite|noiturno|janta|jantar)/.test(label)) return "noite";
+  if (/^(06_00|07_00|manha|tarde|almoco|5x2)/.test(label)) return "tarde";
+  return null;
+}
+
+function accepts(profile, empresaId, alert) {
+  if (!active(profile) || profile.empresaId !== empresaId || !permission(profile, "notificacoes", true)) return false;
+  if (alert.exceptUid && alert.exceptUid === profile.uid) return false;
+  if (alert.kind === "cardapio") {
+    const isCommon = !manager(profile) && profile.funcionario === false;
+    const isUnit = !alert.unit || alert.unit === "todas" || sameUnit(profile, alert.unit);
+    return isUnit && permission(profile, "cardapios", true)
+      && (manager(profile) || (isCommon && alert.shift === "tarde")
+        || shift(profile.horario || profile.turno) === alert.shift);
+  }
+  if (alert.kind === "reserva") return sameUnit(profile, alert.unit)
+    && managed(profile, operationalRoles) && permission(profile, "reservas", true);
+  if (alert.kind === "passagem") return sameUnit(profile, alert.unit)
+    && permission(profile, "passagemTurno", managed(profile, kitchen))
+    && (!alert.recipientUid || profile.uid === alert.recipientUid)
+    && (!alert.role || normalize(profile.cargo) === alert.role)
+    && (!alert.duty || normalize(profile.plantao).replace(/^plantao_/, "") === alert.duty)
+    && (!alert.shift || shift(profile.horario || profile.turno) === alert.shift);
+  if (alert.kind === "estoque") return sameUnit(profile, alert.unit)
+    && permission(profile, "estoque", managed(profile, [...kitchen, "estoquista"]));
+  if (alert.kind === "refeicao") {
+    const roles = alert.status === "PENDENTE_APROVACAO"
+      ? ["solicitacoesRefeicaoAprovar", "solicitacoesRefeicaoGerenciar"]
+      : ["solicitacoesRefeicaoAtender", "solicitacoesRefeicaoGerenciar"];
+    const group = profile.permissoes?.solicitacoesRefeicao ?? profile.permissions?.solicitacoesRefeicao;
+    return sameUnit(profile, alert.unit) && group !== false
+      && roles.some(role => permission(profile, role, manager(profile)
+        || (role.endsWith("Aprovar") && ["medico", "doutor"].includes(normalize(profile.cargo)))
+        || (role.endsWith("Atender") && service.includes(normalize(profile.cargo)))
+        || (role.endsWith("Gerenciar") && lead.includes(normalize(profile.cargo)))));
+  }
+  return false;
+}
+
+const invalidTokens = new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token"]);
+
+function createNotificationService(db, messaging, accounts) {
+  async function register(request) {
+    const { uid, empresaId } = await accounts.actor(request, false);
+    const { installation, sequence, token } = request.data || {};
+    if (typeof installation !== "string" || !/^[a-f0-9-]{36}$/i.test(installation)
+        || !Number.isSafeInteger(sequence) || sequence < 1
+        || (token !== null && (typeof token !== "string" || !/^[^\s]{20,4096}$/.test(token)))) {
+      throw new HttpsError("invalid-argument", "Registro do aparelho inválido.");
+    }
+    await db.ref(`pushDevices/${installation}`).transaction(previous => {
+      if (previous?.sequence >= sequence || (token === null && previous?.uid !== uid)) return;
+      return token === null ? { sequence } : { uid, empresaId, sequence, token };
+    });
+    return { empresaId };
+  }
+
+  async function send(event, alert) {
+    const { empresaId } = event.params;
+    if (Date.now() - Date.parse(event.time) > 3_600_000) return;
+    const eventId = createHash("sha256").update(event.id).digest("hex");
+    const receipt = db.ref(`pushDeliveries/${eventId}`);
+    const now = Date.now();
+    const claim = await receipt.transaction(value =>
+      value?.status === "ENVIADO" || value?.until > now ? undefined : { until: now + 120_000, processadoEm: now });
+    if (!claim.committed) {
+      if (claim.snapshot.val()?.status === "ENVIADO") return;
+      throw new Error("Envio já em andamento.");
+    }
+
+    try {
+      const devices = await db.ref("pushDevices").orderByChild("empresaId").equalTo(empresaId).get();
+      const registrations = Object.entries(devices.val() || {});
+      const users = [...new Set(registrations.map(([, v]) => v.uid))];
+      const profiles = new Map(await Promise.all(users.map(async uid =>
+        [uid, (await db.ref(`usuarios/${uid}`).get()).val()])));
+      const candidates = registrations.filter(([, v]) =>
+        v.token && accepts({ ...profiles.get(v.uid), uid: v.uid }, empresaId, alert));
+      const deliveries = [...new Map(candidates.map(entry => [entry[1].token, entry])).values()];
+      for (let i = 0; i < deliveries.length; i += 500) {
+        const batch = deliveries.slice(i, i + 500);
+        const result = await messaging.sendEach(batch.map(([, entry]) => ({
+          token: entry.token,
+          data: { eventId, targetUid: entry.uid, empresaId, tipo: alert.kind, titulo: alert.title, mensagem: alert.body },
+          android: { priority: "high", ttl: 3_600_000 }
+        })));
+        let retry = false;
+        await Promise.all(result.responses.map(async (response, index) => {
+          if (response.success) return;
+          const [id, previous] = batch[index];
+          if (invalidTokens.has(response.error?.code)) {
+            await db.ref(`pushDevices/${id}`).transaction(current =>
+              current?.token === previous.token && current?.sequence === previous.sequence
+                ? { sequence: previous.sequence } : undefined);
+          } else {
+            retry = true;
+          }
+        }));
+        if (retry) throw new Error("Falha transitória durante envio FCM.");
+      }
+      await receipt.set({ status: "ENVIADO", processadoEm: Date.now() });
+    } catch (error) {
+      await receipt.remove();
+      throw error;
+    }
+  }
+
+  return { register, send };
+}
+
+module.exports = { accepts, shift, createNotificationService };

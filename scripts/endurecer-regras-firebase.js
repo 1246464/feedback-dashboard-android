@@ -60,6 +60,7 @@ const selfUpdate = `auth.uid === $uid && data.exists() && newData.exists() && ${
 const companyAdminTarget = `${profile}.child('tipo').val() === 'admin' && ${profile}.child('ativo').val() === true && ${profile}.child('excluido').val() !== true && newData.exists() && newData.child('empresaId').val() === ${profile}.child('empresaId').val() && (!data.exists() || data.child('empresaId').val() === ${profile}.child('empresaId').val())`;
 
 const rootUser = rules.usuarios.$uid;
+rootUser.email = { ".validate": "data.parent().child('exclusaoDefinitiva').val() !== true" };
 rootUser[".read"] = `auth != null && (auth.uid === $uid || (${profile}.child('tipo').val() === 'admin' && ${profile}.child('ativo').val() === true && ${profile}.child('excluido').val() !== true && ${profile}.child('empresaId').val() === data.child('empresaId').val()))`;
 rootUser[".write"] = `auth != null && ((${selfCreate}) || (${selfUpdate}) || (${companyAdminTarget}) || (${platformAdmin}))`;
 rootUser[".validate"] = "newData.hasChildren(['empresaId', 'email', 'ativo', 'tipo', 'cargo', 'funcionario']) && newData.child('empresaId').isString() && newData.child('email').isString() && newData.child('ativo').isBoolean()";

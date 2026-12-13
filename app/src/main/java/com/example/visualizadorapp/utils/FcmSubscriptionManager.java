@@ -16,32 +16,20 @@ public final class FcmSubscriptionManager {
 
     private FcmSubscriptionManager() {}
 
-    public static synchronized void replaceTopics(Context context, Set<String> requestedTopics) {
+    public static void clear(Context context) {
         SharedPreferences preferences = context.getApplicationContext()
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         Set<String> previous = new HashSet<>(preferences.getStringSet(KEY_TOPICS, Collections.emptySet()));
-        Set<String> next = new HashSet<>();
-        for (String topic : requestedTopics == null ? Collections.<String>emptySet() : requestedTopics) {
-            if (topic != null && !topic.trim().isEmpty()) next.add(topic.trim());
-        }
-
-        FirebaseMessaging messaging = FirebaseMessaging.getInstance();
         for (String topic : previous) {
-            if (!next.contains(topic)) {
-                messaging.unsubscribeFromTopic(topic)
-                        .addOnFailureListener(error -> Log.w("FcmTopics", "Falha ao remover tópico " + topic, error));
-            }
+            FirebaseMessaging.getInstance().unsubscribeFromTopic(topic)
+                    .addOnSuccessListener(unused -> forgetTopic(preferences, topic))
+                    .addOnFailureListener(error -> Log.w("FcmTopics", "Falha ao remover tópico antigo."));
         }
-        for (String topic : next) {
-            if (!previous.contains(topic)) {
-                messaging.subscribeToTopic(topic)
-                        .addOnFailureListener(error -> Log.w("FcmTopics", "Falha ao adicionar tópico " + topic, error));
-            }
-        }
-        preferences.edit().putStringSet(KEY_TOPICS, new HashSet<>(next)).apply();
     }
 
-    public static void clear(Context context) {
-        replaceTopics(context, Collections.emptySet());
+    private static synchronized void forgetTopic(SharedPreferences preferences, String topic) {
+        Set<String> remaining = new HashSet<>(preferences.getStringSet(KEY_TOPICS, Collections.emptySet()));
+        remaining.remove(topic);
+        preferences.edit().putStringSet(KEY_TOPICS, remaining).apply();
     }
 }
