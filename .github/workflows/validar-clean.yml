@@ -51,7 +51,10 @@ jobs:
           }
           JSON
       - name: Compilar APK debug e rodar testes unitários
-        run: bash ./gradlew --no-daemon --console=plain :app:assembleDebug :app:testDebugUnitTest
+        run: >-
+          bash ./gradlew --no-daemon --console=plain --max-workers=3
+          --init-script .github/gradle/maven-central.init.gradle
+          :app:assembleDebug :app:testDebugUnitTest
 
   web:
     name: Painel web
