@@ -1,0 +1,94 @@
+name: Validação da clean
+
+on:
+  pull_request:
+    branches:
+      - agents/firebase-dashboard-analysis-clean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validar-clean-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Instalar SDK Android
+        run: sdkmanager --install 'platforms;android-35' 'build-tools;34.0.0'
+      - name: Gerar configuração Firebase de teste
+        run: |
+          cat > app/google-services.json <<'JSON'
+          {
+            "project_info": {
+              "project_number": "123456789012",
+              "project_id": "demo-menugestor-ci",
+              "storage_bucket": "demo-menugestor-ci.appspot.com"
+            },
+            "client": [{
+              "client_info": {
+                "mobilesdk_app_id": "1:123456789012:android:0011223344556677",
+                "android_client_info": { "package_name": "com.example.visualizadorapp" }
+              },
+              "api_key": [{ "current_key": "demo-ci-placeholder" }]
+            }],
+            "configuration_version": "1"
+          }
+          JSON
+      - name: Compilar APK debug e rodar testes unitários
+        run: bash ./gradlew --no-daemon --console=plain :app:assembleDebug :app:testDebugUnitTest
+
+  web:
+    name: Painel web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Verificar sintaxe JavaScript do site estático
+        run: git ls-files -z -- 'site-menugestor/*.js' 'web-cardapio/*.js' | xargs -0 -r -n 1 node --check
+      - name: Rodar suítes do painel web
+        run: |
+          npm run test:access
+          npm run test:realtime
+          npm run test:planning
+          npm run test:censo
+          npm run --if-present test:analytics
+
+  firebase-rules:
+    name: Regras do Firebase
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Testar regras no emulador do Realtime Database
+        run: npm run test:rules
