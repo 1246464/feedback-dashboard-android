@@ -68,6 +68,7 @@ public class EstatisticasActivity extends AppCompatActivity {
     private LineChart chartEvolucao;
     private BarChart chartSatisfacaoHorario;
     private BarChart chartComparacaoSemanal;
+    private TextView txtComparacaoSemanal;
 
     private ArrayAdapter<String> spinnerAdapter;
     private List<String> datasDisponiveis = new ArrayList<>();
@@ -100,6 +101,7 @@ public class EstatisticasActivity extends AppCompatActivity {
         chartEvolucao = findViewById(R.id.chartEvolucao);
         chartSatisfacaoHorario = findViewById(R.id.chartSatisfacaoHorario);
         chartComparacaoSemanal = findViewById(R.id.chartComparacaoSemanal);
+        txtComparacaoSemanal = findViewById(R.id.txtComparacaoSemanal);
 
         configurarFiltro();
         configurarExportacao();
@@ -131,6 +133,10 @@ public class EstatisticasActivity extends AppCompatActivity {
 
         viewModel.getErro().observe(this, erro -> {
             if (erro != null && !erro.isEmpty()) {
+                if (dadosAtuais == null) {
+                    chartComparacaoSemanal.setNoDataText("Não foi possível carregar a comparação semanal.");
+                    chartComparacaoSemanal.invalidate();
+                }
                 Toast.makeText(this, erro, Toast.LENGTH_SHORT).show();
             }
         });
@@ -146,7 +152,7 @@ public class EstatisticasActivity extends AppCompatActivity {
             processarSatisfacaoHorario(dados.satisfacaoPorHorario);
             processarRankingCardapios(dados.rankingCardapios);
             processarEvolucaoSatisfacao(dados.evolucaoPorData);
-            processarComparacaoSemanal(dados.mediaSemanaPrior, dados.mediaSemanaPosterior);
+            processarComparacaoSemanal(dados);
         });
     }
 
@@ -164,6 +170,10 @@ public class EstatisticasActivity extends AppCompatActivity {
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 if (!datasDisponiveis.isEmpty()) {
                     dataSelecionadaAtual = datasDisponiveis.get(position);
+                    dadosAtuais = null;
+                    chartComparacaoSemanal.clear();
+                    chartComparacaoSemanal.setNoDataText("Carregando comparação semanal…");
+                    txtComparacaoSemanal.setVisibility(View.GONE);
                     viewModel.carregarEstatisticas(dataSelecionadaAtual);
                 }
             }
@@ -213,8 +223,8 @@ public class EstatisticasActivity extends AppCompatActivity {
         linhas.add(Arrays.asList("Taxa de participação", dados.taxaParticipacao + "%"));
         linhas.add(Arrays.asList("Cardápio destaque", dados.pratoPrincipalDestaque));
         linhas.add(Arrays.asList("Votos do destaque", String.valueOf(dados.votosDestaque)));
-        linhas.add(Arrays.asList("Média semana anterior", String.format("%.2f", dados.mediaSemanaPrior)));
-        linhas.add(Arrays.asList("Média semana atual", String.format("%.2f", dados.mediaSemanaPosterior)));
+        linhas.add(Arrays.asList("Média semana anterior", formatarMediaSemanal(dados.mediaSemanaAnterior, dados.comparacaoSemanalDisponivel)));
+        linhas.add(Arrays.asList("Média semana da data selecionada", formatarMediaSemanal(dados.mediaSemanaReferencia, dados.comparacaoSemanalDisponivel)));
         return linhas;
     }
 
@@ -500,29 +510,59 @@ public class EstatisticasActivity extends AppCompatActivity {
         chartSatisfacaoHorario.invalidate();
     }
 
-    private void processarComparacaoSemanal(float mediaSemanaPrior, float mediaSemanaPosterior) {
-        List<BarEntry> entries = new ArrayList<>();
-        entries.add(new BarEntry(0, mediaSemanaPrior));
-        entries.add(new BarEntry(1, mediaSemanaPosterior));
+    private String formatarMediaSemanal(Float media, boolean disponivel) {
+        if (!disponivel) return "Dados indisponíveis";
+        return media == null ? "Sem avaliações" : String.format("%.2f", media);
+    }
 
-        List<String> labels = new ArrayList<>();
-        labels.add("Semana Anterior");
-        labels.add("Semana Atual");
+    private void processarComparacaoSemanal(EstatisticasDados dados) {
+        chartComparacaoSemanal.clear();
+        txtComparacaoSemanal.setVisibility(View.GONE);
+        Float anterior = dados.mediaSemanaAnterior;
+        Float referencia = dados.mediaSemanaReferencia;
+
+        if (!dados.comparacaoSemanalDisponivel || (anterior == null && referencia == null)) {
+            chartComparacaoSemanal.setNoDataText(dados.comparacaoSemanalDisponivel
+                    ? "Sem avaliações nas duas semanas."
+                    : "Não foi possível carregar a comparação semanal.");
+            chartComparacaoSemanal.invalidate();
+            return;
+        }
+
+        List<BarEntry> entries = new ArrayList<>();
+        List<Integer> cores = new ArrayList<>();
+        if (anterior != null) {
+            entries.add(new BarEntry(0, anterior));
+            cores.add(Color.rgb(158, 158, 158));
+        }
+        if (referencia != null) {
+            entries.add(new BarEntry(1, referencia));
+            cores.add(Color.rgb(33, 150, 243));
+        }
+        if (anterior == null || referencia == null) {
+            txtComparacaoSemanal.setText(anterior == null
+                    ? "Semana anterior sem avaliações." : "Semana selecionada sem avaliações.");
+            txtComparacaoSemanal.setVisibility(View.VISIBLE);
+        }
 
         BarDataSet dataSet = new BarDataSet(entries, "Média de Satisfação");
-        dataSet.setColors(new int[]{Color.rgb(158, 158, 158), Color.rgb(33, 150, 243)});
+        dataSet.setColors(cores);
         dataSet.setValueTextSize(12f);
 
-        BarData barData = new BarData(dataSet);
-        chartComparacaoSemanal.setData(barData);
-        chartComparacaoSemanal.getXAxis().setValueFormatter(new IndexAxisValueFormatter(labels));
-        chartComparacaoSemanal.getXAxis().setTextSize(12f);
+        chartComparacaoSemanal.setData(new BarData(dataSet));
+        XAxis eixo = chartComparacaoSemanal.getXAxis();
+        eixo.setValueFormatter(new IndexAxisValueFormatter(Arrays.asList("Semana anterior", "Semana selecionada")));
+        eixo.setAxisMinimum(-0.5f);
+        eixo.setAxisMaximum(1.5f);
+        eixo.setGranularity(1f);
+        eixo.setLabelCount(2);
+        eixo.setTextSize(12f);
         chartComparacaoSemanal.getAxisLeft().setAxisMinimum(0f);
         chartComparacaoSemanal.getAxisLeft().setAxisMaximum(4f);
         chartComparacaoSemanal.getAxisLeft().setTextSize(12f);
+        chartComparacaoSemanal.getAxisRight().setEnabled(false);
         chartComparacaoSemanal.getLegend().setTextSize(12f);
         chartComparacaoSemanal.getDescription().setEnabled(false);
-        chartComparacaoSemanal.setFitBars(true);
         chartComparacaoSemanal.invalidate();
     }
 }

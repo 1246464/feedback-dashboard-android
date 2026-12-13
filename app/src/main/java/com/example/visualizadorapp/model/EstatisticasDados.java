@@ -56,11 +56,10 @@ public class EstatisticasDados {
     /** Evolução de satisfação por data (últimos 10 dias), ordenada asc. */
     public final Map<String, Float> evolucaoPorData;
 
-    /** Média de satisfação da semana anterior (referência comparativa). */
-    public final float mediaSemanaPrior;
-
-    /** Média de satisfação da semana atual. */
-    public final float mediaSemanaPosterior;
+    /** Médias semanais. Um valor nulo indica ausência de avaliações válidas. */
+    public final Float mediaSemanaAnterior;
+    public final Float mediaSemanaReferencia;
+    public final boolean comparacaoSemanalDisponivel;
 
     public EstatisticasDados(
             int totalAvaliacoes,
@@ -75,8 +74,9 @@ public class EstatisticasDados {
             Map<String, Float> satisfacaoPorHorario,
             List<Map.Entry<String, Integer>> rankingCardapios,
             Map<String, Float> evolucaoPorData,
-            float mediaSemanaPrior,
-            float mediaSemanaPosterior) {
+            Float mediaSemanaAnterior,
+            Float mediaSemanaReferencia,
+            boolean comparacaoSemanalDisponivel) {
         this.totalAvaliacoes = totalAvaliacoes;
         this.mediaSatisfacao = mediaSatisfacao;
         this.taxaParticipacao = taxaParticipacao;
@@ -89,7 +89,8 @@ public class EstatisticasDados {
         this.satisfacaoPorHorario = satisfacaoPorHorario;
         this.rankingCardapios = rankingCardapios;
         this.evolucaoPorData = evolucaoPorData;
-        this.mediaSemanaPrior = mediaSemanaPrior;
-        this.mediaSemanaPosterior = mediaSemanaPosterior;
+        this.mediaSemanaAnterior = mediaSemanaAnterior;
+        this.mediaSemanaReferencia = mediaSemanaReferencia;
+        this.comparacaoSemanalDisponivel = comparacaoSemanalDisponivel;
     }
 }

@@ -12,9 +12,13 @@ import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
+import com.google.firebase.database.Query;
 import com.google.firebase.database.ValueEventListener;
 
-import java.util.AbstractMap;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -47,6 +51,7 @@ public class EstatisticasViewModel extends ViewModel {
 
     /** Total de funcionários cadastrados — usado para calcular taxa de participação. */
     private int totalFuncionarios = 0;
+    private long requisicaoEstatisticas;
 
     public EstatisticasViewModel() {
         db = FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL).getReference();
@@ -56,6 +61,7 @@ public class EstatisticasViewModel extends ViewModel {
         String empresaNormalizada = EmpresaContext.normalizarEmpresaId(empresaId);
         if (!empresaNormalizada.equals(empresaIdAtual)) {
             empresaIdAtual = empresaNormalizada;
+            requisicaoEstatisticas++;
             estatisticas.setValue(null);
         }
         carregarTotalFuncionarios();
@@ -125,27 +131,35 @@ public class EstatisticasViewModel extends ViewModel {
      * Resultado disponível via {@link #getEstatisticas()}.
      */
     public void carregarEstatisticas(String data) {
+        long requisicao = ++requisicaoEstatisticas;
+        final LocalDate inicioSemana;
+        try {
+            inicioSemana = LocalDate.parse(data).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        } catch (DateTimeParseException e) {
+            carregando.setValue(false);
+            erro.setValue("Data de referência inválida.");
+            return;
+        }
+
         carregando.setValue(true);
+        erro.setValue(null);
         semDados.setValue(false);
 
         empresaNode(FirebaseConstants.NODE_AVALIACOES).child(data)
           .addListenerForSingleValueEvent(new ValueEventListener() {
               @Override
               public void onDataChange(@NonNull DataSnapshot avaliacoesSnap) {
+                  if (requisicao != requisicaoEstatisticas) return;
                   empresaNode(FirebaseConstants.NODE_ESCOLHAS).child(data)
                     .addListenerForSingleValueEvent(new ValueEventListener() {
                         @Override
                         public void onDataChange(@NonNull DataSnapshot escolhasSnap) {
-                            if (!avaliacoesSnap.exists() && !escolhasSnap.exists()) {
-                                carregando.setValue(false);
-                                semDados.setValue(true);
-                                return;
-                            }
-                            // Carrega histórico para gráficos de evolução/ranking/comparação
-                            carregarDadosHistoricos(avaliacoesSnap, escolhasSnap, data);
+                            if (requisicao != requisicaoEstatisticas) return;
+                            carregarDadosHistoricos(avaliacoesSnap, escolhasSnap, data, inicioSemana, requisicao);
                         }
                         @Override
                         public void onCancelled(@NonNull DatabaseError error) {
+                            if (requisicao != requisicaoEstatisticas) return;
                             carregando.setValue(false);
                             erro.setValue("Erro ao carregar escolhas: " + error.getMessage());
                         }
@@ -153,73 +167,47 @@ public class EstatisticasViewModel extends ViewModel {
               }
               @Override
               public void onCancelled(@NonNull DatabaseError error) {
+                  if (requisicao != requisicaoEstatisticas) return;
                   carregando.setValue(false);
                   erro.setValue("Erro ao carregar avaliações: " + error.getMessage());
               }
           });
     }
 
-    /**
-     * Carrega dados históricos (últimas 30 entradas de avaliações, escolhas e cardápios)
-     * e monta o objeto EstatisticasDados completo.
-     */
-    private void carregarDadosHistoricos(DataSnapshot avaliacoesSnap,
-                                          DataSnapshot escolhasSnap,
-                                          String data) {
-        // Precisamos de 3 consultas paralelas; usamos contador para saber quando todas completaram
-        final DataSnapshot[] historico = new DataSnapshot[3]; // [0]=avaliacoes, [1]=escolhas, [2]=cardapios
-        final int[] pendentes = {3};
-
-        Runnable onTodosConcluidos = () -> {
-            if (pendentes[0] > 0) return;
-            construirEEmitirDados(avaliacoesSnap, escolhasSnap, data,
-                    historico[0], historico[1], historico[2]);
+    private void carregarDadosHistoricos(DataSnapshot avaliacoesSnap, DataSnapshot escolhasSnap,
+                                          String data, LocalDate inicioSemana, long requisicao) {
+        Query[] consultas = {
+                empresaNode(FirebaseConstants.NODE_AVALIACOES).limitToLast(30),
+                empresaNode(FirebaseConstants.NODE_ESCOLHAS).limitToLast(30),
+                empresaNode(FirebaseConstants.NODE_CARDAPIOS).limitToLast(30),
+                empresaNode(FirebaseConstants.NODE_AVALIACOES).orderByKey()
+                        .startAt(inicioSemana.minusWeeks(1).toString())
+                        .endAt(inicioSemana.plusDays(6).toString())
+        };
+        DataSnapshot[] historico = new DataSnapshot[consultas.length];
+        int[] pendentes = {consultas.length};
+        Runnable concluir = () -> {
+            if (--pendentes[0] == 0 && requisicao == requisicaoEstatisticas) {
+                construirEEmitirDados(avaliacoesSnap, escolhasSnap, data, inicioSemana,
+                        historico[0], historico[1], historico[2], historico[3]);
+            }
         };
 
-        empresaNode(FirebaseConstants.NODE_AVALIACOES).limitToLast(30)
-          .addListenerForSingleValueEvent(new ValueEventListener() {
-              @Override
-              public void onDataChange(@NonNull DataSnapshot snapshot) {
-                  historico[0] = snapshot;
-                  pendentes[0]--;
-                  onTodosConcluidos.run();
-              }
-              @Override
-              public void onCancelled(@NonNull DatabaseError error) {
-                  pendentes[0]--;
-                  onTodosConcluidos.run();
-              }
-          });
+        for (int i = 0; i < consultas.length; i++) {
+            final int indice = i;
+            consultas[i].addListenerForSingleValueEvent(new ValueEventListener() {
+                @Override
+                public void onDataChange(@NonNull DataSnapshot snapshot) {
+                    historico[indice] = snapshot;
+                    concluir.run();
+                }
 
-        empresaNode(FirebaseConstants.NODE_ESCOLHAS).limitToLast(30)
-          .addListenerForSingleValueEvent(new ValueEventListener() {
-              @Override
-              public void onDataChange(@NonNull DataSnapshot snapshot) {
-                  historico[1] = snapshot;
-                  pendentes[0]--;
-                  onTodosConcluidos.run();
-              }
-              @Override
-              public void onCancelled(@NonNull DatabaseError error) {
-                  pendentes[0]--;
-                  onTodosConcluidos.run();
-              }
-          });
-
-        empresaNode(FirebaseConstants.NODE_CARDAPIOS).limitToLast(30)
-          .addListenerForSingleValueEvent(new ValueEventListener() {
-              @Override
-              public void onDataChange(@NonNull DataSnapshot snapshot) {
-                  historico[2] = snapshot;
-                  pendentes[0]--;
-                  onTodosConcluidos.run();
-              }
-              @Override
-              public void onCancelled(@NonNull DatabaseError error) {
-                  pendentes[0]--;
-                  onTodosConcluidos.run();
-              }
-          });
+                @Override
+                public void onCancelled(@NonNull DatabaseError error) {
+                    concluir.run();
+                }
+            });
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -229,13 +217,15 @@ public class EstatisticasViewModel extends ViewModel {
     private void construirEEmitirDados(DataSnapshot avaliacoesSnap,
                                         DataSnapshot escolhasSnap,
                                         String data,
+                                        LocalDate inicioSemana,
                                         DataSnapshot historicoAvaliacoes,
                                         DataSnapshot historicoEscolhas,
-                                        DataSnapshot historicoCardapios) {
+                                        DataSnapshot historicoCardapios,
+                                        DataSnapshot avaliacoesSemanais) {
 
         // --- KPIs ---
         int totalAvaliacoes = (int) avaliacoesSnap.getChildrenCount();
-        float mediaSatisfacao = calcularMedia(avaliacoesSnap);
+        Float mediaSatisfacao = calcularMediaValida(avaliacoesSnap);
         int taxaParticipacao = totalFuncionarios > 0
                 ? (totalAvaliacoes * 100) / totalFuncionarios : 0;
 
@@ -301,17 +291,19 @@ public class EstatisticasViewModel extends ViewModel {
         // Evolução
         Map<String, Float> evolucaoPorData = calcularEvolucao(historicoAvaliacoes);
 
-        // Comparação semanal
-        float[] comparacao = calcularComparacaoSemanal(evolucaoPorData, data);
+        Float mediaSemanaAnterior = calcularMediaSemana(avaliacoesSemanais, inicioSemana.minusWeeks(1));
+        Float mediaSemanaReferencia = calcularMediaSemana(avaliacoesSemanais, inicioSemana);
 
         EstatisticasDados dados = new EstatisticasDados(
-                totalAvaliacoes, mediaSatisfacao, taxaParticipacao,
+                totalAvaliacoes, mediaSatisfacao == null ? 0f : mediaSatisfacao, taxaParticipacao,
                 pratoPrincipal, maxVotos,
                 satisfacaoPorNivel, votosPorSetor, escolhaPorSetor,
                 satisfacaoPorSetorMedia, satisfacaoPorHorario,
                 rankingCardapios, evolucaoPorData,
-                comparacao[0], comparacao[1]);
+                mediaSemanaAnterior, mediaSemanaReferencia, avaliacoesSemanais != null);
 
+        semDados.setValue(!avaliacoesSnap.exists() && !escolhasSnap.exists()
+                && mediaSemanaAnterior == null && mediaSemanaReferencia == null);
         carregando.setValue(false);
         estatisticas.setValue(dados);
     }
@@ -320,7 +312,7 @@ public class EstatisticasViewModel extends ViewModel {
     // Helpers de processamento
     // -----------------------------------------------------------------------
 
-    private float calcularMedia(DataSnapshot avaliacoesSnap) {
+    private Float calcularMediaValida(DataSnapshot avaliacoesSnap) {
         float soma = 0;
         int count = 0;
         for (DataSnapshot u : avaliacoesSnap.getChildren()) {
@@ -330,7 +322,7 @@ public class EstatisticasViewModel extends ViewModel {
                 count++;
             }
         }
-        return count > 0 ? soma / count : 0;
+        return count > 0 ? soma / count : null;
     }
 
     private Map<String, Integer> contarEscolhas(DataSnapshot escolhasSnap) {
@@ -414,44 +406,25 @@ public class EstatisticasViewModel extends ViewModel {
         int start = Math.max(0, datas.size() - 10);
         for (int i = start; i < datas.size(); i++) {
             String data = datas.get(i);
-            DataSnapshot dataSnap = historicoAvaliacoes.child(data);
-            float soma = 0;
-            int count = 0;
-            for (DataSnapshot u : dataSnap.getChildren()) {
-                String nivel = normalizar(u.child("nivel").getValue(String.class));
-                if (nivel != null && RATING_MAP.containsKey(nivel)) {
-                    soma += RATING_MAP.get(nivel);
-                    count++;
-                }
-            }
-            if (count > 0) medias.put(data, soma / count);
+            Float media = calcularMediaValida(historicoAvaliacoes.child(data));
+            if (media != null) medias.put(data, media);
         }
         return medias;
     }
 
-    private float[] calcularComparacaoSemanal(Map<String, Float> evolucao, String dataAtual) {
-        List<String> datas = new ArrayList<>(evolucao.keySet());
-        Collections.sort(datas);
+    private Float calcularMediaSemana(DataSnapshot avaliacoes, LocalDate inicio) {
+        if (avaliacoes == null) return null;
 
-        int indexAtual = datas.indexOf(dataAtual);
-        float mediaSemanaAtual = 0, mediaSemanaAnterior = 0;
-        int countAtual = 0, countAnterior = 0;
-
-        if (indexAtual >= 0) {
-            for (int i = Math.max(0, indexAtual - 6); i <= indexAtual; i++) {
-                mediaSemanaAtual += evolucao.get(datas.get(i));
-                countAtual++;
-            }
-            for (int i = Math.max(0, indexAtual - 13); i < Math.max(0, indexAtual - 6); i++) {
-                mediaSemanaAnterior += evolucao.get(datas.get(i));
-                countAnterior++;
+        float soma = 0;
+        int diasAvaliados = 0;
+        for (int dia = 0; dia < 7; dia++) {
+            Float mediaDiaria = calcularMediaValida(avaliacoes.child(inicio.plusDays(dia).toString()));
+            if (mediaDiaria != null) {
+                soma += mediaDiaria;
+                diasAvaliados++;
             }
         }
-
-        return new float[]{
-                countAnterior > 0 ? mediaSemanaAnterior / countAnterior : 0f,
-                countAtual > 0 ? mediaSemanaAtual / countAtual : 0f
-        };
+        return diasAvaliados > 0 ? soma / diasAvaliados : null;
     }
 
     /** Remove emojis e espaços extras do nível de satisfação. */
