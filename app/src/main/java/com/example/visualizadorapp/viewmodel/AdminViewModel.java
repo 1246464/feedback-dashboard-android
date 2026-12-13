@@ -43,7 +43,7 @@ public class AdminViewModel extends AndroidViewModel {
 
     public AdminViewModel(@NonNull Application application) {
         super(application);
-        db = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/");
+        db = FirebaseDatabase.getInstance();
     }
 
     public void iniciarListeners(String data) {

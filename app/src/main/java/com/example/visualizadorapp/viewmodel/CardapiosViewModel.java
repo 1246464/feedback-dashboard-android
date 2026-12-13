@@ -39,7 +39,7 @@ public class CardapiosViewModel extends ViewModel {
         this.funcionarioRepository = funcionarioRepository;
         this.cardapioRepository = cardapioRepository;
         this.mAuth = FirebaseAuth.getInstance();
-        this.db = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/");
+        this.db = FirebaseDatabase.getInstance();
     }
     
     public void carregarCardapiosParaUsuario() {

@@ -26,6 +26,19 @@ test("cardápio e passagem são filtrados pelo horário, plantão e destinatári
   assert.equal(accepts({ ...cook, plantao: "Plantão A", uid: "two" }, "acme", duty), false);
 });
 
+test("cardápio respeita a escala publicada para a data e a jornada 5x2", () => {
+  const menu = { kind: "cardapio", shift: "tarde", date: "2026-12-13",
+    reference: { data: "2026-12-13", plantao: "B" } };
+  const profile = { ...cook, horario: "06:00-18:00", plantao: "Plantão B" };
+  assert.equal(accepts(profile, "acme", menu), true);
+  assert.equal(accepts(profile, "acme", { ...menu, date: "2026-12-14" }), false);
+  assert.equal(accepts(profile, "acme", { ...menu, date: "2026-12-15" }), true);
+  assert.equal(accepts(profile, "acme", { ...menu, reference: null }), false);
+  const weekday = { ...profile, horario: "07:00-17:00" };
+  assert.equal(accepts(weekday, "acme", menu), false);
+  assert.equal(accepts(weekday, "acme", { ...menu, date: "2026-12-14" }), true);
+});
+
 test("o registro atrasado da conta anterior não sobrescreve o aparelho", async () => {
   let stored;
   const db = { ref: () => ({ transaction: async fn => {

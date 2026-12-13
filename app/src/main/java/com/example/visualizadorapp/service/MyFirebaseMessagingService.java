@@ -8,14 +8,16 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.net.Uri;
 
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
 
-import com.example.visualizadorapp.LoginActivity;
+import com.example.visualizadorapp.RedirecionadorActivity;
 import com.example.visualizadorapp.R;
 import com.example.visualizadorapp.utils.NotificationHelper;
+import com.example.visualizadorapp.utils.DestinoNotificacao;
 import com.example.visualizadorapp.utils.PushDeviceRegistration;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
@@ -45,7 +47,11 @@ public class MyFirebaseMessagingService extends FirebaseMessagingService {
 
         String channel = "cardapio".equals(type) ? NotificationHelper.CHANNEL_ID_DEFAULT
                 : NotificationHelper.CHANNEL_ID_PREPARO;
-        Intent intent = new Intent(this, LoginActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Intent intent = new Intent(this, RedirecionadorActivity.class)
+                .setData(Uri.parse("menugestor://notificacao/" + eventId))
+                .putExtra(DestinoNotificacao.EXTRA_TIPO, type)
+                .putExtra(DestinoNotificacao.EXTRA_UID, data.get("targetUid"))
+                .putExtra(DestinoNotificacao.EXTRA_EMPRESA, data.get("empresaId"));
         PendingIntent openApp = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager != null) {

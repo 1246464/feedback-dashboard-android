@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const {JSDOM, VirtualConsole} = require('jsdom');
 const {fixture} = require('./realtime-browser-server.cjs');
 const root = path.join(__dirname,'../site-menugestor');
@@ -12,7 +13,7 @@ async function open() {
   const html=fs.readFileSync(path.join(root,'dashboard.html'),'utf8').replace(/<script[^>]*>[\s\S]*?<\/script>/g,'');
   const dom=new JSDOM(html,{url:'https://example.invalid/dashboard.html#produtos',runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:console});
   dom.window.scrollTo=()=>{}; dom.window.HTMLElement.prototype.scrollIntoView=()=>{}; dom.window.HTMLElement.prototype.scrollTo=()=>{}; dom.window.eval(fixture);
-  for(const file of ['operational-planning.js','realtime-sync.js','access-policy.js','dashboard.js']) dom.window.eval(fs.readFileSync(path.join(root,file),'utf8'));
+  for(const file of ['operational-planning.js','realtime-sync.js','access-policy.js','dashboard.js']) vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'), dom.getInternalVMContext(), { filename: file });
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline && !dom.window.document.querySelector('#headerSource')?.textContent.includes('atualização automática')) await pause();
   return {dom,document:dom.window.document,errors};
@@ -61,4 +62,29 @@ test('bloqueio do usuário elimina os dados já carregados',async()=>{
     assert.doesNotMatch(h.document.querySelector('#dashboardRoot').textContent,/Arroz teste/);
     assert.deepEqual(h.errors,[]);
   } finally {h.dom.window.close();}
+});
+
+test('prévia de cardápio respeita horário, plantão, referência e opção de notificações', async () => {
+  const h = await open();
+  try {
+    const result = h.dom.window.eval(`(() => {
+      isMenuInSevenDayWindow = () => true;
+      const usuario = { active: true, funcionario: true, role: "Cozinheiro", horario: "06:00-18:00", plantao: "Plantão B" };
+      currentData.settings.plantaoReferencia = { data: "2026-12-13", plantao: "B" };
+      dashboardFilters.cardapios = { unidade: "todas", cargo: "todos" };
+      const domingo = { turno: "Almoço", dataIso: "2026-12-13" };
+      const segunda = { turno: "Almoço", dataIso: "2026-12-14" };
+      const cincoPorDois = { ...usuario, horario: "07:00-17:00" };
+      currentData.users = [{ ...usuario, permissions: { notificacoes: false } }];
+      return JSON.stringify([
+        normalizePlantao("Plantão B"), normalizeHorario("06:00-18:00"),
+        canUserSeeMenu(usuario, domingo), canUserSeeMenu(usuario, segunda),
+        canUserSeeMenu(usuario, { ...domingo, turno: "Jantar" }),
+        canUserSeeMenu(cincoPorDois, domingo), canUserSeeMenu(cincoPorDois, segunda),
+        getMenuReach(domingo).users.length
+      ]);
+    })()`);
+    assert.deepEqual(JSON.parse(result), ['B', '06:00-18:00', true, false, false, false, true, 0]);
+    assert.deepEqual(h.errors, []);
+  } finally { h.dom.window.close(); }
 });

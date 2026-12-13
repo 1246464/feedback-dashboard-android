@@ -1,6 +1,7 @@
 package com.example.visualizadorapp;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
@@ -15,6 +16,7 @@ import androidx.core.content.ContextCompat;
 
 import com.example.visualizadorapp.model.Cargo;
 import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.DestinoNotificacao;
 import com.example.visualizadorapp.utils.FcmSubscriptionManager;
 import com.example.visualizadorapp.utils.PushDeviceRegistration;
 import com.example.visualizadorapp.utils.SessionManager;
@@ -44,7 +46,7 @@ public class RedirecionadorActivity extends AppCompatActivity {
         setContentView(R.layout.activity_redirecionador);
 
         mAuth = FirebaseAuth.getInstance();
-        database = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/").getReference();
+        database = FirebaseDatabase.getInstance().getReference();
 
         FirebaseUser user = mAuth.getCurrentUser();
         if (user == null) {
@@ -66,7 +68,13 @@ public class RedirecionadorActivity extends AppCompatActivity {
         database.child("usuarios").child(uid).addListenerForSingleValueEvent(new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
+                FirebaseUser current = mAuth.getCurrentUser();
+                if (isFinishing() || isDestroyed() || current == null || !uid.equals(current.getUid())) {
+                    finish();
+                    return;
+                }
                 if (!snapshot.exists()) {
+                    SessionManager.signOut(RedirecionadorActivity.this);
                     Toast.makeText(RedirecionadorActivity.this, "Perfil não encontrado.", Toast.LENGTH_SHORT).show();
                     startActivity(new Intent(RedirecionadorActivity.this, LoginActivity.class));
                     finish();
@@ -84,7 +92,7 @@ public class RedirecionadorActivity extends AppCompatActivity {
                 Boolean ativo = snapshot.child("ativo").getValue(Boolean.class);
                 Boolean funcionario = snapshot.child("funcionario").getValue(Boolean.class);
 
-                if (Boolean.FALSE.equals(ativo)) {
+                if (Boolean.FALSE.equals(ativo) || Boolean.TRUE.equals(snapshot.child("excluido").getValue(Boolean.class))) {
                     Toast.makeText(RedirecionadorActivity.this, "Acesso desativado. Procure o administrador.", Toast.LENGTH_LONG).show();
                     SessionManager.signOut(RedirecionadorActivity.this);
                     startActivity(new Intent(RedirecionadorActivity.this, LoginActivity.class));
@@ -97,7 +105,7 @@ public class RedirecionadorActivity extends AppCompatActivity {
                 PushDeviceRegistration.register(RedirecionadorActivity.this);
                 String unidadeRegra = unidadeId != null && !unidadeId.trim().isEmpty() ? unidadeId : unidadeCodigo;
                 RegrasHorarioUnidade.carregar(database, empresaId, unidadeRegra,
-                        () -> redirecionarPorPerfil(cargoStr, tipo, perfil, papel, funcionario));
+                        () -> redirecionarPorPerfil(uid, snapshot, cargoStr, tipo, perfil, papel, funcionario));
             }
 
             @Override
@@ -108,33 +116,37 @@ public class RedirecionadorActivity extends AppCompatActivity {
         });
     }
 
-    private void redirecionarPorPerfil(String cargoStr, String tipo, String perfil,
-                                       String papel, Boolean funcionario) {
-        if (isFinishing() || isDestroyed()) return;
-        if (isUsuarioComum(tipo, perfil, papel, funcionario)) {
-            startActivity(new Intent(this, MainActivity.class));
-            finish();
-            return;
-        }
+    private void redirecionarPorPerfil(String uid, DataSnapshot snapshot, String cargoStr, String tipo,
+                                      String perfil, String papel, Boolean funcionario) {
+        FirebaseUser atual = mAuth.getCurrentUser();
+        if (isFinishing() || isDestroyed() || atual == null || !uid.equals(atual.getUid())) return;
 
-        Cargo cargo = Cargo.fromString(cargoStr);
-        boolean isAdmin = cargo.isAdmin() || "admin".equalsIgnoreCase(tipo);
-        if (isAdmin) {
-            startActivity(new Intent(this, AdminActivity.class));
-        } else if (cargo == Cargo.TECNICA) {
-            startActivity(new Intent(this, DashboardTecnicaActivity.class));
-        } else if (cargo.isLider()) {
-            startActivity(new Intent(this, DashboardLiderActivity.class));
-        } else if (cargo == Cargo.ESTOQUISTA) {
-            startActivity(new Intent(this, DashboardEstoqueActivity.class));
-        } else if (cargo == Cargo.COPEIRA || cargo == Cargo.COPEIRA_5X2 || cargo == Cargo.COPEIRO_NOTURNO) {
-            startActivity(new Intent(this, DashboardCopeiraActivity.class));
-        } else if (cargo.isCozinha()) {
-            startActivity(new Intent(this, DashboardCozinhaActivity.class));
+        Class<? extends Activity> inicio = telaInicial(cargoStr, tipo, perfil, papel, funcionario);
+        Intent home = new Intent(this, inicio).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Intent origem = getIntent();
+        Class<? extends Activity> destino = DestinoNotificacao.resolver(
+                origem.getStringExtra(DestinoNotificacao.EXTRA_TIPO),
+                origem.getStringExtra(DestinoNotificacao.EXTRA_UID),
+                origem.getStringExtra(DestinoNotificacao.EXTRA_EMPRESA), uid, snapshot);
+        if (destino == null || destino == inicio) {
+            startActivity(home);
         } else {
-            startActivity(new Intent(this, MainActivity.class));
+            startActivities(new Intent[]{home, new Intent(this, destino)});
         }
         finish();
+    }
+
+    private Class<? extends Activity> telaInicial(String cargoStr, String tipo, String perfil,
+                                                   String papel, Boolean funcionario) {
+        if (isUsuarioComum(tipo, perfil, papel, funcionario)) return MainActivity.class;
+        Cargo cargo = Cargo.fromString(cargoStr);
+        if (cargo.isAdmin() || "admin".equalsIgnoreCase(tipo)) return AdminActivity.class;
+        if (cargo == Cargo.TECNICA) return DashboardTecnicaActivity.class;
+        if (cargo.isLider()) return DashboardLiderActivity.class;
+        if (cargo == Cargo.ESTOQUISTA) return DashboardEstoqueActivity.class;
+        if ("SERVICO".equals(cargo.getCategoria())) return DashboardCopeiraActivity.class;
+        if (cargo.isCozinha()) return DashboardCozinhaActivity.class;
+        return MainActivity.class;
     }
 
     private boolean isUsuarioComum(String tipo, String perfil, String papel, Boolean funcionario) {

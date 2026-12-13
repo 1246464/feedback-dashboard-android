@@ -10,6 +10,8 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.visualizadorapp.utils.FiltroVisibilidadeCardapio;
+import com.example.visualizadorapp.utils.PermissaoAcesso;
+import com.example.visualizadorapp.model.Cargo;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.google.firebase.auth.FirebaseAuth;
@@ -38,6 +40,7 @@ public class VisaoSemanalActivity extends AppCompatActivity {
     private int totalCardapios = 0;
 
     private String horarioUsuario, plantaoUsuario, dataRef, plantaoRef;
+    private boolean gestor, usuarioComum;
     private String empresaIdAtual = EmpresaContext.EMPRESA_PADRAO_ID;
     
     @Override
@@ -45,7 +48,7 @@ public class VisaoSemanalActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_visao_semanal);
         
-        database = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/").getReference();
+        database = FirebaseDatabase.getInstance().getReference();
         
         inicializarComponentes();
         calcularDatasProximos7Dias();
@@ -82,6 +85,11 @@ public class VisaoSemanalActivity extends AppCompatActivity {
         database.child("usuarios").child(uid).addListenerForSingleValueEvent(new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot userSnap) {
+                String cargo = userSnap.child("cargo").getValue(String.class);
+                if (!PermissaoAcesso.permitido(userSnap, PermissaoAcesso.CARDAPIOS, cargo)) return;
+                gestor = "admin".equalsIgnoreCase(userSnap.child("tipo").getValue(String.class))
+                        || Cargo.fromString(cargo).isAdmin();
+                usuarioComum = !gestor && Boolean.FALSE.equals(userSnap.child("funcionario").getValue(Boolean.class));
                 horarioUsuario = userSnap.child("horario").getValue(String.class);
                 plantaoUsuario = userSnap.child("plantao").getValue(String.class);
 
@@ -113,17 +121,16 @@ public class VisaoSemanalActivity extends AppCompatActivity {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
                         if (snapshot.exists()) {
-                            boolean podeVerTarde = FiltroVisibilidadeCardapio.podeVerCardapio(horarioUsuario, "TARDE", datasProximos7Dias[diaIndex], plantaoUsuario, dataRef, plantaoRef);
-                            boolean podeVerNoite = FiltroVisibilidadeCardapio.podeVerCardapio(horarioUsuario, "NOITE", datasProximos7Dias[diaIndex], plantaoUsuario, dataRef, plantaoRef);
-
-                            DataSnapshot dadosCardapio = null;
-                            if (podeVerTarde && snapshot.hasChild("tarde")) dadosCardapio = snapshot.child("tarde");
-                            else if (podeVerNoite && snapshot.hasChild("noite")) dadosCardapio = snapshot.child("noite");
-
-                            if (dadosCardapio != null) {
+                            boolean tarde = snapshot.hasChild("tarde") && (gestor || usuarioComum
+                                    || FiltroVisibilidadeCardapio.podeVerCardapio(horarioUsuario, "TARDE",
+                                    datasProximos7Dias[diaIndex], plantaoUsuario, dataRef, plantaoRef));
+                            boolean noite = snapshot.hasChild("noite") && (gestor || (!usuarioComum
+                                    && FiltroVisibilidadeCardapio.podeVerCardapio(horarioUsuario, "NOITE",
+                                    datasProximos7Dias[diaIndex], plantaoUsuario, dataRef, plantaoRef)));
+                            if (tarde || noite) {
                                 totalCardapios++;
-                                exibirDiaNaLista(diaIndex, dadosCardapio);
-                                contabilizarIngredientes(dadosCardapio);
+                                if (tarde) exibirCardapio(diaIndex, "Almoço", snapshot.child("tarde"));
+                                if (noite) exibirCardapio(diaIndex, "Jantar", snapshot.child("noite"));
                             } else {
                                 exibirDiaVazio(diaIndex, "Folga / Turno Diferente");
                             }
@@ -141,15 +148,16 @@ public class VisaoSemanalActivity extends AppCompatActivity {
         }
     }
     
-    private void exibirDiaNaLista(int diaIndex, DataSnapshot snapshot) {
+    private void exibirCardapio(int diaIndex, String refeicao, DataSnapshot snapshot) {
         View diaView = getLayoutInflater().inflate(R.layout.item_dia_semana, containerDiasSemana, false);
-        ((TextView) diaView.findViewById(R.id.txtDiaSemana)).setText(getNomeDiaCompleto(diaIndex));
+        ((TextView) diaView.findViewById(R.id.txtDiaSemana)).setText(getNomeDiaCompleto(diaIndex) + " • " + refeicao);
         
         String prato = snapshot.child("pratoPrincipal").getValue(String.class);
         String guarnicao = snapshot.child("guarnicao").getValue(String.class);
         
         ((TextView) diaView.findViewById(R.id.txtCardapioDia)).setText("🍽️ " + (prato != null ? prato : "-") + "\n🥘 " + (guarnicao != null ? guarnicao : "-"));
         containerDiasSemana.addView(diaView);
+        contabilizarIngredientes(snapshot);
     }
     
     private void exibirDiaVazio(int diaIndex, String motivo) {

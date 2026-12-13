@@ -60,7 +60,7 @@ public class PlanejamentoDesperdicioActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_planejamento_desperdicio);
 
-        database = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/").getReference();
+        database = FirebaseDatabase.getInstance().getReference();
         inicializarComponentes();
         EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
             empresaIdAtual = EmpresaContext.normalizarEmpresaId(empresaId);

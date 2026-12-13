@@ -45,9 +45,13 @@ exports.notifyMenu = onValueWritten(trigger("/empresas/{empresaId}/cardapios/{da
   const menu = event.data.after.val();
   const meal = shift(event.params.meal);
   if (!meal || !menu?.pratoPrincipal || !menu.publicadoEm || menu.publicadoEm === before?.publicadoEm) return;
-  const enabled = await db.ref(`empresas/${event.params.empresaId}/configuracoes/notificacoes/cardapioPublicado`).get();
+  const settings = db.ref(`empresas/${event.params.empresaId}/configuracoes`);
+  const [enabled, reference] = await Promise.all([
+    settings.child("notificacoes/cardapioPublicado").get(), settings.child("plantaoReferencia").get()
+  ]);
   if (enabled.val() === false) return;
   await notifications.send(event, { kind: "cardapio", unit: menu.unidadeId, shift: meal,
+    date: event.params.date, reference: reference.val(),
     title: "Cardápio atualizado", body: "Consulte o cardápio do seu turno no MenuGestor." });
 });
 

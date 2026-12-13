@@ -79,7 +79,7 @@ public class AdminActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_admin);
 
-        database = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/").getReference();
+        database = FirebaseDatabase.getInstance().getReference();
         dataHoje = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
 
         // Inicializar componentes
@@ -663,7 +663,8 @@ public class AdminActivity extends AppCompatActivity {
         passagem.setMudancas(mensagem);
         passagem.setLida(false);
         
-        passagemTurnoViewModel.inserirPassagem(passagem);
+        passagemTurnoViewModel.inserirPassagem(passagem).addOnFailureListener(this, error ->
+                Toast.makeText(this, "O cardápio foi salvo, mas a passagem automática falhou.", Toast.LENGTH_LONG).show());
     }
     
     private DatabaseReference empresaNode(String node) {

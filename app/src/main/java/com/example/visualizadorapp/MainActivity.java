@@ -76,7 +76,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        database = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/").getReference();
+        database = FirebaseDatabase.getInstance().getReference();
         String uid = currentUser.getUid();
         hoje = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
 
@@ -155,6 +155,8 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 cardapioContainer.setVisibility(View.GONE);
                 cardapioCarregado = false;
+                CharSequence rotulo = btnConfirmarEscolha.getText();
+                btnConfirmarEscolha.setText("Enviando…");
                 btnConfirmarEscolha.setEnabled(false);
                 if (cardapioListenerIniciado) {
                     Snackbar.make(contentScrollView, "⏳ Cardápio não publicado para seu turno hoje.", Snackbar.LENGTH_INDEFINITE).show();
@@ -381,6 +383,8 @@ public class MainActivity extends AppCompatActivity {
             int id = radioGrupoEscolha.getCheckedRadioButtonId();
             if (id != -1) {
                 String escolha = ((RadioButton) findViewById(id)).getText().toString();
+                CharSequence rotulo = btnConfirmarEscolha.getText();
+                btnConfirmarEscolha.setText("Enviando…");
                 btnConfirmarEscolha.setEnabled(false);
                 Map<String, Object> dados = new HashMap<>();
                 dados.put("escolha", escolha);
@@ -388,8 +392,13 @@ public class MainActivity extends AppCompatActivity {
                 dados.put("empresaId", empresaIdAtual);
                 dados.put("timestamp", System.currentTimeMillis());
                 empresaNode(FirebaseConstants.NODE_ESCOLHAS).child(hoje).child(uid).setValue(dados).addOnSuccessListener(aVoid -> {
+                    btnConfirmarEscolha.setText(rotulo);
                     Snackbar.make(v, "Escolha registrada!", Snackbar.LENGTH_SHORT).show();
                     viewModel.verificarVotoHoje(uid, hoje, empresaIdAtual);
+                }).addOnFailureListener(error -> {
+                    btnConfirmarEscolha.setText(rotulo);
+                    btnConfirmarEscolha.setEnabled(true);
+                    Snackbar.make(v, "Não foi possível registrar a escolha. Tente novamente.", Snackbar.LENGTH_LONG).show();
                 });
             }
         });
@@ -398,6 +407,8 @@ public class MainActivity extends AppCompatActivity {
             if (!trabalhaHoje) return;
             int id = radioGrupoAvaliacao.getCheckedRadioButtonId();
             if (id != -1) {
+                CharSequence rotulo = btnEnviarAvaliacao.getText();
+                btnEnviarAvaliacao.setText("Enviando…");
                 btnEnviarAvaliacao.setEnabled(false);
                 Map<String, Object> aval = new HashMap<>();
                 aval.put("nivel", ((RadioButton) findViewById(id)).getText().toString());
@@ -407,8 +418,13 @@ public class MainActivity extends AppCompatActivity {
                 aval.put("empresaId", empresaIdAtual);
                 aval.put("data", System.currentTimeMillis());
                 empresaNode(FirebaseConstants.NODE_AVALIACOES).child(hoje).child(uid).setValue(aval).addOnSuccessListener(aVoid -> {
+                    btnEnviarAvaliacao.setText(rotulo);
                     Snackbar.make(v, "Feedback enviado!", Snackbar.LENGTH_SHORT).show();
                     viewModel.verificarAvaliacaoHoje(uid, hoje, empresaIdAtual);
+                }).addOnFailureListener(error -> {
+                    btnEnviarAvaliacao.setText(rotulo);
+                    btnEnviarAvaliacao.setEnabled(true);
+                    Snackbar.make(v, "Não foi possível enviar o feedback. Tente novamente.", Snackbar.LENGTH_LONG).show();
                 });
             }
         });

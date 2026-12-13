@@ -1,6 +1,10 @@
 package com.example.visualizadorapp.utils;
 
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.Date;
+import java.util.Locale;
 
 /**
  * Utilitário para cálculos relacionados ao sistema de plantão 12x36.
@@ -27,15 +31,13 @@ public final class PlantaoUtil {
                                                String plantaoReferencia,
                                                String dataAlvo) {
         if (dataReferencia == null || plantaoReferencia == null || dataAlvo == null) return null;
+        String plantao = plantaoReferencia.trim().toUpperCase(Locale.ROOT)
+                .replaceFirst("^PLANT[ÃA]O\\s+", "");
+        if (!"A".equals(plantao) && !"B".equals(plantao)) return null;
         try {
-            Date ref  = DateFormatter.parseFirebase(dataReferencia);
-            Date alvo = DateFormatter.parseFirebase(dataAlvo);
-            if (ref == null || alvo == null) return null;
-            long diffDias = (alvo.getTime() - ref.getTime()) / (1000L * 60 * 60 * 24);
-            boolean mesmoPlantao = (Math.abs(diffDias) % 2 == 0);
-            if (mesmoPlantao) return plantaoReferencia.toUpperCase();
-            return "A".equalsIgnoreCase(plantaoReferencia) ? "B" : "A";
-        } catch (Exception e) {
+            long dias = ChronoUnit.DAYS.between(LocalDate.parse(dataReferencia), LocalDate.parse(dataAlvo));
+            return dias % 2 == 0 ? plantao : ("A".equals(plantao) ? "B" : "A");
+        } catch (DateTimeParseException e) {
             return null;
         }
     }

@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync('site-menugestor/dashboard.js','utf8');
 function context(extra={}) {
   const c={...extra}; vm.createContext(c);
-  for(const name of ['normalizeRole','normalizePlantao','normalizeHorario','buildUserPermissions','normalizeUserRecord','canUserSeeMenu','normalizeTurno','parsePtDate','isMenuInSevenDayWindow','getMenuReach','slugify']) {
+  for(const name of ['normalizeRole','buildUserPermissions','normalizeUserRecord','slugify']) {
     const match = source.match(new RegExp('(?:async )?function '+name+'\\('));
     const start = match.index;
     const tail=source.slice(start+match[0].length);
@@ -20,17 +20,6 @@ test('AUDIT: normalização perde cargo de copeira, médico e líder',()=>{
   assert.equal(c.normalizeRole({cargo:'Copeira'}),'Usuário comum');
   assert.equal(c.normalizeRole({cargo:'Médico'}),'Usuário comum');
   assert.equal(c.normalizeRole({cargo:'Líder de Cozinha'}),'Cozinheiro');
-});
-test('AUDIT: Plantão B vira A e horário 06:00-18:00 vira noturno',()=>{
-  const c=context();
-  assert.equal(c.normalizePlantao('Plantão B'),'A');
-  assert.equal(c.normalizeHorario('06:00-18:00'),'18:00-06:00');
-});
-test('AUDIT: destinatário com notificações desativadas continua no alcance',()=>{
-  const c=context({currentEmpresaId:'a', currentData:{users:[],units:[]},dashboardFilters:{cardapios:{unidade:'todas',cargo:'todos'}}});
-  c.currentData.users=[{id:'worker',active:true,funcionario:true,role:'Cozinheiro',horario:'18:00-06:00',permissions:{notificacoes:false}}];
-  c.isMenuInSevenDayWindow=()=>true;
-  assert.equal(c.getMenuReach({turno:'Jantar',dataIso:'2026-10-21'}).users.length,1);
 });
 test('AUDIT: o salvamento de duas unidades usa a mesma chave de cardápio',async()=>{
   // Execute the real saveMenuPlan with fake Firebase and a minimal form.

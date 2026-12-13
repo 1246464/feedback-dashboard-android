@@ -49,7 +49,7 @@ public class EstatisticasViewModel extends ViewModel {
     private int totalFuncionarios = 0;
 
     public EstatisticasViewModel() {
-        db = FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL).getReference();
+        db = FirebaseDatabase.getInstance().getReference();
     }
 
     public void configurarEmpresa(String empresaId) {

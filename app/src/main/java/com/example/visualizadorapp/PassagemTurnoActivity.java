@@ -388,9 +388,22 @@ public class PassagemTurnoActivity extends AppCompatActivity {
                     break;
             }
 
-            viewModel.inserirPassagem(novaPassagem);
-            Toast.makeText(this, "Passagem enviada com sucesso!", Toast.LENGTH_SHORT).show();
-            dialog.dismiss();
+            Button enviar = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            CharSequence rotulo = enviar.getText();
+            enviar.setText("Enviando…");
+            enviar.setEnabled(false);
+            viewModel.inserirPassagem(novaPassagem)
+                    .addOnSuccessListener(unused -> {
+                        if (!dialog.isShowing() || isFinishing() || isDestroyed()) return;
+                        Toast.makeText(this, "Passagem enviada com sucesso!", Toast.LENGTH_SHORT).show();
+                        dialog.dismiss();
+                    })
+                    .addOnFailureListener(error -> {
+                        if (!dialog.isShowing() || isFinishing() || isDestroyed()) return;
+                        enviar.setText(rotulo);
+                        enviar.setEnabled(true);
+                        Toast.makeText(this, "Não foi possível enviar a passagem. Tente novamente.", Toast.LENGTH_LONG).show();
+                    });
         }));
 
         dialog.show();

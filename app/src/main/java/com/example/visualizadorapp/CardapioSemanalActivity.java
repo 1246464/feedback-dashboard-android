@@ -63,7 +63,7 @@ public class CardapioSemanalActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_cardapio_semanal);
 
-        database = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/").getReference();
+        database = FirebaseDatabase.getInstance().getReference();
         tarefaViewModel = new ViewModelProvider(this).get(GestaoPreparoViewModel.class);
         EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
             empresaIdAtual = EmpresaContext.normalizarEmpresaId(empresaId);

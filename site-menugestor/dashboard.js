@@ -1,4 +1,4 @@
-const firebaseConfig = {
+const firebaseConfig = window.MENUGESTOR_CONFIG?.firebase || {
   apiKey: "AIzaSyDXZImk3GSK6nFfrxddpTbdacdjITrKFj0",
   authDomain: "insights-cardapio.firebaseapp.com",
   databaseURL: "https://insights-cardapio-default-rtdb.firebaseio.com",
@@ -1781,10 +1781,53 @@ function pageAllowed(page) {
   return page === 'dashboard' || (keys[page] || []).some(key => MenuGestorAccess.allowed(currentAccessProfile,key));
 }
 
+function headerAlerts() {
+  const alerts = [];
+  const stock = pageAllowed("produtos") ? currentData.products.filter(productNeedsPurchase).length : 0;
+  if (stock) alerts.push({ page: "produtos", label: "Itens de estoque que precisam de compra", count: stock });
+  const open = ["PENDENTE_APROVACAO", "APROVADA", "EM_PREPARO"];
+  const requests = pageAllowed("solicitacoes")
+    ? currentData.mealRequests.filter((request) => open.includes(request.status)).length : 0;
+  if (requests) alerts.push({ page: "solicitacoes", label: "Solicitações de refeição em aberto", count: requests });
+  return alerts;
+}
+
 function updateHeader() {
   headerCompany.textContent = currentPage === "usuarios" ? "Usuários" : currentData.company;
   headerSource.textContent = currentPage === "usuarios" ? "" : currentData.sourceLabel;
+  const badge = document.getElementById("headerAlertCount");
+  if (badge) {
+    const count = headerAlerts().reduce((total, alert) => total + alert.count, 0);
+    badge.textContent = count;
+    badge.classList.toggle("hidden", !count);
+    document.getElementById("headerNotifications").setAttribute("aria-label",
+      count ? `Notificações operacionais: ${count}` : "Notificações");
+  }
 }
+
+function openHeaderDialog(kind) {
+  const dialog = document.getElementById("headerDialog");
+  const title = document.getElementById("headerDialogTitle");
+  const content = document.getElementById("headerDialogContent");
+  if (kind === "notifications") {
+    title.textContent = "Notificações operacionais";
+    const alerts = headerAlerts();
+    content.innerHTML = alerts.length
+      ? `<ul>${alerts.map(({ page, label, count }) => `<li><a href="#${page}">${label} (${count})</a></li>`).join("")}</ul>`
+      : "<p>Você não tem pendências operacionais no painel.</p>";
+  } else {
+    title.textContent = "Ajuda";
+    content.innerHTML = "<p>Use o menu para abrir os módulos disponíveis para seu perfil. Se um módulo estiver indisponível, confira suas permissões com o administrador da empresa.</p>"
+      + "<p>Para atualizar os indicadores, abra o Dashboard e toque em Atualizar.</p>";
+  }
+  dialog.showModal();
+}
+
+document.getElementById("headerNotifications")?.addEventListener("click", () => openHeaderDialog("notifications"));
+document.getElementById("headerHelp")?.addEventListener("click", () => openHeaderDialog("help"));
+document.getElementById("headerDialogContent")?.addEventListener("click", (event) => {
+  if (event.target.closest("a")) document.getElementById("headerDialog").close();
+});
 
 function menuId(item, index = 0) {
   return item?.id || `${item?.dataIso || item?.data || "menu"}_${slugify(item?.turno || "turno")}_${index}`;
@@ -1798,18 +1841,26 @@ function normalizeTurno(value) {
 }
 
 function normalizeHorario(value) {
-  const text = String(value || "").trim().toUpperCase();
-  if (text.includes("5X2") || text.includes("07") || text.includes("7-17")) return "07:00-17:00";
-  if (text.includes("NOITE") || text.includes("18")) return "18:00-06:00";
-  if (text.includes("MAN") || text.includes("06")) return "06:00-18:00";
-  return text || "06:00-18:00";
+  const label = slugify(value);
+  if (/^(?:5x2|0?7_17|0?7_00_17_00)$/.test(label)) return "07:00-17:00";
+  if (/^(?:noite|noturno|18_0?6|18_00_0?6_00)$/.test(label)) return "18:00-06:00";
+  if (/^(?:manha|diurno|0?6_18|0?6_00_18_00)$/.test(label) || !String(value || "").trim()) return "06:00-18:00";
+  return "";
 }
 
 function normalizePlantao(value) {
-  const text = String(value || "").toUpperCase();
-  if (text.includes("A")) return "A";
-  if (text.includes("B")) return "B";
-  return "";
+  return slugify(value).match(/^(?:plantao_)?([ab])$/)?.[1].toUpperCase() || "";
+}
+
+function plantaoOnDate(date, reference) {
+  const plantao = normalizePlantao(reference?.plantao);
+  const referenceDate = parsePtDate(reference?.data);
+  if (plantao && !Number.isNaN(referenceDate.getTime())) {
+    const dayNumber = (value) => Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()) / 86_400_000;
+    return (dayNumber(date) - dayNumber(referenceDate)) % 2 === 0 ? plantao : (plantao === "A" ? "B" : "A");
+  }
+  const weekday = date.getDay();
+  return weekday === 0 ? "" : (weekday % 2 ? "A" : "B");
 }
 
 function parsePtDate(value) {
@@ -1858,16 +1909,12 @@ function canUserSeeMenu(userData, menu) {
     || ((horario === "06:00-18:00" || horario === "07:00-17:00") && turno === "TARDE");
   if (!turnoOk) return false;
 
-  if (horario === "07:00-17:00") {
-    const day = parsePtDate(menu?.dataIso || menu?.data).getDay();
-    return day >= 1 && day <= 5 && isMenuInSevenDayWindow(menu);
-  }
+  const date = parsePtDate(menu?.dataIso || menu?.data);
+  if (Number.isNaN(date.getTime()) || !isMenuInSevenDayWindow(menu)) return false;
+  if (horario === "07:00-17:00") return date.getDay() >= 1 && date.getDay() <= 5;
 
   const plantao = normalizePlantao(userData.plantao);
-  if (!plantao) return isMenuInSevenDayWindow(menu);
-  const day = parsePtDate(menu?.dataIso || menu?.data).getDay();
-  const expected = day % 2 === 0 ? "B" : "A";
-  return plantao === expected && isMenuInSevenDayWindow(menu);
+  return !plantao || plantao === plantaoOnDate(date, currentData.settings?.plantaoReferencia);
 }
 
 function getFilteredMenus() {
@@ -1893,7 +1940,8 @@ function getMenuReach(menu) {
       if (unit && userData.unit !== unit.nome) return false;
     }
     if (filters.cargo !== "todos" && userData.role !== filters.cargo) return false;
-    return canUserSeeMenu(userData, menu);
+    return userData.permissions?.notificacoes !== false
+      && userData.permissions?.cardapios !== false && canUserSeeMenu(userData, menu);
   });
   const empresaTopic = `empresa_${slugify(currentEmpresaId)}`;
   const unitTopic = menu.unidadeId || filters.unidade;

@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 
 import com.example.visualizadorapp.model.PassagemTurno;
+import com.google.android.gms.tasks.Task;
 import com.example.visualizadorapp.repository.PassagemTurnoRepository;
 
 import java.util.List;
@@ -48,8 +49,8 @@ public class PassagemTurnoViewModel extends AndroidViewModel {
     }
     
     // Operações
-    public void inserirPassagem(PassagemTurno passagem) {
-        repository.insert(passagem);
+    public Task<Void> inserirPassagem(PassagemTurno passagem) {
+        return repository.insert(passagem);
     }
     
     public void marcarComoLida(String id) {

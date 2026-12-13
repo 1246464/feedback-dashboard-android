@@ -47,7 +47,7 @@ public class ComentariosViewModel extends ViewModel {
     private final MutableLiveData<String> erro = new MutableLiveData<>();
 
     public ComentariosViewModel() {
-        db = FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL).getReference();
+        db = FirebaseDatabase.getInstance().getReference();
     }
 
     public void configurarEmpresa(String empresaId) {

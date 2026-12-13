@@ -17,7 +17,6 @@ import java.util.List;
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 /**
@@ -44,7 +43,7 @@ public class EstatisticasViewModelTest {
     @Test
     public void estadoInicial_carregandoFalse() {
         try (MockedStatic<FirebaseDatabase> mockedStatic = Mockito.mockStatic(FirebaseDatabase.class)) {
-            mockedStatic.when(() -> FirebaseDatabase.getInstance(anyString()))
+            mockedStatic.when(FirebaseDatabase::getInstance)
                         .thenReturn(mockDatabase);
             EstatisticasViewModel vm = new EstatisticasViewModel();
             assertFalse("carregando deve começar false", Boolean.TRUE.equals(vm.getCarregando().getValue()));
@@ -54,7 +53,7 @@ public class EstatisticasViewModelTest {
     @Test
     public void estadoInicial_datasDisponiveisVazia() {
         try (MockedStatic<FirebaseDatabase> mockedStatic = Mockito.mockStatic(FirebaseDatabase.class)) {
-            mockedStatic.when(() -> FirebaseDatabase.getInstance(anyString()))
+            mockedStatic.when(FirebaseDatabase::getInstance)
                         .thenReturn(mockDatabase);
             EstatisticasViewModel vm = new EstatisticasViewModel();
             List<String> datas = vm.getDatasDisponiveis().getValue();
@@ -66,7 +65,7 @@ public class EstatisticasViewModelTest {
     @Test
     public void estadoInicial_semDadosFalse() {
         try (MockedStatic<FirebaseDatabase> mockedStatic = Mockito.mockStatic(FirebaseDatabase.class)) {
-            mockedStatic.when(() -> FirebaseDatabase.getInstance(anyString()))
+            mockedStatic.when(FirebaseDatabase::getInstance)
                         .thenReturn(mockDatabase);
             EstatisticasViewModel vm = new EstatisticasViewModel();
             assertFalse(Boolean.TRUE.equals(vm.getSemDados().getValue()));
@@ -76,7 +75,7 @@ public class EstatisticasViewModelTest {
     @Test
     public void estadoInicial_erroNull() {
         try (MockedStatic<FirebaseDatabase> mockedStatic = Mockito.mockStatic(FirebaseDatabase.class)) {
-            mockedStatic.when(() -> FirebaseDatabase.getInstance(anyString()))
+            mockedStatic.when(FirebaseDatabase::getInstance)
                         .thenReturn(mockDatabase);
             EstatisticasViewModel vm = new EstatisticasViewModel();
             assertNull(vm.getErro().getValue());
@@ -86,7 +85,7 @@ public class EstatisticasViewModelTest {
     @Test
     public void estadoInicial_estatisticasNull() {
         try (MockedStatic<FirebaseDatabase> mockedStatic = Mockito.mockStatic(FirebaseDatabase.class)) {
-            mockedStatic.when(() -> FirebaseDatabase.getInstance(anyString()))
+            mockedStatic.when(FirebaseDatabase::getInstance)
                         .thenReturn(mockDatabase);
             EstatisticasViewModel vm = new EstatisticasViewModel();
             assertNull("estatisticas deve ser null antes de carregar", vm.getEstatisticas().getValue());
@@ -96,7 +95,7 @@ public class EstatisticasViewModelTest {
     @Test
     public void carregarEstatisticas_setaCarregandoTrue() {
         try (MockedStatic<FirebaseDatabase> mockedStatic = Mockito.mockStatic(FirebaseDatabase.class)) {
-            mockedStatic.when(() -> FirebaseDatabase.getInstance(anyString()))
+            mockedStatic.when(FirebaseDatabase::getInstance)
                         .thenReturn(mockDatabase);
             EstatisticasViewModel vm = new EstatisticasViewModel();
             vm.carregarEstatisticas("2025-05-01");

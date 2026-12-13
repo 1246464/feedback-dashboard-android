@@ -2,7 +2,7 @@ const registerForm = document.querySelector("#registerForm");
 const loginForm = document.querySelector("#loginForm");
 const accessMessage = document.querySelector("#accessMessage");
 
-const firebaseConfig = {
+const firebaseConfig = window.MENUGESTOR_CONFIG?.firebase || {
   apiKey: "AIzaSyDXZImk3GSK6nFfrxddpTbdacdjITrKFj0",
   authDomain: "insights-cardapio.firebaseapp.com",
   databaseURL: "https://insights-cardapio-default-rtdb.firebaseio.com",

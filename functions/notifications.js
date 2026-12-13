@@ -17,9 +17,29 @@ const sameUnit = (p, unit) => manager(p) || (unit && (
 
 function shift(value) {
   const label = normalize(value);
-  if (/^(18_00|noite|noiturno|janta|jantar)/.test(label)) return "noite";
-  if (/^(06_00|07_00|manha|tarde|almoco|5x2)/.test(label)) return "tarde";
+  if (/^(?:18_00|18_0?6|noite|noturno|noiturno|janta|jantar)/.test(label)) return "noite";
+  if (/^(?:0?6_00|0?7_00|0?6_18|0?7_17|manha|diurno|tarde|almoco|5x2)/.test(label)) return "tarde";
   return null;
+}
+
+function menuMatchesSchedule(profile, alert) {
+  const schedule = profile.horario || profile.turno;
+  if (shift(schedule) !== alert.shift) return false;
+  if (!alert.date) return true;
+  const date = new Date(`${alert.date}T00:00:00Z`);
+  if (!Number.isFinite(date.getTime())) return false;
+  const weekday = date.getUTCDay();
+  if (/^(?:5x2|0?7_17|0?7_00_17_00)$/.test(normalize(schedule))) return weekday >= 1 && weekday <= 5;
+
+  const duty = normalize(profile.plantao).match(/^(?:plantao_)?([ab])$/)?.[1];
+  if (!duty) return true;
+  const referenceDuty = normalize(alert.reference?.plantao).match(/^(?:plantao_)?([ab])$/)?.[1];
+  const referenceDate = new Date(`${alert.reference?.data}T00:00:00Z`);
+  if (referenceDuty && Number.isFinite(referenceDate.getTime())) {
+    const sameDuty = ((date - referenceDate) / 86_400_000) % 2 === 0;
+    return (duty === referenceDuty) === sameDuty;
+  }
+  return weekday !== 0 && duty === (weekday % 2 ? "a" : "b");
 }
 
 function accepts(profile, empresaId, alert) {
@@ -30,7 +50,7 @@ function accepts(profile, empresaId, alert) {
     const isUnit = !alert.unit || alert.unit === "todas" || sameUnit(profile, alert.unit);
     return isUnit && permission(profile, "cardapios", true)
       && (manager(profile) || (isCommon && alert.shift === "tarde")
-        || shift(profile.horario || profile.turno) === alert.shift);
+        || menuMatchesSchedule(profile, alert));
   }
   if (alert.kind === "reserva") return sameUnit(profile, alert.unit)
     && managed(profile, operationalRoles) && permission(profile, "reservas", true);
