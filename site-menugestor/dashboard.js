@@ -2065,7 +2065,7 @@ function menuPlannerForm(menu) {
         <input name="dataIso" type="date" value="${escapeHtml(menuField(menu, "dataIso", dateIsoFromToday(0)))}">
       </label>
       <label>Unidade
-        <select name="unidadeId">${unitOptions}</select>
+        <select name="unidadeId"><option value="">Todas as unidades</option>${unitOptions}</select>
       </label>
       <label>Refeição
         <select name="turno">
@@ -6182,21 +6182,30 @@ function menuFirebasePayload(menu, extra = {}) {
   };
 }
 
+async function writeMenuPlan(menu, payload) {
+  const turno = normalizeTurno(menu.turno) === "NOITE" ? "noite" : "tarde";
+  const ref = firebase.database().ref(`empresas/${currentEmpresaId}/cardapios/${menu.dataIso}`);
+  const unit = (value) => value === "todas" ? "" : (value || "");
+  const result = await ref.transaction((day) => {
+    const existing = day?.[turno];
+    if (existing && unit(existing.unidadeId ?? day.unidadeId) !== unit(payload.unidadeId)) return;
+    return { ...day, [turno]: payload };
+  }, undefined, false);
+  if (!result.committed) throw new Error("Outra unidade já tem um cardápio para esta data e refeição.");
+}
+
 async function publishMenu() {
   const menu = selectedMenu();
   if (!menu) return;
   const notificationsEnabled = currentData.settings?.notificacoes?.cardapioPublicado !== false;
   if (!isDemoMode()) {
     if (!menu.dataIso) throw new Error("Selecione a data do cardápio.");
-    const turnoKey = normalizeTurno(menu.turno) === "NOITE" ? "noite" : "tarde";
-    await firebase.database()
-      .ref(`empresas/${currentEmpresaId}/cardapios/${menu.dataIso}/${turnoKey}`)
-      .set(menuFirebasePayload(menu, {
-        status: "Aprovado",
-        unidadeId: menu.unidadeId || dashboardFilters.cardapios.unidade || "",
-        publicadoEm: firebase.database.ServerValue.TIMESTAMP,
-        atualizadoEm: Date.now()
-      }));
+    await writeMenuPlan(menu, menuFirebasePayload(menu, {
+      status: "Aprovado",
+      unidadeId: menu.unidadeId || "",
+      publicadoEm: firebase.database.ServerValue.TIMESTAMP,
+      atualizadoEm: Date.now()
+    }));
   }
   menu.status = "Aprovado";
   render();
@@ -6211,11 +6220,12 @@ async function saveMenuPlan() {
   const menu = selectedMenu();
   if (!form || !menu) return;
   const formData = new FormData(form);
-  const unit = currentData.units.find((item) => item.id === formData.get("unidadeId")) || currentData.units[0];
+  const unit = currentData.units.find((item) => item.id === formData.get("unidadeId"));
   if (!String(formData.get("prato") || "").trim() || !String(formData.get("guarnicao") || "").trim()) {
     throw new Error("Informe ao menos a proteína do colaborador e a guarnição.");
   }
-  Object.assign(menu, {
+  const draft = {
+    ...menu,
     dataIso: formData.get("dataIso") || menu.dataIso || dateIsoFromToday(0),
     data: formatDatePt(formData.get("dataIso") || menu.dataIso || dateIsoFromToday(0)),
     unidadeId: unit?.id || "",
@@ -6233,17 +6243,13 @@ async function saveMenuPlan() {
     fichaTecnicaId: formData.get("fichaTecnicaId") || "",
     alergenicos: String(formData.get("alergenicos") || "").split(",").map((item) => item.trim()).filter(Boolean),
     atualizadoEm: Date.now()
-  });
+  };
 
-  if (currentEmpresaId !== "demo_empresa") {
-    const turnoKey = normalizeTurno(menu.turno) === "NOITE" ? "noite" : "tarde";
-    const payload = menuFirebasePayload(menu, {
-      atualizadoEm: menu.atualizadoEm
-    });
-    await firebase.database()
-      .ref(`empresas/${currentEmpresaId}/cardapios/${menu.dataIso}/${turnoKey}`)
-      .set(payload);
+  if (!isDemoMode()) {
+    await writeMenuPlan(draft, menuFirebasePayload(draft));
   }
+
+  Object.assign(menu, draft);
 
   render();
   showToast("Planejamento do cardápio salvo.");
