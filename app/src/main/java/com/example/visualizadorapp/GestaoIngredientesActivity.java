@@ -4,6 +4,7 @@ import android.os.Bundle;
 import android.app.DatePickerDialog;
 import android.view.View;
 import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -23,7 +24,9 @@ import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.PadroesOperacionais;
 import com.example.visualizadorapp.viewmodel.IngredienteViewModel;
 import com.google.android.material.chip.ChipGroup;
-import com.google.android.material.floatingactionbutton.FloatingActionButton;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.button.MaterialButton;
 import com.google.firebase.auth.FirebaseAuth;
 
 import org.apache.poi.ss.usermodel.Workbook;
@@ -35,6 +38,7 @@ import com.google.android.gms.tasks.Task;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
@@ -44,11 +48,10 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
     private RecyclerView recyclerViewIngredientes;
     private IngredienteAdapter adapter;
     private TextView textDataSelecionada, textStatusGeral;
-    private TextView textTotalItens, textItensOk, textItensAtencao;
-    private ChipGroup chipGroupFiltros;
-    private FloatingActionButton fabNovoIngrediente;
-    private Button btnAnterior, btnProximo, btnVoltar, btnExportar;
-    
+    private int filtroSelecionado = R.id.chipTodosIng;
+    private static final String ESTADO_DIA = "estoque.dia";
+    private static final String ESTADO_FILTRO = "estoque.filtro";
+
     private Calendar calendarioAtual;
     private String filtroAtual = "TODOS";
     private boolean estoqueGeral = false;
@@ -56,7 +59,6 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
 
     // Mantemos a referência do LiveData para remover o observer antes de reobservar,
     // evitando acúmulo de observers a cada troca de data/filtro.
-    private androidx.lifecycle.LiveData<Integer> liveCountFaltando;
     private LiveData<List<Ingrediente>> liveIngredientesAtual;
     private final List<Ingrediente> ingredientesAtuais = new ArrayList<>();
     
@@ -65,54 +67,133 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_gestao_ingredientes);
         
-        inicializarComponentes();
-        configurarViewModel();
-        configurarRecyclerView();
-        configurarListeners();
-        
         calendarioAtual = Calendar.getInstance();
-    }
-    
-    private void inicializarComponentes() {
+        if (savedInstanceState != null) {
+            calendarioAtual.setTimeInMillis(savedInstanceState.getLong(ESTADO_DIA, calendarioAtual.getTimeInMillis()));
+            selecionarFiltro(savedInstanceState.getInt(ESTADO_FILTRO, R.id.chipTodosIng));
+        }
         recyclerViewIngredientes = findViewById(R.id.recyclerViewIngredientes);
         textDataSelecionada = findViewById(R.id.textDataSelecionadaIng);
         textStatusGeral = findViewById(R.id.textStatusGeralIng);
-        textTotalItens = findViewById(R.id.textTotalItensEstoque);
-        textItensOk = findViewById(R.id.textItensOkEstoque);
-        textItensAtencao = findViewById(R.id.textItensAtencaoEstoque);
-        chipGroupFiltros = findViewById(R.id.chipGroupFiltrosIng);
-        fabNovoIngrediente = findViewById(R.id.fabNovoIngrediente);
-        btnAnterior = findViewById(R.id.btnDiaAnteriorIng);
-        btnProximo = findViewById(R.id.btnProximoDiaIng);
-        btnVoltar = findViewById(R.id.btnVoltarIng);
-        btnExportar = findViewById(R.id.btnExportarEstoque);
-        
-        configurarFiltros();
+        configurarRecyclerView();
+        findViewById(R.id.btnVoltarIng).setOnClickListener(v -> finish());
+        findViewById(R.id.btnFiltrosEstoque).setOnClickListener(v -> mostrarFiltros());
+        findViewById(R.id.btnAcoesEstoque).setOnClickListener(v -> mostrarAcoesEstoque());
+        configurarViewModel();
+        atualizarData();
     }
-    
-    private void configurarFiltros() {
-        chipGroupFiltros.setOnCheckedChangeListener((group, checkedId) -> {
-            estoqueGeral = checkedId == R.id.chipEstoqueGeralIng;
-            if (checkedId == R.id.chipEstoqueGeralIng || checkedId == R.id.chipTodosIng) {
-                filtroAtual = "TODOS";
-            } else if (checkedId == R.id.chipDisponiveisIng) {
-                filtroAtual = "DISPONIVEL";
-            } else if (checkedId == R.id.chipFaltandoIng) {
-                filtroAtual = "FALTANDO";
-            } else if (checkedId == R.id.chipParciaisIng) {
-                filtroAtual = "PARCIAL";
-            } else if (checkedId == R.id.chipBaixoIng) {
-                filtroAtual = "BAIXO";
-            } else if (checkedId == R.id.chipVencendoIng) {
-                filtroAtual = "VENCENDO";
-            } else if (checkedId == R.id.chipVencidosIng) {
-                filtroAtual = "VENCIDO";
-            }
-            atualizarCabecalhoEstoque();
-            carregarIngredientes();
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        state.putLong(ESTADO_DIA, calendarioAtual.getTimeInMillis());
+        state.putInt(ESTADO_FILTRO, filtroSelecionado);
+        super.onSaveInstanceState(state);
+    }
+
+    private void selecionarFiltro(int id) {
+        filtroSelecionado = id;
+        estoqueGeral = id == R.id.chipEstoqueGeralIng;
+        if (id == R.id.chipDisponiveisIng) filtroAtual = "DISPONIVEL";
+        else if (id == R.id.chipFaltandoIng) filtroAtual = "FALTANDO";
+        else if (id == R.id.chipParciaisIng) filtroAtual = "PARCIAL";
+        else if (id == R.id.chipBaixoIng) filtroAtual = "BAIXO";
+        else if (id == R.id.chipVencendoIng) filtroAtual = "VENCENDO";
+        else if (id == R.id.chipVencidosIng) filtroAtual = "VENCIDO";
+        else filtroAtual = "TODOS";
+    }
+
+    private BottomSheetDialog criarGaveta(String titulo, View origem) {
+        BottomSheetDialog gaveta = new BottomSheetDialog(this);
+        View content = getLayoutInflater().inflate(R.layout.estoque_gaveta, null);
+        ((TextView) content.findViewById(R.id.tituloGavetaEstoque)).setText(titulo);
+        content.findViewById(R.id.fecharGavetaEstoque).setOnClickListener(v -> gaveta.dismiss());
+        gaveta.setContentView(content);
+        gaveta.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
+        if (origem != null) gaveta.setOnDismissListener(dialog -> origem.requestFocus());
+        return gaveta;
+    }
+
+    private void mostrarFiltros() {
+        BottomSheetDialog gaveta = criarGaveta("Filtros do estoque", findViewById(R.id.btnFiltrosEstoque));
+        LinearLayout conteudo = gaveta.findViewById(R.id.conteudoGavetaEstoque);
+        View filtros = getLayoutInflater().inflate(R.layout.estoque_gaveta_filtros, conteudo, false);
+        conteudo.addView(filtros);
+
+        Calendar data = (Calendar) calendarioAtual.clone();
+        ChipGroup grupo = filtros.findViewById(R.id.chipGroupFiltrosIng);
+        TextView rotulo = filtros.findViewById(R.id.textDataFiltroEstoque);
+        Button anterior = filtros.findViewById(R.id.btnDiaAnteriorIng);
+        Button proximo = filtros.findViewById(R.id.btnProximoDiaIng);
+        Runnable atualizarDia = () -> {
+            boolean geral = grupo.getCheckedChipId() == R.id.chipEstoqueGeralIng;
+            rotulo.setText(geral ? "Todas as datas" : formatarDia(data));
+            anterior.setEnabled(!geral);
+            proximo.setEnabled(!geral);
+        };
+        grupo.check(filtroSelecionado);
+        grupo.setOnCheckedStateChangeListener((group, ids) -> atualizarDia.run());
+        anterior.setOnClickListener(v -> {
+            data.add(Calendar.DAY_OF_MONTH, -1);
+            atualizarDia.run();
         });
+        proximo.setOnClickListener(v -> {
+            data.add(Calendar.DAY_OF_MONTH, 1);
+            atualizarDia.run();
+        });
+        filtros.findViewById(R.id.btnAplicarFiltrosEstoque).setOnClickListener(v -> {
+            calendarioAtual = data;
+            selecionarFiltro(grupo.getCheckedChipId());
+            atualizarData();
+            gaveta.dismiss();
+        });
+        atualizarDia.run();
+        gaveta.show();
     }
-    
+
+    private void mostrarAcoesEstoque() {
+        BottomSheetDialog gaveta = criarGaveta("Ações do estoque", findViewById(R.id.btnAcoesEstoque));
+        adicionarAcao(gaveta, "Adicionar ingrediente", this::mostrarDialogNovoIngrediente);
+        adicionarAcao(gaveta, "Exportar Excel", this::exportarEstoque);
+        gaveta.show();
+    }
+
+    private void mostrarAcoesIngrediente(Ingrediente item) {
+        BottomSheetDialog gaveta = criarGaveta(item.getNomeIngrediente(), null);
+        LinearLayout conteudo = gaveta.findViewById(R.id.conteudoGavetaEstoque);
+        TextView saldo = new TextView(conteudo.getContext());
+        saldo.setText("Saldo: " + (item.getQuantidade() == null ? "Não informado" : item.getQuantidade()));
+        saldo.setTextAppearance(android.R.style.TextAppearance_Material_Title);
+        conteudo.addView(saldo);
+
+        adicionarAcao(gaveta, "Entrada", () -> mostrarDialogMovimentacao(item, "ENTRADA"));
+        adicionarAcao(gaveta, "Saída", () -> mostrarDialogMovimentacao(item, "SAIDA"));
+
+        String detalhes = getDetalhesIngrediente(item);
+        if (!detalhes.isEmpty()) {
+            TextView info = new TextView(conteudo.getContext());
+            info.setText(detalhes);
+            conteudo.addView(info);
+        }
+        adicionarAcao(gaveta, "Ajustar saldo", () -> mostrarDialogMovimentacao(item, "AJUSTE"));
+        adicionarAcao(gaveta, "Editar ingrediente", () -> mostrarDialogEditarIngrediente(item));
+        adicionarAcao(gaveta, "Marcar como disponível", () -> marcarComoDisponivel(item));
+        adicionarAcao(gaveta, "Marcar como parcial", () -> marcarComoParcial(item));
+        adicionarAcao(gaveta, "Marcar como faltando", () -> marcarComoFaltando(item));
+        gaveta.show();
+    }
+
+    private void adicionarAcao(BottomSheetDialog gaveta, String titulo, Runnable acao) {
+        LinearLayout conteudo = gaveta.findViewById(R.id.conteudoGavetaEstoque);
+        MaterialButton botao = new MaterialButton(conteudo.getContext(), null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        botao.setText(titulo);
+        botao.setOnClickListener(v -> {
+            gaveta.dismiss();
+            acao.run();
+        });
+        conteudo.addView(botao, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+    }
+
     private void configurarViewModel() {
         viewModel = new ViewModelProvider(this).get(IngredienteViewModel.class);
         EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
@@ -123,54 +204,11 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
     }
     
     private void configurarRecyclerView() {
-        adapter = new IngredienteAdapter(
-            this::mostrarDialogEditarIngrediente,
-            new IngredienteAdapter.OnStatusChangeListener() {
-                @Override
-                public void onMarcarDisponivel(Ingrediente ingrediente) {
-                    marcarComoDisponivel(ingrediente);
-                }
-                
-                @Override
-                public void onMarcarFaltando(Ingrediente ingrediente) {
-                    marcarComoFaltando(ingrediente);
-                }
-                
-                @Override
-                public void onMarcarParcial(Ingrediente ingrediente) {
-                    marcarComoParcial(ingrediente);
-                }
-            }
-        );
-        adapter.setOnMovimentacaoEstoqueListener(new IngredienteAdapter.OnMovimentacaoEstoqueListener() {
-            @Override
-            public void onEntrada(Ingrediente ingrediente) {
-                mostrarDialogMovimentacao(ingrediente, "ENTRADA");
-            }
-
-            @Override
-            public void onSaida(Ingrediente ingrediente) {
-                mostrarDialogMovimentacao(ingrediente, "SAIDA");
-            }
-
-            @Override
-            public void onAjuste(Ingrediente ingrediente) {
-                mostrarDialogMovimentacao(ingrediente, "AJUSTE");
-            }
-        });
-        
+        adapter = new IngredienteAdapter(this::mostrarAcoesIngrediente);
         recyclerViewIngredientes.setLayoutManager(new LinearLayoutManager(this));
         recyclerViewIngredientes.setAdapter(adapter);
     }
-    
-    private void configurarListeners() {
-        fabNovoIngrediente.setOnClickListener(v -> mostrarDialogNovoIngrediente());
-        btnAnterior.setOnClickListener(v -> navegarDia(-1));
-        btnProximo.setOnClickListener(v -> navegarDia(1));
-        btnVoltar.setOnClickListener(v -> finish());
-        btnExportar.setOnClickListener(v -> exportarEstoque());
-    }
-    
+
     private void carregarIngredientes() {
         String dataAtual = getDataAtual();
         if (liveIngredientesAtual != null) {
@@ -202,80 +240,93 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
     }
     
     private void atualizarData() {
-        if (estoqueGeral) {
-            atualizarCabecalhoEstoque();
-            carregarIngredientes();
-            return;
+        String escopo = estoqueGeral ? "Estoque geral" : formatarDia(calendarioAtual);
+        if (!filtroAtual.equals("TODOS")) {
+            escopo += " · " + rotuloFiltroAtual();
         }
-        SimpleDateFormat sdf = new SimpleDateFormat("EEEE, dd/MM/yyyy", new Locale("pt", "BR"));
-        textDataSelecionada.setText(sdf.format(calendarioAtual.getTime()));
+        textDataSelecionada.setText(escopo);
         carregarIngredientes();
     }
 
-    private void atualizarCabecalhoEstoque() {
-        if (estoqueGeral) {
-            textDataSelecionada.setText("Estoque geral - todos os ingredientes");
-            btnAnterior.setEnabled(false);
-            btnProximo.setEnabled(false);
-            btnAnterior.setAlpha(0.45f);
-            btnProximo.setAlpha(0.45f);
-        } else {
-            btnAnterior.setEnabled(true);
-            btnProximo.setEnabled(true);
-            btnAnterior.setAlpha(1f);
-            btnProximo.setAlpha(1f);
-            SimpleDateFormat sdf = new SimpleDateFormat("EEEE, dd/MM/yyyy", new Locale("pt", "BR"));
-            textDataSelecionada.setText(sdf.format(calendarioAtual.getTime()));
+    private String formatarDia(Calendar data) {
+        return new SimpleDateFormat("EEEE, dd/MM/yyyy", new Locale("pt", "BR")).format(data.getTime());
+    }
+
+    private String rotuloFiltroAtual() {
+        switch (filtroAtual) {
+            case "DISPONIVEL": return "Disponíveis";
+            case "FALTANDO": return "Faltando";
+            case "PARCIAL": return "Parcial";
+            case "BAIXO": return "Baixo";
+            case "VENCENDO": return "Vencendo";
+            case "VENCIDO": return "Vencidos";
+            default: return "";
         }
     }
-    
-    private void navegarDia(int dias) {
-        calendarioAtual.add(Calendar.DAY_OF_MONTH, dias);
-        atualizarData();
-    }
-    
+
     private String getDataAtual() {
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
         return sdf.format(calendarioAtual.getTime());
     }
     
     private void atualizarStatusGeral(List<Ingrediente> ingredientes) {
-        int total = ingredientes != null ? ingredientes.size() : 0;
-        int faltando = 0;
-        int baixo = 0;
-        int vencendo = 0;
-        int vencidos = 0;
-        int ok = 0;
-
-        if (ingredientes != null) {
-            for (Ingrediente ingrediente : ingredientes) {
-                String status = ingrediente.getStatusCalculado();
-                if (Ingrediente.STATUS_FALTANDO.equals(status)) faltando++;
-                else if (Ingrediente.STATUS_BAIXO.equals(status)) baixo++;
-                else if (Ingrediente.STATUS_VENCENDO.equals(status)) vencendo++;
-                else if (Ingrediente.STATUS_VENCIDO.equals(status)) vencidos++;
-                else ok++;
+        int total = ingredientes == null ? 0 : ingredientes.size();
+        if (total == 0) {
+            textStatusGeral.setText("Nenhum ingrediente neste recorte");
+            return;
+        }
+        int atencao = 0;
+        for (Ingrediente item : ingredientes) {
+            String status = item.getStatusCalculado();
+            if (Ingrediente.STATUS_FALTANDO.equals(status) || Ingrediente.STATUS_BAIXO.equals(status)
+                    || Ingrediente.STATUS_VENCENDO.equals(status) || Ingrediente.STATUS_VENCIDO.equals(status)) {
+                atencao++;
             }
         }
+        textStatusGeral.setText(total + (total == 1 ? " item" : " itens") + " · " + (total - atencao)
+                + " OK · " + atencao + " em atenção");
+    }
 
-        int atencao = faltando + baixo + vencendo + vencidos;
-        textTotalItens.setText(String.valueOf(total));
-        textItensOk.setText(String.valueOf(ok));
-        textItensAtencao.setText(String.valueOf(atencao));
-
-        if (total == 0) {
-            textStatusGeral.setText("Nenhum ingrediente cadastrado");
-            textStatusGeral.setTextColor(getResources().getColor(android.R.color.white));
-        } else if (vencidos > 0 || faltando > 0) {
-            textStatusGeral.setText("Atenção: " + faltando + " faltando, " + vencidos + " vencido(s)");
-            textStatusGeral.setTextColor(getResources().getColor(android.R.color.holo_red_dark));
-        } else if (baixo > 0 || vencendo > 0) {
-            textStatusGeral.setText("Verificar: " + baixo + " baixo(s), " + vencendo + " vencendo");
-            textStatusGeral.setTextColor(getResources().getColor(android.R.color.holo_orange_dark));
-        } else {
-            textStatusGeral.setText("Tudo certo: " + total + " ingrediente(s) ok");
-            textStatusGeral.setTextColor(getResources().getColor(android.R.color.holo_green_dark));
+    private String getDetalhesIngrediente(Ingrediente ingrediente) {
+        StringBuilder detalhes = new StringBuilder();
+        if (ingrediente.getCategoria() != null && !ingrediente.getCategoria().isEmpty()) {
+            detalhes.append("Categoria: ").append(ingrediente.getCategoria());
         }
+        if (ingrediente.getFornecedor() != null && !ingrediente.getFornecedor().isEmpty()) {
+            appendSeparator(detalhes);
+            detalhes.append("Fornecedor: ").append(ingrediente.getFornecedor());
+        }
+        if (ingrediente.getDataValidade() != null && !ingrediente.getDataValidade().isEmpty()) {
+            appendSeparator(detalhes);
+            detalhes.append("Validade: ").append(ingrediente.getDataValidade());
+            long dias = ingrediente.diasAteValidade();
+            if (dias == 0) detalhes.append(" (vence hoje)");
+            else if (dias > 0 && dias <= 7) detalhes.append(" (").append(dias).append(" dia(s))");
+            else if (dias < 0) detalhes.append(" (vencido)");
+        }
+        if (ingrediente.getObservacao() != null && !ingrediente.getObservacao().isEmpty()) {
+            appendSeparator(detalhes);
+            detalhes.append("Obs: ").append(ingrediente.getObservacao());
+        }
+        if (ingrediente.getQuantidadeMinima() > 0) {
+            appendSeparator(detalhes);
+            detalhes.append("Estoque mínimo: ").append(formatarNumero(ingrediente.getQuantidadeMinima()))
+                    .append(getSufixoUnidade(ingrediente));
+        }
+        if (ingrediente.getResponsavelVerificacao() != null && !ingrediente.getResponsavelVerificacao().isEmpty()) {
+            appendSeparator(detalhes);
+            detalhes.append("Verificado por: ").append(ingrediente.getResponsavelVerificacao());
+        }
+        if (ingrediente.getTimestampVerificacao() > 0) {
+            appendSeparator(detalhes);
+            detalhes.append(new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault())
+                    .format(new Date(ingrediente.getTimestampVerificacao())));
+        }
+        return detalhes.toString();
+    }
+
+    private void appendSeparator(StringBuilder builder) {
+        if (builder.length() > 0) builder.append("\n");
     }
 
     private void exportarEstoque() {

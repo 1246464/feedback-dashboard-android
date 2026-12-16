@@ -5603,3 +5603,145 @@ img.brand-symbol {
 .header-dialog button { padding: 6px 12px; }
 .header-dialog li + li { margin-top: 8px; }
 #headerAlertCount.hidden { display: none; }
+
+/* Estoque */
+.stock-list {
+  overflow: hidden;
+}
+
+.stock-list-toolbar {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  padding: 16px;
+}
+
+.stock-search {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  max-width: 360px;
+  color: var(--ink);
+  font-size: .84rem;
+  font-weight: 600;
+}
+
+.stock-search input,
+.stock-drawer select {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--panel);
+}
+
+.stock-list-summary,
+.stock-list-empty {
+  margin: 0;
+  padding: 0 16px 12px;
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.stock-list .table-wrap table {
+  width: 100%;
+  min-width: 0;
+}
+
+.stock-list .chip { white-space: normal; }
+.stock-list tbody tr { cursor: pointer; }
+.stock-list [data-stock-status="DISPONIVEL"] .chip { background: #eaf6ed; color: #23603d; }
+.stock-list :is([data-stock-status="FALTANDO"], [data-stock-status="VENCIDO"]) .chip {
+  background: #fceeed;
+  color: #992b24;
+}
+.stock-list :is([data-stock-status="PARCIAL"], [data-stock-status="BAIXO"], [data-stock-status="VENCENDO"]) .chip {
+  background: #fff3df;
+  color: #794a12;
+}
+
+.stock-list td,
+.stock-list th {
+  padding: 8px 12px;
+}
+
+.stock-item-link {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 6px 0;
+  border: 0;
+  color: var(--ink);
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+}
+
+.stock-item-link strong { overflow-wrap: anywhere; }
+.stock-item-link small { color: var(--muted); }
+.stock-item-link:hover strong,
+.stock-item-link:focus-visible strong { text-decoration: underline; }
+.stock-balance { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.stock-drawer {
+  inset: 0 0 0 auto;
+  width: min(100%, 420px);
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 20px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.stock-drawer::backdrop { background: rgb(15 23 42 / 48%); }
+
+.stock-drawer-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.stock-drawer-header h2 {
+  margin: 0;
+  font-size: 1.24rem;
+  overflow-wrap: anywhere;
+}
+
+.stock-drawer-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.stock-drawer-details { margin: 0; }
+.stock-drawer-details div {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.stock-drawer-details dt { color: var(--muted); }
+.stock-drawer-details dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.stock-drawer form { display: grid; gap: 14px; }
+.stock-drawer label { display: grid; gap: 5px; }
+
+@media (max-width: 580px) {
+  .stock-list-toolbar { padding: 12px; gap: 8px; }
+  .stock-list td, .stock-list th { padding-inline: 8px; }
+  .stock-drawer {
+    inset: auto 0 0;
+    height: auto;
+    max-height: 85dvh;
+    width: 100%;
+    border: 0;
+    border-radius: 16px 16px 0 0;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
+}

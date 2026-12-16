@@ -72,7 +72,8 @@ let dashboardFilters = {
   produtos: {
     unidade: "todas",
     categoria: "todas",
-    status: "todos"
+    status: "todos",
+    busca: ""
   },
   pedidos: {
     status: "todos",
@@ -244,7 +245,7 @@ const pageTitles = {
   analises: ["Análises", "Indicadores estratégicos da empresa, comparativos entre unidades e prioridades da operação."],
   cardapios: ["Cardápios", "Planeje cardápios por dia, turno e unidade, com aprovação e publicação."],
   producao: ["Produção", "Mapa diário por refeição, destino, dieta, marmitas, granel e previsão de insumos."],
-  produtos: ["Produtos", "Controle cadastro, estoque mínimo, custo e movimentações dos produtos."],
+  produtos: ["Estoque", ""],
   pedidos: ["Pedidos", "Acompanhe compras, solicitações, aprovações e entregas por unidade."],
   entregas: ["Entregas", "Confira pedidos item a item, atrasos, entregas parciais e divergências."],
   notas: ["Notas fiscais", "Controle recebimento, vencimento, OC, categorias, chaves de acesso e lançamento."],
@@ -953,7 +954,9 @@ async function saveCatalogForm(form) {
 }
 
 function closeOperationalModal() {
-  document.querySelector("[data-operational-modal]")?.remove();
+  const modal = document.querySelector("[data-operational-modal]");
+  if (modal?.tagName === "DIALOG") modal.close();
+  modal?.remove();
   window.setTimeout(flushRealtimeUpdate, 0);
 }
 
@@ -1593,7 +1596,7 @@ function pageHead(page, actions = "") {
     <section class="page-head">
       <div>
         <h1>${title}</h1>
-        <p>${subtitle}</p>
+        ${subtitle ? `<p>${subtitle}</p>` : ""}
       </div>
       <div class="page-actions">${actions}</div>
     </section>
@@ -2028,6 +2031,7 @@ function parseNumber(value) {
 
 function getFilteredProducts() {
   const filters = dashboardFilters.produtos;
+  const search = filters.busca.trim().toLocaleLowerCase("pt-BR");
   return currentData.products.filter((product) => {
     if (filters.unidade !== "todas" && product.unidadeId && product.unidadeId !== filters.unidade) return false;
     if (filters.unidade !== "todas" && !product.unidadeId) {
@@ -2036,6 +2040,11 @@ function getFilteredProducts() {
     }
     if (filters.categoria !== "todas" && product.categoria !== filters.categoria) return false;
     if (filters.status !== "todos" && productStatus(product) !== filters.status) return false;
+    if (search) {
+      const fields = [product.nome, product.categoria, product.unidadeNome, product.estoque, product.minimo,
+        product.validade ? formatDatePt(product.validade) : "", productStatusLabel(productStatus(product)), purchaseSuggestion(product)];
+      return fields.join(" ").toLocaleLowerCase("pt-BR").includes(search);
+    }
     return true;
   });
 }
@@ -2936,96 +2945,144 @@ function renderCardapios() {
   `;
 }
 
+function stockBalanceLabel(item) {
+  const balance = String(item.estoque ?? "").trim();
+  if (!balance) return "—";
+  return item.unidade && /^[+-]?[\d.,\s]+$/.test(balance) ? `${balance} ${item.unidade}` : balance;
+}
+
 function renderProdutos() {
   const filters = dashboardFilters.produtos;
-  const filteredProducts = getFilteredProducts();
-  const selected = filteredProducts.find((item, index) => isSelected("produtos", productId(item, index), index))
-    || currentData.products.find((item, index) => isSelected("produtos", productId(item, index), index))
-    || filteredProducts[0]
-    || currentData.products[0];
-  const productionEstimate = currentData.menus[0] ? estimateProduction(currentData.menus[0]) : null;
-  const suggestedPurchaseProducts = filteredProducts.filter((product) => {
-    const estoque = product?.estoqueNumero ?? parseNumber(product?.estoque);
-    const minimo = product?.minimoNumero ?? parseNumber(product?.minimo);
-    return minimo > 0 && estoque < minimo;
-  });
-  const categories = ["todas", ...Array.from(new Set(currentData.products.map((item) => item.categoria).filter(Boolean)))];
-  const statusOptions = ["todos", "DISPONIVEL", "FALTANDO", "PARCIAL", "BAIXO", "VENCENDO", "VENCIDO"];
-  const attention = currentData.products.filter(productNeedsPurchase).length;
-  const critical = currentData.products.filter((item) => ["FALTANDO", "VENCIDO", "BAIXO"].includes(productStatus(item))).length;
-  const purchaseCount = filteredProducts.filter(productNeedsPurchase).length;
+  const products = getFilteredProducts();
+  const active = [
+    filters.unidade !== "todas" ? currentData.units.find((unit) => unit.id === filters.unidade)?.nome : "",
+    filters.categoria !== "todas" ? filters.categoria : "",
+    filters.status !== "todos" ? productStatusLabel(filters.status) : ""
+  ].filter(Boolean);
+
   return `
-    ${pageHead("produtos", '<button class="secondary-button" type="button" data-action="importar-produtos">Importar produtos</button><button class="primary-button" type="button" data-action="novo-produto">Novo produto</button>')}
-    ${kpiGrid([
-      ["□", filteredProducts.length, "itens filtrados", `${currentData.products.length} no total`],
-      ["!", critical, "críticos", "faltando, baixo ou vencido"],
-      ["◷", attention, "em atenção", "gera compra/verificação"],
-      ["◇", purchaseCount, "sugestões de compra", "baseado no app"]
-    ])}
-    ${panel("Necessidade de compra", productionEstimate ? "Baseada na previsão da produção atual" : "Sem previsão", `
-      <div class="detail-list">
-        <div><span>Proteína</span><strong>${escapeHtml(formatEstimate(productionEstimate?.proteina))}</strong></div>
-        <div><span>Arroz</span><strong>${escapeHtml(formatEstimate(productionEstimate?.arroz))}</strong></div>
-        <div><span>Feijão</span><strong>${escapeHtml(formatEstimate(productionEstimate?.feijao))}</strong></div>
-        <div><span>Itens a revisar</span><strong>${escapeHtml(String(suggestedPurchaseProducts.length))}</strong></div>
+    ${pageHead("produtos", '<button class="secondary-button" type="button" data-stock-drawer="actions" aria-haspopup="dialog">Ações do estoque</button>')}
+    <section class="panel stock-list" aria-label="Lista de estoque">
+      <div class="stock-list-toolbar">
+        <label class="stock-search"><span>Buscar produto</span>
+          <input type="search" placeholder="Nome do produto" value="${escapeHtml(filters.busca)}" data-stock-search>
+        </label>
+        <button class="secondary-button" type="button" data-stock-drawer="filters" aria-haspopup="dialog">Filtros${active.length ? ` (${active.length})` : ""}</button>
       </div>
-    `)}
-    <section class="filter-panel">
-      <label>Unidade
-        <select data-filter-page="produtos" data-filter-key="unidade">
-          <option value="todas">Todas as unidades</option>
-          ${currentData.units.map((unit) => `<option value="${escapeHtml(unit.id)}" ${filters.unidade === unit.id ? "selected" : ""}>${escapeHtml(unit.nome)}</option>`).join("")}
-        </select>
-      </label>
-      <label>Categoria
-        <select data-filter-page="produtos" data-filter-key="categoria">
-          ${categories.map((category) => `<option value="${escapeHtml(category)}" ${filters.categoria === category ? "selected" : ""}>${escapeHtml(category === "todas" ? "Todas as categorias" : category)}</option>`).join("")}
-        </select>
-      </label>
-      <label>Status
-        <select data-filter-page="produtos" data-filter-key="status">
-          ${statusOptions.map((status) => `<option value="${escapeHtml(status)}" ${filters.status === status ? "selected" : ""}>${escapeHtml(status === "todos" ? "Todos os status" : productStatusLabel(status))}</option>`).join("")}
-        </select>
-      </label>
-      <label>Busca
-        <input type="search" placeholder="Buscar item" data-local-filter>
-      </label>
-    </section>
-    <section class="dashboard-grid">
-      <div class="stack">
-        ${panel("Estoque de ingredientes", "Mesma lógica de status usada no app", `
-          <div class="toolbar">
-            <input type="search" placeholder="Buscar produto">
-            <button class="secondary-button" type="button" data-action="exportar">Exportar</button>
-          </div>
-          ${table(["Produto", "Unidade", "Estoque", "Mínimo", "Validade", "Compra", "Status", "Ações"],
-            filteredProducts.map((item, index) => `
-              <tr class="${isSelected("produtos", productId(item, index), index) ? "selected" : ""}" data-row-type="produtos" data-row-id="${escapeHtml(productId(item, index))}">
-                <td>${entity(item.nome, item.categoria, "□")}</td>
-                <td>${escapeHtml(item.unidadeNome || "Todas")}</td>
-                <td>${escapeHtml(item.estoque)}</td>
-                <td>${escapeHtml(item.minimo)}</td>
-                <td>${escapeHtml(item.validade ? formatDatePt(item.validade) : "-")}</td>
-                <td>${escapeHtml(purchaseSuggestion(item))}</td>
-                <td>${chip(productStatusLabel(productStatus(item)))}</td>
-                <td><button class="icon-menu" type="button">⋮</button></td>
-              </tr>
-            `)
-          )}
-        `)}
+      <p class="stock-list-summary">${products.length} ${products.length === 1 ? "item" : "itens"}${active.length ? ` · ${escapeHtml(active.join(" · "))}` : ""}</p>
+      ${products.length ? table(["Produto", "Saldo", "Status"], products.map((item) => `
+        <tr data-row-type="produtos" data-row-id="${escapeHtml(productId(item, item.id ? 0 : currentData.products.indexOf(item)))}">
+          <td>
+            <button type="button" class="stock-item-link" data-stock-drawer="item" aria-haspopup="dialog">
+              <strong>${escapeHtml(item.nome)}</strong>
+              <small>${escapeHtml([item.unidadeNome || "Todas", item.categoria].filter(Boolean).join(" · "))}</small>
+            </button>
+          </td>
+          <td class="stock-balance">${escapeHtml(stockBalanceLabel(item))}</td>
+          <td data-stock-status="${escapeHtml(productStatus(item))}">${chip(productStatusLabel(productStatus(item)))}</td>
+        </tr>`)) : '<p class="stock-list-empty">Nenhum produto neste recorte.</p>'}
+    </section>`;
+}
+
+function stockFilterFields() {
+  const filters = dashboardFilters.produtos;
+  const categories = Array.from(new Set(currentData.products.map((item) => item.categoria).filter(Boolean)));
+  const statuses = ["DISPONIVEL", "FALTANDO", "PARCIAL", "BAIXO", "VENCENDO", "VENCIDO"];
+  const option = (value, label, selected) =>
+    `<option value="${escapeHtml(value)}"${value === selected ? " selected" : ""}>${escapeHtml(label)}</option>`;
+  return `
+    <form data-stock-filter-form>
+      <label>Unidade <select name="unidade">
+        ${option("todas", "Todas as unidades", filters.unidade)}
+        ${currentData.units.map((unit) => option(unit.id, unit.nome, filters.unidade)).join("")}
+      </select></label>
+      <label>Categoria <select name="categoria">
+        ${option("todas", "Todas as categorias", filters.categoria)}
+        ${categories.map((name) => option(name, name, filters.categoria)).join("")}
+      </select></label>
+      <label>Status <select name="status">
+        ${option("todos", "Todos os status", filters.status)}
+        ${statuses.map((status) => option(status, productStatusLabel(status), filters.status)).join("")}
+      </select></label>
+      <button class="primary-button" type="submit">Aplicar filtros</button>
+    </form>`;
+}
+
+function openStockDrawer(kind, trigger) {
+  if (currentPage !== "produtos" || !pageAllowed("produtos")) return;
+  let title;
+  let body;
+  if (kind === "filters") {
+    title = "Filtros do estoque";
+    body = stockFilterFields();
+  } else if (kind === "item") {
+    const id = trigger.closest("[data-row-id]").dataset.rowId;
+    const item = currentData.products.find((product, index) => productId(product, index) === id);
+    if (!item) return;
+    selectedRows.produtos = id;
+    title = item.nome;
+    const details = [
+      ["Unidade", item.unidadeNome || "Todas"],
+      ["Categoria", item.categoria || "—"],
+      ["Saldo", stockBalanceLabel(item)],
+      ["Estoque mínimo", item.minimo || "—"],
+      ["Status", productStatusLabel(productStatus(item))],
+      ["Validade", item.validade ? formatDatePt(item.validade) : "Sem validade"],
+      ["Fornecedor", item.fornecedor || "Não informado"],
+      ["Sugestão de compra", purchaseSuggestion(item)],
+      ["Última verificação", item.atualizado || "Sem registro"],
+      ["Responsável", item.responsavel || "Não informado"]
+    ];
+    body = `
+      <div class="stock-drawer-actions">
+        <button class="primary-button" type="button" data-action="entrada">Entrada</button>
+        <button class="secondary-button" type="button" data-action="saida">Saída</button>
       </div>
-      ${detailPanel("Item selecionado", selected?.nome || "Sem item", `${selected?.categoria || "-"} · ${selected?.unidadeNome || "Todas"}`, [
-        ["Estoque atual", `${selected?.estoque || "0"} ${selected?.unidade || ""}`],
-        ["Estoque mínimo", `${selected?.minimo || "0"} ${selected?.unidade || ""}`],
-        ["Status calculado", productStatusLabel(productStatus(selected))],
-        ["Validade", selected?.validade ? `${formatDatePt(selected.validade)} (${daysUntil(selected.validade)} dias)` : "Sem validade"],
-        ["Fornecedor", selected?.fornecedor || "Não informado"],
-        ["Sugestão", purchaseSuggestion(selected)],
-        ["Última verificação", selected?.atualizado || "Sem registro"],
-        ["Responsável", selected?.responsavel || "Não informado"]
-      ], ["Entrada", "Saída", "Editar"])}
-    </section>
-  `;
+      <dl class="stock-drawer-details">${details.map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>`;
+  } else {
+    title = "Ações do estoque";
+    const estimate = currentData.menus[0] ? estimateProduction(currentData.menus[0]) : null;
+    const products = getFilteredProducts();
+    const attention = currentData.products.filter(productNeedsPurchase).length;
+    const critical = currentData.products.filter((item) => ["FALTANDO", "VENCIDO", "BAIXO"].includes(productStatus(item))).length;
+    const reviewCount = products.filter((item) =>
+      (item.estoqueNumero ?? parseNumber(item.estoque)) < (item.minimoNumero ?? parseNumber(item.minimo))).length;
+    body = `
+      <div class="stock-drawer-actions">
+        <button class="primary-button" type="button" data-action="novo-produto">Novo produto</button>
+        <button class="secondary-button" type="button" data-action="importar-produtos">Importar produtos</button>
+        <button class="secondary-button" type="button" data-action="exportar">Exportar CSV</button>
+      </div>
+      <h3>Resumo do estoque</h3>
+      <dl class="stock-drawer-details">
+        <div><dt>Total de itens cadastrados</dt><dd>${currentData.products.length}</dd></div>
+        <div><dt>Itens críticos</dt><dd>${critical}</dd></div>
+        <div><dt>Itens em atenção</dt><dd>${attention}</dd></div>
+        <div><dt>Sugestões de compra neste recorte</dt><dd>${products.filter(productNeedsPurchase).length}</dd></div>
+      </dl>
+      <h3>Necessidade de compra</h3>
+      <dl class="stock-drawer-details">
+        <div><dt>Proteína</dt><dd>${escapeHtml(formatEstimate(estimate?.proteina))}</dd></div>
+        <div><dt>Arroz</dt><dd>${escapeHtml(formatEstimate(estimate?.arroz))}</dd></div>
+        <div><dt>Feijão</dt><dd>${escapeHtml(formatEstimate(estimate?.feijao))}</dd></div>
+        <div><dt>Itens abaixo do mínimo neste recorte</dt><dd>${reviewCount}</dd></div>
+      </dl>`;
+  }
+  closeOperationalModal();
+  document.body.insertAdjacentHTML("beforeend", `
+    <dialog class="stock-drawer" data-operational-modal data-stock-drawer-panel aria-labelledby="stockDrawerTitle">
+      <header class="stock-drawer-header">
+        <h2 id="stockDrawerTitle">${escapeHtml(title)}</h2>
+        <button class="secondary-button" type="button" data-close-operational>Fechar</button>
+      </header>
+      ${body}
+    </dialog>`);
+  const drawer = document.querySelector("[data-stock-drawer-panel]");
+  drawer.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeOperationalModal();
+  });
+  drawer.showModal();
 }
 
 function renderProducao() {
@@ -7813,6 +7870,12 @@ document.addEventListener("click", async (event) => {
     return;
   }
 
+  const stockDrawer = event.target.closest("[data-stock-drawer]");
+  if (stockDrawer) {
+    openStockDrawer(stockDrawer.dataset.stockDrawer, stockDrawer);
+    return;
+  }
+
   const editProductionPlan = event.target.closest("[data-edit-production-plan]");
   if (editProductionPlan) {
     const plan = currentData.productionPlans.find((item) => item.id === editProductionPlan.dataset.editProductionPlan);
@@ -7876,6 +7939,10 @@ document.addEventListener("click", async (event) => {
     return;
   }
   const row = event.target.closest("[data-row-type][data-row-id]");
+  if (row?.dataset.rowType === "produtos") {
+    openStockDrawer("item", row.querySelector("[data-stock-drawer]"));
+    return;
+  }
   if (row && !event.target.closest("button, a, input, select")) {
     selectedRows[row.dataset.rowType] = row.dataset.rowId;
     render();
@@ -7983,7 +8050,7 @@ document.addEventListener("click", async (event) => {
   }
 
   const actionButton = event.target.closest("button");
-  if (actionButton && !actionButton.closest("#dashboardLogin, [data-employee-form], [data-destination-form], [data-production-plan-form], [data-catalog-form], [data-invoice-form], [data-order-form], [data-delivery-form], [data-rotation-form], [data-technical-sheet-form], [data-waste-form], [data-cost-form], [data-audit-form], [data-meal-request-form], [data-meal-request-config-form]") && actionButton.id !== "mobileMenu") {
+  if (actionButton && !actionButton.closest("#dashboardLogin, [data-stock-filter-form], [data-stock-movement-form], [data-employee-form], [data-destination-form], [data-production-plan-form], [data-catalog-form], [data-invoice-form], [data-order-form], [data-delivery-form], [data-rotation-form], [data-technical-sheet-form], [data-waste-form], [data-cost-form], [data-audit-form], [data-meal-request-form], [data-meal-request-config-form]") && actionButton.id !== "mobileMenu") {
     const rawAction = actionButton.dataset.action || actionName(actionButton.textContent.replace("+", "").trim());
     actionButton.disabled = true;
     try {
@@ -8060,6 +8127,20 @@ document.addEventListener("click", async (event) => {
 });
 
 document.addEventListener("submit", async (event) => {
+  const stockFilters = event.target.closest("[data-stock-filter-form]");
+  if (stockFilters) {
+    event.preventDefault();
+    if (currentPage !== "produtos" || !pageAllowed("produtos")) return closeOperationalModal();
+    const fields = new FormData(stockFilters);
+    for (const name of ["unidade", "categoria", "status"]) {
+      dashboardFilters.produtos[name] = fields.get(name);
+    }
+    closeOperationalModal();
+    render();
+    root.querySelector('[data-stock-drawer="filters"]')?.focus();
+    return;
+  }
+
   const stockForm = event.target.closest("[data-stock-movement-form]");
   if (stockForm) {
     event.preventDefault();
@@ -8173,6 +8254,18 @@ document.addEventListener("input", (event) => {
     document.querySelector("[data-user-search]")?.focus();
     return;
   }
+  const stockSearch = event.target.closest("[data-stock-search]");
+  if (stockSearch) {
+    const position = stockSearch.selectionStart;
+    dashboardFilters.produtos.busca = stockSearch.value;
+    render();
+    const next = root.querySelector("[data-stock-search]");
+    next?.focus({ preventScroll: true });
+    // Campos search suportam seleção, mas algumas plataformas a retornam nula.
+    if (position != null) next?.setSelectionRange(position, position);
+    return;
+  }
+
   const reportSearch = event.target.closest("[data-report-search]");
   if (reportSearch) {
     dashboardFilters.relatorios.busca = reportSearch.value;
@@ -8248,6 +8341,7 @@ document.addEventListener("change", (event) => {
 });
 
 window.addEventListener("hashchange", () => {
+  if (document.querySelector("[data-stock-drawer-panel]")) closeOperationalModal();
   currentPage = window.location.hash.replace("#", "") || "dashboard";
   render();
   window.scrollTo({ top: 0, behavior: "auto" });

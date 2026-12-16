@@ -3,10 +3,12 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/cardIngrediente"
+    android:clickable="true"
+    android:focusable="true"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="6dp"
-    android:layout_marginVertical="6dp"
+    android:layout_marginVertical="4dp"
     app:cardCornerRadius="10dp"
     app:cardElevation="2dp"
     app:strokeColor="#E3EAF0"
@@ -26,7 +28,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:padding="12dp">
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -59,111 +61,11 @@
                 android:id="@+id/textQuantidadeIngrediente"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:text="Qtd: 5 kg"
+                android:layout_marginTop="4dp"
+                android:text="Saldo: 5 kg"
                 android:textColor="#37474F"
                 android:textSize="15sp"
                 android:textStyle="bold" />
-            <TextView
-                android:id="@+id/textObservacaoIngrediente"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:background="@drawable/stock_info_background"
-                android:padding="10dp"
-                android:text="Categoria: Carnes"
-                android:textColor="#546E7A"
-                android:textSize="12sp"
-                android:visibility="gone" />
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:orientation="horizontal">
-                <TextView
-                    android:id="@+id/textResponsavelIngrediente"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Verificado por: João"
-                    android:textColor="#78909C"
-                    android:textSize="12sp"
-                    android:visibility="gone" />
-                <TextView
-                    android:id="@+id/textDataVerificacaoIngrediente"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="02/03 08:30"
-                    android:textColor="#78909C"
-                    android:textSize="12sp"
-                    android:visibility="gone" />
-            </LinearLayout>
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:orientation="horizontal"
-                android:weightSum="3">
-                <Button
-                    android:id="@+id/btnEntradaEstoque"
-                    style="@style/StockItemButton"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#2E7D32"
-                    android:text="+ Entrada" />
-                <Button
-                    android:id="@+id/btnSaidaEstoque"
-                    style="@style/StockItemButton"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:layout_marginStart="6dp"
-                    android:layout_marginEnd="6dp"
-                    android:backgroundTint="#C62828"
-                    android:text="- Saída" />
-                <Button
-                    android:id="@+id/btnAjusteEstoque"
-                    style="@style/StockItemButton"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#455A64"
-                    android:text="Ajuste" />
-            </LinearLayout>
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:orientation="horizontal"
-                android:weightSum="3">
-                <Button
-                    android:id="@+id/btnMarcarDisponivel"
-                    style="@style/StockItemButton"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#00897B"
-                    android:text="OK" />
-                <Button
-                    android:id="@+id/btnMarcarParcial"
-                    style="@style/StockItemButton"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:layout_marginStart="6dp"
-                    android:layout_marginEnd="6dp"
-                    android:backgroundTint="#EF6C00"
-                    android:text="Parcial" />
-                <Button
-                    android:id="@+id/btnMarcarFaltando"
-                    style="@style/StockItemButton"
-                    android:layout_width="0dp"
-                    android:layout_height="38dp"
-                    android:layout_weight="1"
-                    android:backgroundTint="#D32F2F"
-                    android:text="Falta" />
-            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>
