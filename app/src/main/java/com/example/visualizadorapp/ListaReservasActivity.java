@@ -10,7 +10,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.example.visualizadorapp.model.Reserva;
-import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.viewmodel.ReservaViewModel;
 
 import java.text.SimpleDateFormat;
@@ -38,10 +37,7 @@ public class ListaReservasActivity extends AppCompatActivity {
         reservaViewModel = new ViewModelProvider(this).get(ReservaViewModel.class);
 
         inicializarComponentes();
-        EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
-            reservaViewModel.configurarEmpresa(empresaId);
-            carregarReservas();
-        });
+        carregarReservas();
     }
 
     private void inicializarComponentes() {
@@ -153,17 +149,26 @@ public class ListaReservasActivity extends AppCompatActivity {
             txtObservacao.setVisibility(TextView.GONE);
         }
 
-        // Botões de ação
-        btnMarcarUtilizada.setOnClickListener(v -> {
-            reservaViewModel.updateStatus(reserva.getId(), "UTILIZADA");
-            Toast.makeText(this, "Reserva marcada como utilizada", Toast.LENGTH_SHORT).show();
-        });
-
-        btnCancelar.setOnClickListener(v -> {
-            reservaViewModel.updateStatus(reserva.getId(), "CANCELADA");
-            Toast.makeText(this, "Reserva cancelada", Toast.LENGTH_SHORT).show();
-        });
+        btnMarcarUtilizada.setOnClickListener(v ->
+                atualizarStatus(reserva, "UTILIZADA", "Reserva marcada como utilizada",
+                        btnMarcarUtilizada, btnCancelar));
+        btnCancelar.setOnClickListener(v ->
+                atualizarStatus(reserva, "CANCELADA", "Reserva cancelada", btnMarcarUtilizada, btnCancelar));
 
         containerReservas.addView(itemView);
+    }
+
+    private void atualizarStatus(Reserva reserva, String status, String mensagem,
+                                 Button btnUtilizada, Button btnCancelar) {
+        btnUtilizada.setEnabled(false);
+        btnCancelar.setEnabled(false);
+        reservaViewModel.updateStatus(reserva, status, erro -> {
+            if (isDestroyed() || isFinishing()) return;
+            if (erro != null) {
+                btnUtilizada.setEnabled(true);
+                btnCancelar.setEnabled(true);
+            }
+            Toast.makeText(this, erro == null ? mensagem : erro, Toast.LENGTH_SHORT).show();
+        });
     }
 }
