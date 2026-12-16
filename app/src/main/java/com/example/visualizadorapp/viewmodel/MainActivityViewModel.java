@@ -10,6 +10,7 @@ import androidx.lifecycle.MutableLiveData;
 import com.example.visualizadorapp.model.Cardapio;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
+import com.example.visualizadorapp.utils.CardapioPainel;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
@@ -21,9 +22,10 @@ public class MainActivityViewModel extends AndroidViewModel {
     private final MutableLiveData<String> setor = new MutableLiveData<>();
     private final MutableLiveData<String> horario = new MutableLiveData<>();
     private final MutableLiveData<String> plantao = new MutableLiveData<>();
-    private final MutableLiveData<String> tipoUsuario = new MutableLiveData<>();
     private final MutableLiveData<String> dataPlantaoRef = new MutableLiveData<>();
     private final MutableLiveData<String> plantaoRef = new MutableLiveData<>();
+    private final MutableLiveData<Boolean> referenciaCarregada = new MutableLiveData<>(false);
+    private final MutableLiveData<String> extrasCardapio = new MutableLiveData<>("");
     private final MutableLiveData<Cardapio> cardapio = new MutableLiveData<>();
     private final MutableLiveData<Boolean> jaVotou = new MutableLiveData<>(false);
     private final MutableLiveData<Boolean> jaAvaliou = new MutableLiveData<>(false);
@@ -40,26 +42,10 @@ public class MainActivityViewModel extends AndroidViewModel {
         db = FirebaseDatabase.getInstance();
     }
 
-    public void carregarDadosUsuario(String uid) {
-        db.getReference("usuarios").child(uid).addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                setor.setValue(getStringOuPadrao(snapshot, "setor", "Geral"));
-                horario.setValue(getStringOuPadrao(snapshot, "horario", "07:00-17:00"));
-                plantao.setValue(getStringOuPadrao(snapshot, "plantao", "N/A"));
-            }
-            @Override public void onCancelled(@NonNull DatabaseError error) {}
-        });
-    }
-
-    public void carregarTipoUsuario(String uid) {
-        db.getReference("usuarios").child(uid).child("tipo").addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
-                String tipo = snapshot.getValue(String.class);
-                tipoUsuario.setValue(tipo != null && !tipo.trim().isEmpty() ? tipo : "usuario");
-            }
-            @Override public void onCancelled(@NonNull DatabaseError error) {}
-        });
+    public void aplicarDadosUsuario(DataSnapshot perfil) {
+        setor.setValue(getStringOuPadrao(perfil, "setor", "Geral"));
+        horario.setValue(getStringOuPadrao(perfil, "horario", "07:00-17:00"));
+        plantao.setValue(getStringOuPadrao(perfil, "plantao", "N/A"));
     }
 
     private String getStringOuPadrao(DataSnapshot snapshot, String campo, String padrao) {
@@ -73,8 +59,9 @@ public class MainActivityViewModel extends AndroidViewModel {
             public void onDataChange(@NonNull DataSnapshot snap) {
                 dataPlantaoRef.setValue(snap.child("data").getValue(String.class));
                 plantaoRef.setValue(snap.child("plantao").getValue(String.class));
+                referenciaCarregada.setValue(true);
             }
-            @Override public void onCancelled(@NonNull DatabaseError error) {}
+            @Override public void onCancelled(@NonNull DatabaseError error) { referenciaCarregada.setValue(true); }
         });
     }
 
@@ -96,35 +83,49 @@ public class MainActivityViewModel extends AndroidViewModel {
     /**
      * Otimizado: Ouve apenas o subnó permitido para evitar erro de permissão (DatabaseError: Permission denied)
      */
-    public void ouvirCardapio(String data, String subnode) {
+    public void ouvirCardapio(String data, String subnode, String unidade, String codigoUnidade) {
         if (cardapioRef != null && cardapioListener != null) {
             cardapioRef.removeEventListener(cardapioListener);
         }
 
-        // Aponta diretamente para o turno (tarde/noite) para respeitar as regras de segurança do Firebase
-        cardapioRef = empresaNode(empresaIdAtual, FirebaseConstants.NODE_CARDAPIOS).child(data).child(subnode);
+        cardapioRef = empresaNode(empresaIdAtual, FirebaseConstants.NODE_CARDAPIOS).child(data);
         cardapioListener = new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if (!snapshot.exists()) {
+                if (cardapioListener != this) return;
+                DataSnapshot menu = CardapioPainel.refeicao(snapshot, subnode, unidade, codigoUnidade);
+                if (menu == null || CardapioPainel.prato(menu).isEmpty()) {
+                    extrasCardapio.setValue("");
                     cardapio.setValue(null);
                     return;
                 }
                 Cardapio c = new Cardapio();
                 c.setData(data);
-                c.setPratoPrincipal(snapshot.child("pratoPrincipal").getValue(String.class));
-                c.setGuarnicao(snapshot.child("guarnicao").getValue(String.class));
-                c.setAcompanhamento(snapshot.child("acompanhamento").getValue(String.class));
-                c.setSalada(snapshot.child("salada").getValue(String.class));
-                c.setSobremesa(snapshot.child("sobremesa").getValue(String.class));
+                c.setPratoPrincipal(CardapioPainel.prato(menu));
+                c.setGuarnicao(menu.child("guarnicao").getValue(String.class));
+                c.setAcompanhamento(menu.child("acompanhamento").getValue(String.class));
+                c.setSalada(menu.child("salada").getValue(String.class));
+                c.setSobremesa(menu.child("sobremesa").getValue(String.class));
+                extrasCardapio.setValue(CardapioPainel.informacoesAdicionais(menu));
                 cardapio.setValue(c);
             }
             @Override
             public void onCancelled(@NonNull DatabaseError error) {
-                erro.setValue("Acesso negado ao cardápio: " + error.getMessage());
+                if (cardapioListener != this) return;
+                extrasCardapio.setValue("");
+                cardapio.setValue(null);
+                erro.setValue("Não foi possível consultar o cardápio.");
             }
         };
         cardapioRef.addValueEventListener(cardapioListener);
+    }
+
+    public void pararCardapio() {
+        if (cardapioRef != null && cardapioListener != null) cardapioRef.removeEventListener(cardapioListener);
+        cardapioRef = null;
+        cardapioListener = null;
+        extrasCardapio.setValue("");
+        cardapio.setValue(null);
     }
 
     public void verificarVotoHoje(String uid, String data) {
@@ -158,9 +159,10 @@ public class MainActivityViewModel extends AndroidViewModel {
     public LiveData<String> getSetor() { return setor; }
     public LiveData<String> getHorario() { return horario; }
     public LiveData<String> getPlantao() { return plantao; }
-    public LiveData<String> getTipoUsuario() { return tipoUsuario; }
     public LiveData<String> getDataPlantaoRef() { return dataPlantaoRef; }
     public LiveData<String> getPlantaoRef() { return plantaoRef; }
+    public LiveData<Boolean> getReferenciaCarregada() { return referenciaCarregada; }
+    public LiveData<String> getExtrasCardapio() { return extrasCardapio; }
     public LiveData<Cardapio> getCardapio() { return cardapio; }
     public LiveData<Boolean> getJaVotou() { return jaVotou; }
     public LiveData<Boolean> getJaAvaliou() { return jaAvaliou; }

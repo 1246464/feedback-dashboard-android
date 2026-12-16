@@ -5,7 +5,6 @@ public class DashboardLiderActivity extends BaseEmployeeDashboardActivity {
 
     @Override
     protected void configureDashboardActions() {
-        addAction("Cardápio do dia", "Produção planejada e alertas da unidade", MainActivity.class);
         addAction("Gestão de pré-preparo", "Distribua e acompanhe tarefas", GestaoPreparoActivity.class);
         addAction("Passagem de turno", "Registre pendências e ocorrências", PassagemTurnoActivity.class);
         addAction("Ingredientes e estoque", "Disponibilidade, validade e separação", GestaoIngredientesActivity.class);

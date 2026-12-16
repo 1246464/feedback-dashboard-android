@@ -63,9 +63,16 @@ public enum Cargo {
 
     public static Cargo fromString(String nome) {
         if (nome == null) return USUARIO_COMUM;
-
-        if (nome.equalsIgnoreCase("admin") || nome.equalsIgnoreCase("administrador")) {
-            return GERENTE;
+        nome = nome.trim();
+        String chave = java.text.Normalizer.normalize(nome, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "_");
+        switch (chave) {
+            case "admin": case "administrador": return GERENTE;
+            case "tecnica_em_nutricao": return TECNICA;
+            case "lider_de_cozinha": return LIDER_COZINHA;
+            case "auxiliar_de_cozinha": return AUXILIAR;
+            default: break;
         }
 
         for (Cargo cargo : Cargo.values()) {

@@ -86,10 +86,8 @@
                 android:id="@+id/cardEmployeeMenu"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/manager_card_pressed"
-                android:clickable="true"
+                android:background="@drawable/manager_card_background"
                 android:elevation="3dp"
-                android:focusable="true"
                 android:orientation="vertical"
                 android:padding="15dp">
 
@@ -131,14 +129,6 @@
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="40dp"
-                    android:layout_marginTop="7dp"
-                    android:gravity="center_vertical"
-                    android:text="Ver cardápio completo                                             ›"
-                    android:textColor="#1764B5"
-                    android:textSize="13sp" />
             </LinearLayout>
 
             <LinearLayout

@@ -164,6 +164,8 @@
             android:screenOrientation="portrait"
             android:label="Reservas do Dia" />
 
+        <activity android:name=".DashboardClinicoActivity" android:exported="false"
+            android:screenOrientation="portrait" />
         <!-- Sistema de Dashboards por Cargo -->
         <activity 
             android:name=".RedirecionadorActivity" 

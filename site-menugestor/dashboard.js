@@ -1497,19 +1497,19 @@ async function saveUserDrawerPermissions() {
   const nextActive = activeField?.checked !== false;
   if (user.id === currentUid && !nextActive) throw new Error("Você não pode bloquear sua própria conta.");
 
-  user.active = nextActive;
-  user.ativo = nextActive;
   const nextPermissions = { ...(user.permissions || {}) };
   userPermissionCatalog.forEach(([key]) => {
-    nextPermissions[key] = document.querySelector(`[data-user-permission="${key}"]`)?.checked === true;
+    const field = document.querySelector(`[data-user-permission="${key}"]`);
+    if (field) nextPermissions[key] = field.checked;
   });
-  user.permissions = nextPermissions;
-  user.unitAccess = {};
+  const unitAccess = {};
   document.querySelectorAll("[data-user-unit-access]").forEach((field) => {
-    if (field.checked) user.unitAccess[field.dataset.userUnitAccess] = true;
+    if (field.checked) unitAccess[field.dataset.userUnitAccess] = true;
   });
-  if (user.unitId) user.unitAccess[user.unitId] = true;
-  if (currentEmpresaId !== "demo_empresa") await saveUserToFirebase(user);
+  if (user.unitId) unitAccess[user.unitId] = true;
+  const updated = { ...user, active: nextActive, ativo: nextActive, permissions: nextPermissions, unitAccess };
+  if (!isDemoMode()) await saveUserToFirebase(updated);
+  Object.assign(user, updated);
   await logUserAudit("USUARIO_EDITADO", user, "Permissões e configurações de acesso atualizadas");
   render();
   showToast("Permissões salvas.");

@@ -16,6 +16,12 @@ public class FiltroVisibilidadeCardapio {
     private static final String HORARIO_MANHA = "06:00-18:00";
     private static final String HORARIO_NOITE = "18:00-06:00";
 
+    public static String turnoDoHorario(String horario) {
+        String normalizado = normalizarHorario(horario);
+        if (normalizado == null) return null;
+        return HORARIO_NOITE.equals(normalizado) ? "noite" : "tarde";
+    }
+
     /**
      * Versão principal para escalas dinâmicas (12x36).
      */
