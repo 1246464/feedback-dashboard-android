@@ -15,8 +15,11 @@ import com.example.visualizadorapp.model.Ingrediente;
 import com.example.visualizadorapp.model.TarefaPreparo;
 import com.example.visualizadorapp.model.PassagemTurno;
 import com.example.visualizadorapp.model.MudancaCardapio;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 @Database(entities = {
     Cardapio.class,
@@ -61,39 +64,23 @@ public abstract class AppDatabase extends RoomDatabase {
     public abstract PassagemTurnoDao passagemTurnoDao();
     public abstract MudancaCardapioDao mudancaCardapioDao();
     
-    private static volatile AppDatabase INSTANCE;
-    private static volatile String currentDatabaseName;
+    private static final Map<String, AppDatabase> DATABASES = new HashMap<>();
     private static final int NUMBER_OF_THREADS = 4;
     public static final ExecutorService databaseWriteExecutor = Executors.newFixedThreadPool(NUMBER_OF_THREADS);
-    
-    public static AppDatabase getDatabase(final Context context) {
-        String requestedDatabaseName = databaseNameForCurrentUser();
-        synchronized (AppDatabase.class) {
-            if (INSTANCE == null || !requestedDatabaseName.equals(currentDatabaseName)) {
-                if (INSTANCE != null && INSTANCE.isOpen()) {
-                    INSTANCE.close();
-                }
-                INSTANCE = Room.databaseBuilder(
-                        context.getApplicationContext(),
-                        AppDatabase.class,
-                        requestedDatabaseName
-                ).addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build();
-                currentDatabaseName = requestedDatabaseName;
-            }
-            return INSTANCE;
-        }
+
+    public static synchronized AppDatabase getDatabase(Context context) {
+        String databaseName = databaseNameForCurrentUser();
+        // As tarefas pendentes continuam no cache da própria conta. O Room fecha a
+        // conexão quando estiver ociosa e a reabre quando houver outra operação.
+        return DATABASES.computeIfAbsent(databaseName, name -> Room.databaseBuilder(
+                context.getApplicationContext(), AppDatabase.class, name)
+                .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+                .setAutoCloseTimeout(30, TimeUnit.SECONDS)
+                .build());
     }
 
     public static AppDatabase getInstance(Context context) {
         return getDatabase(context);
-    }
-
-    public static synchronized void closeCurrent() {
-        if (INSTANCE != null && INSTANCE.isOpen()) {
-            INSTANCE.close();
-        }
-        INSTANCE = null;
-        currentDatabaseName = null;
     }
 
     private static String databaseNameForCurrentUser() {

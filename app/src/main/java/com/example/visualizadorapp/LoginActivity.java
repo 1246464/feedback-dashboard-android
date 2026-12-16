@@ -13,7 +13,6 @@ import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
-import com.google.firebase.database.DataSnapshot;
 
 
 public class LoginActivity extends AppCompatActivity {
@@ -74,29 +73,13 @@ public class LoginActivity extends AppCompatActivity {
         btnLogin.setText("Entrando...");
 
         auth.signInWithEmailAndPassword(email, senha).addOnCompleteListener(task -> {
+            if (isFinishing() || isDestroyed()) return;
             btnLogin.setEnabled(true);
             btnLogin.setText("Entrar");
             
             if (task.isSuccessful()) {
-                String uid = auth.getCurrentUser().getUid();
-                // Referência exata ao seu nó de usuários
-                DatabaseReference userRef = FirebaseDatabase.getInstance().getReference("usuarios").child(uid);
-
-                userRef.get().addOnSuccessListener(snapshot -> {
-                    if (snapshot.exists()) {
-                        // Agora usa RedirecionadorActivity para direcionar baseado no cargo
-                        Intent intent = new Intent(this, RedirecionadorActivity.class);
-                        startActivity(intent);
-                        finish();
-                    } else {
-                        // SE CAIR AQUI: O login deu certo, mas o usuário não foi criado no Database
-                        Toast.makeText(this, "Erro: Perfil não encontrado no banco de dados.", Toast.LENGTH_LONG).show();
-                    }
-                }).addOnFailureListener(e -> {
-                    // SE CAIR AQUI: É problema de permissão (Regras) ou internet
-                    Toast.makeText(this, "Erro no Banco: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                });
-
+                startActivity(new Intent(this, RedirecionadorActivity.class));
+                finish();
             } else {
                 Toast.makeText(this, "E-mail ou senha incorretos.", Toast.LENGTH_SHORT).show();
             }
