@@ -9,9 +9,6 @@ import com.google.firebase.database.FirebaseDatabase;
  */
 public final class FirebaseConstants {
 
-    public static final String DATABASE_URL =
-            "https://insights-cardapio-default-rtdb.firebaseio.com/";
-
     // Nós raiz
     public static final String NODE_USUARIOS        = "usuarios";
     public static final String NODE_FUNCIONARIOS    = "funcionarios";
@@ -79,9 +76,9 @@ public final class FirebaseConstants {
 
     private FirebaseConstants() {}
 
-    /** Retorna a instância do FirebaseDatabase usando a URL canônica do projeto. */
+    /** Retorna a instância do FirebaseDatabase configurada para o aplicativo. */
     public static FirebaseDatabase getDatabase() {
-        return FirebaseDatabase.getInstance(DATABASE_URL);
+        return FirebaseDatabase.getInstance();
     }
 
     /** Atalho para obter uma referência a um nó raiz. */

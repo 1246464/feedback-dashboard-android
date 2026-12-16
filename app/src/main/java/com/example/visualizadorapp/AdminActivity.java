@@ -25,7 +25,6 @@ import com.example.visualizadorapp.utils.AutoTaskGenerator;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.SessionManager;
-import com.example.visualizadorapp.utils.NotificationHelper;
 import com.example.visualizadorapp.utils.PadroesOperacionais;
 import com.example.visualizadorapp.utils.SeletorPadronizado;
 import com.example.visualizadorapp.utils.UnidadeCodeHelper;
@@ -80,7 +79,7 @@ public class AdminActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_admin);
 
-        database = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/").getReference();
+        database = FirebaseDatabase.getInstance().getReference();
         dataHoje = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
 
         // Inicializar componentes
@@ -552,6 +551,7 @@ public class AdminActivity extends AppCompatActivity {
         cardapio.put("salada", salada);
         cardapio.put("sobremesa", sobremesa);
         cardapio.put("guarnicao", guarnicao);
+        cardapio.put("publicadoEm", com.google.firebase.database.ServerValue.TIMESTAMP);
 
         // Salva em /tarde (nova estrutura) — compatível com filtros de plantão
         empresaNode(FirebaseConstants.NODE_CARDAPIOS).child(dataHoje).child("tarde").setValue(cardapio).addOnSuccessListener(aVoid -> {
@@ -633,12 +633,6 @@ public class AdminActivity extends AppCompatActivity {
             criarPassagemTurnoAutomatica(mensagemMudancas.toString());
         }
         
-        // 4. ENVIAR NOTIFICAÇÃO PUSH
-        if (houveMudanca) {
-            enviarNotificacaoMudanca("Cardápio Alterado", 
-                "O cardápio de hoje foi modificado. Verifique as novas tarefas.");
-        }
-        
         Toast.makeText(this, 
             "✓ " + tarefasGeradas.size() + " tarefas criadas automaticamente!", 
             Toast.LENGTH_LONG).show();
@@ -669,23 +663,10 @@ public class AdminActivity extends AppCompatActivity {
         passagem.setMudancas(mensagem);
         passagem.setLida(false);
         
-        passagemTurnoViewModel.inserirPassagem(passagem);
+        passagemTurnoViewModel.inserirPassagem(passagem).addOnFailureListener(this, error ->
+                Toast.makeText(this, "O cardápio foi salvo, mas a passagem automática falhou.", Toast.LENGTH_LONG).show());
     }
     
-    private void enviarNotificacaoMudanca(String titulo, String corpo) {
-        try {
-            Map<String, String> data = new HashMap<>();
-            data.put("tipo", "mudanca_cardapio");
-            data.put("data", dataHoje);
-            data.put("titulo", titulo);
-            data.put("mensagem", corpo);
-            empresaNode("notifications").child("mudancas").push().setValue(data);
-            NotificationHelper.notificarMudancaCardapio(this, corpo);
-        } catch (Exception e) {
-            Log.e("AdminActivity", "Erro ao enviar notificação: " + e.getMessage());
-        }
-    }
-
     private DatabaseReference empresaNode(String node) {
         return database.child(FirebaseConstants.NODE_EMPRESAS)
                 .child(EmpresaContext.normalizarEmpresaId(empresaIdAtual))

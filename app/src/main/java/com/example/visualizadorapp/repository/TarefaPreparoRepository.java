@@ -41,7 +41,7 @@ public class TarefaPreparoRepository {
     }
 
     private DatabaseReference criarRefEmpresa(String empresaId) {
-        return FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL)
+        return FirebaseDatabase.getInstance()
                 .getReference(FirebaseConstants.NODE_EMPRESAS)
                 .child(EmpresaContext.normalizarEmpresaId(empresaId))
                 .child(FirebaseConstants.NODE_TAREFAS);

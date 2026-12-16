@@ -9,6 +9,7 @@ public final class SessionManager {
     private SessionManager() {}
 
     public static void signOut(Context context) {
+        PushDeviceRegistration.unregister(context);
         FcmSubscriptionManager.clear(context);
         AppDatabase.closeCurrent();
         FirebaseAuth.getInstance().signOut();

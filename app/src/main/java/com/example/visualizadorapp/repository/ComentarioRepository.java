@@ -31,7 +31,7 @@ public class ComentarioRepository {
             firebaseRef = null;
             return;
         }
-        firebaseRef = FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL)
+        firebaseRef = FirebaseDatabase.getInstance()
                 .getReference(FirebaseConstants.NODE_EMPRESAS)
                 .child(EmpresaContext.normalizarEmpresaId(empresaId))
                 .child(FirebaseConstants.NODE_COMENTARIOS);

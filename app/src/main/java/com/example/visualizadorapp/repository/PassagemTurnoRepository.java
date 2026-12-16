@@ -9,6 +9,9 @@ import com.example.visualizadorapp.database.PassagemTurnoDao;
 import com.example.visualizadorapp.model.PassagemTurno;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
+import com.example.visualizadorapp.utils.ScopedCompanyCollection;
+import com.google.android.gms.tasks.Task;
+import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.database.ChildEventListener;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
@@ -23,7 +26,7 @@ import java.util.Map;
 public class PassagemTurnoRepository {
     private PassagemTurnoDao passagemDao;
     private DatabaseReference firebaseRef;
-    private com.example.visualizadorapp.utils.ScopedCompanyCollection scopedCollection;
+    private ScopedCompanyCollection scopedCollection;
     
     public PassagemTurnoRepository(Application application) {
         AppDatabase db = AppDatabase.getDatabase(application);
@@ -44,7 +47,7 @@ public class PassagemTurnoRepository {
     }
 
     private DatabaseReference criarRefEmpresa(String empresaId) {
-        return FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL)
+        return FirebaseDatabase.getInstance()
                 .getReference(FirebaseConstants.NODE_EMPRESAS)
                 .child(EmpresaContext.normalizarEmpresaId(empresaId))
                 .child(FirebaseConstants.NODE_PASSAGEM_TURNO);
@@ -53,7 +56,7 @@ public class PassagemTurnoRepository {
     private void syncFromFirebase() {
         if (firebaseRef == null || scopedCollection != null) return;
         String company = firebaseRef.getParent().getKey();
-        scopedCollection = new com.example.visualizadorapp.utils.ScopedCompanyCollection(firebaseRef, company, "passagemTurno", rows -> {
+        scopedCollection = new ScopedCompanyCollection(firebaseRef, company, "passagemTurno", rows -> {
             passagemDao.deleteAll();
             for (DataSnapshot snapshot : rows) {
                 try {
@@ -139,20 +142,26 @@ public class PassagemTurnoRepository {
         }));
     }
     
-    public void insert(PassagemTurno p) {
-        if (p.getId() == null || p.getId().isEmpty()) {
-            p.setId(java.util.UUID.randomUUID().toString());
+    public Task<Void> insert(PassagemTurno passagem) {
+        DatabaseReference destino = firebaseRef;
+        if (destino == null) {
+            return Tasks.forException(new IllegalStateException("Aguarde o carregamento da empresa."));
         }
-        com.example.visualizadorapp.utils.ScopedCompanyCollection.requirePrimaryUnit("passagemTurno")
-                .addOnSuccessListener(unit -> AppDatabase.databaseWriteExecutor.execute(() -> {
-            if (p.getUnidadeId() == null || p.getUnidadeId().isEmpty()) {
-                p.setUnidadeId(unit);
-            }
-            passagemDao.insert(p);
-            executarComFirebase(ref -> ref.child(p.getId()).setValue(p));
-        })).addOnFailureListener(error -> android.util.Log.e("ScopedRepository", "Não foi possível validar o cadastro na unidade", error));
+        if (passagem.getId() == null || passagem.getId().isEmpty()) {
+            passagem.setId(java.util.UUID.randomUUID().toString());
+        }
+        return ScopedCompanyCollection.requirePrimaryUnit("passagemTurno")
+                .onSuccessTask(unit -> {
+                    if (firebaseRef != destino) {
+                        throw new SecurityException("A empresa foi alterada.");
+                    }
+                    if (passagem.getUnidadeId() == null || passagem.getUnidadeId().isEmpty()) {
+                        passagem.setUnidadeId(unit);
+                    }
+                    return destino.child(passagem.getId()).setValue(passagem);
+                });
     }
-    
+
     public void update(PassagemTurno p) {
         AppDatabase.databaseWriteExecutor.execute(() -> {
             passagemDao.update(p);

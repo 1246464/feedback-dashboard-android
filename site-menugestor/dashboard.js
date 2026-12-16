@@ -1,4 +1,4 @@
-const firebaseConfig = {
+const firebaseConfig = window.MENUGESTOR_CONFIG?.firebase || {
   apiKey: "AIzaSyDXZImk3GSK6nFfrxddpTbdacdjITrKFj0",
   authDomain: "insights-cardapio.firebaseapp.com",
   databaseURL: "https://insights-cardapio-default-rtdb.firebaseio.com",
@@ -652,10 +652,10 @@ function user(name, email, role, unit, active, lastAccess) {
 }
 
 function normalizeUserRecord(item, fallbackUnit = null) {
-  const role = normalizeRole(item) || item.role || item.cargo || "Usuário comum";
+  const role = normalizeRole(item);
   const unitName = item.unidadeNome || item.unit || item.unidade || fallbackUnit?.nome || "Matriz";
   const unitId = item.unidadeId || item.unitId || fallbackUnit?.id || "";
-  const isFuncionario = item.funcionario !== false && role !== "Usuário comum";
+  const isFuncionario = item.funcionario !== false && role !== "Usuário";
   return {
     id: item.id || item.uid || slugify(item.email || item.nome || `${role}_${Date.now()}`),
     name: item.nome || item.name || item.email || "Usuário",
@@ -672,8 +672,8 @@ function normalizeUserRecord(item, fallbackUnit = null) {
     joinedAt: Number(item.dataAdmissao || item.dataRegistro || 0),
     shift: item.turno || item.shift || "Não informado",
     funcionario: isFuncionario,
-    horario: item.horario || (role === "Cozinheiro" ? "18:00-06:00" : "07:00-17:00"),
-    plantao: item.plantao || (role === "Cozinheiro" ? "Plantão A" : "Plantão B"),
+    horario: item.horario || item.turno || "",
+    plantao: item.plantao || "",
     permissions: { ...buildUserPermissions(role), ...(item.permissions || {}), ...(item.permissoes || {}) },
     unitAccess: { ...(unitId ? { [unitId]: true } : {}), ...(item.unitAccess || item.unidadesAcesso || {}) },
     deleted: item.excluido === true || item.deleted === true,
@@ -1348,29 +1348,21 @@ function currentAuthUser() {
   }
 }
 
-async function createAuthUserWithoutChangingSession(email, password) {
+async function callAccountFunction(name, data) {
   await initFirebase();
-  const appName = `employeeCreator_${Date.now()}`;
-  const secondaryApp = firebase.initializeApp(firebaseConfig, appName);
-  let createdUser = null;
-  try {
-    const result = await secondaryApp.auth().createUserWithEmailAndPassword(email, password);
-    createdUser = result.user;
-    return {
-      uid: createdUser.uid,
-      async complete() {
-        await secondaryApp.auth().signOut();
-        await secondaryApp.delete();
-      },
-      async rollback() {
-        await createdUser.delete();
-        await secondaryApp.delete();
-      }
-    };
-  } catch (error) {
-    await secondaryApp.delete().catch(() => {});
-    throw error;
+  const user = currentAuthUser();
+  if (!user) throw new Error("Entre novamente para continuar.");
+  const token = await user.getIdToken();
+  const response = await fetch(`https://us-central1-${firebaseConfig.projectId}.cloudfunctions.net/${name}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ data })
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload.result) {
+    throw new Error(payload.error?.message || "Não foi possível confirmar a operação de conta.");
   }
+  return payload.result;
 }
 
 async function saveEmployeeForm(form) {
@@ -1385,12 +1377,18 @@ async function saveEmployeeForm(form) {
   if (!existing && currentData.users.some((item) => item.email.toLowerCase() === email)) throw new Error("Já existe uma conta com este e-mail.");
 
   let uid = existing?.id;
-  let authCreation = null;
   if (!uid) {
     if (isDemoMode()) uid = `demo_user_${Date.now()}`;
     else {
-      authCreation = await createAuthUserWithoutChangingSession(email, String(data.get("password") || ""));
-      uid = authCreation.uid;
+      form.dataset.operationId ||= crypto.randomUUID();
+      ({ uid } = await callAccountFunction("createManagedAccount", {
+        operationId: form.dataset.operationId, empresaId: currentEmpresaId,
+        nome: name, email, senha: String(data.get("password") || ""), cargo: role,
+        unidadeId: unit.id, telefone: String(data.get("phone") || "").trim(),
+        setor: String(data.get("sector") || "").trim() || "Não informado",
+        turno: String(data.get("shift") || ""), horario: String(data.get("schedule") || ""),
+        plantao: String(data.get("plantao") || "")
+      }));
     }
   }
   const employee = {
@@ -1416,23 +1414,18 @@ async function saveEmployeeForm(form) {
     lastAccess: existing?.lastAccess || "Nunca acessou",
     lastAccessAt: existing?.lastAccessAt || 0
   };
-  try {
-    if (!isDemoMode()) await saveUserToFirebase(employee);
-    if (authCreation) await authCreation.complete();
-  } catch (error) {
-    if (authCreation) await authCreation.rollback().catch(() => {});
-    throw error;
-  }
+  if (existing && !isDemoMode()) await saveUserToFirebase(employee);
   if (existing) Object.assign(existing, employee);
-  else currentData.users.unshift(employee);
+  else if (!currentData.users.some(item => item.id === uid)) currentData.users.unshift(employee);
   selectedRows.usuarios = uid;
-  await logUserAudit(existing ? "USUARIO_EDITADO" : "USUARIO_CRIADO", employee, existing ? "Dados profissionais e permissões foram atualizados" : "Conta de funcionário criada no painel web");
+  if (existing) await logUserAudit("USUARIO_EDITADO", employee, "Dados profissionais e permissões foram atualizados");
   closeEmployeeModal();
   render();
   showToast(existing ? "Funcionário atualizado." : "Funcionário criado e pronto para acessar.");
 }
 
 async function createUserFromPrompt() {
+  if (!isDemoMode()) return openEmployeeModal();
   const name = window.prompt("Nome do funcionário", "");
   if (name === null) return;
   const email = window.prompt("E-mail", "");
@@ -1788,10 +1781,53 @@ function pageAllowed(page) {
   return page === 'dashboard' || (keys[page] || []).some(key => MenuGestorAccess.allowed(currentAccessProfile,key));
 }
 
+function headerAlerts() {
+  const alerts = [];
+  const stock = pageAllowed("produtos") ? currentData.products.filter(productNeedsPurchase).length : 0;
+  if (stock) alerts.push({ page: "produtos", label: "Itens de estoque que precisam de compra", count: stock });
+  const open = ["PENDENTE_APROVACAO", "APROVADA", "EM_PREPARO"];
+  const requests = pageAllowed("solicitacoes")
+    ? currentData.mealRequests.filter((request) => open.includes(request.status)).length : 0;
+  if (requests) alerts.push({ page: "solicitacoes", label: "Solicitações de refeição em aberto", count: requests });
+  return alerts;
+}
+
 function updateHeader() {
   headerCompany.textContent = currentPage === "usuarios" ? "Usuários" : currentData.company;
   headerSource.textContent = currentPage === "usuarios" ? "" : currentData.sourceLabel;
+  const badge = document.getElementById("headerAlertCount");
+  if (badge) {
+    const count = headerAlerts().reduce((total, alert) => total + alert.count, 0);
+    badge.textContent = count;
+    badge.classList.toggle("hidden", !count);
+    document.getElementById("headerNotifications").setAttribute("aria-label",
+      count ? `Notificações operacionais: ${count}` : "Notificações");
+  }
 }
+
+function openHeaderDialog(kind) {
+  const dialog = document.getElementById("headerDialog");
+  const title = document.getElementById("headerDialogTitle");
+  const content = document.getElementById("headerDialogContent");
+  if (kind === "notifications") {
+    title.textContent = "Notificações operacionais";
+    const alerts = headerAlerts();
+    content.innerHTML = alerts.length
+      ? `<ul>${alerts.map(({ page, label, count }) => `<li><a href="#${page}">${label} (${count})</a></li>`).join("")}</ul>`
+      : "<p>Você não tem pendências operacionais no painel.</p>";
+  } else {
+    title.textContent = "Ajuda";
+    content.innerHTML = "<p>Use o menu para abrir os módulos disponíveis para seu perfil. Se um módulo estiver indisponível, confira suas permissões com o administrador da empresa.</p>"
+      + "<p>Para atualizar os indicadores, abra o Dashboard e toque em Atualizar.</p>";
+  }
+  dialog.showModal();
+}
+
+document.getElementById("headerNotifications")?.addEventListener("click", () => openHeaderDialog("notifications"));
+document.getElementById("headerHelp")?.addEventListener("click", () => openHeaderDialog("help"));
+document.getElementById("headerDialogContent")?.addEventListener("click", (event) => {
+  if (event.target.closest("a")) document.getElementById("headerDialog").close();
+});
 
 function menuId(item, index = 0) {
   return item?.id || `${item?.dataIso || item?.data || "menu"}_${slugify(item?.turno || "turno")}_${index}`;
@@ -1805,18 +1841,26 @@ function normalizeTurno(value) {
 }
 
 function normalizeHorario(value) {
-  const text = String(value || "").trim().toUpperCase();
-  if (text.includes("5X2") || text.includes("07") || text.includes("7-17")) return "07:00-17:00";
-  if (text.includes("NOITE") || text.includes("18")) return "18:00-06:00";
-  if (text.includes("MAN") || text.includes("06")) return "06:00-18:00";
-  return text || "06:00-18:00";
+  const label = slugify(value);
+  if (/^(?:5x2|0?7_17|0?7_00_17_00)$/.test(label)) return "07:00-17:00";
+  if (/^(?:noite|noturno|18_0?6|18_00_0?6_00)$/.test(label)) return "18:00-06:00";
+  if (/^(?:manha|diurno|0?6_18|0?6_00_18_00)$/.test(label) || !String(value || "").trim()) return "06:00-18:00";
+  return "";
 }
 
 function normalizePlantao(value) {
-  const text = String(value || "").toUpperCase();
-  if (text.includes("A")) return "A";
-  if (text.includes("B")) return "B";
-  return "";
+  return slugify(value).match(/^(?:plantao_)?([ab])$/)?.[1].toUpperCase() || "";
+}
+
+function plantaoOnDate(date, reference) {
+  const plantao = normalizePlantao(reference?.plantao);
+  const referenceDate = parsePtDate(reference?.data);
+  if (plantao && !Number.isNaN(referenceDate.getTime())) {
+    const dayNumber = (value) => Date.UTC(value.getFullYear(), value.getMonth(), value.getDate()) / 86_400_000;
+    return (dayNumber(date) - dayNumber(referenceDate)) % 2 === 0 ? plantao : (plantao === "A" ? "B" : "A");
+  }
+  const weekday = date.getDay();
+  return weekday === 0 ? "" : (weekday % 2 ? "A" : "B");
 }
 
 function parsePtDate(value) {
@@ -1855,26 +1899,28 @@ function isMenuInSevenDayWindow(menu) {
 }
 
 function canUserSeeMenu(userData, menu) {
-  if (!userData?.active || userData.funcionario === false || userData.role === "Usuário comum") return false;
-  if (menu?.unidadeId && userData.unidadeId && menu.unidadeId !== userData.unidadeId) return false;
-  if (menu?.unidadeNome && userData.unit && menu.unidadeNome !== "Todas" && menu.unidadeNome !== userData.unit) return false;
+  if (!userData?.active || userData.deleted || userData.funcionario === false
+      || ["Usuário", "Usuário comum"].includes(userData.role)) return false;
+  const gestor = ["Gerente", "Administrador"].includes(userData.role);
+  const unit = menu?.unidadeId;
+  if (!gestor && unit && unit !== "todas"
+      && unit !== userData.unitId && unit !== userData.unidadeId && userData.unitAccess?.[unit] !== true) return false;
+  if (!gestor && !unit && menu?.unidadeNome && menu.unidadeNome !== "Todas" && menu.unidadeNome !== userData.unit) return false;
 
   const turno = normalizeTurno(menu?.turno);
+  if (gestor) return isMenuInSevenDayWindow(menu);
+  if (!userData.horario) return false;
   const horario = normalizeHorario(userData.horario);
   const turnoOk = (horario === "18:00-06:00" && turno === "NOITE")
     || ((horario === "06:00-18:00" || horario === "07:00-17:00") && turno === "TARDE");
   if (!turnoOk) return false;
 
-  if (horario === "07:00-17:00") {
-    const day = parsePtDate(menu?.dataIso || menu?.data).getDay();
-    return day >= 1 && day <= 5 && isMenuInSevenDayWindow(menu);
-  }
+  const date = parsePtDate(menu?.dataIso || menu?.data);
+  if (Number.isNaN(date.getTime()) || !isMenuInSevenDayWindow(menu)) return false;
+  if (horario === "07:00-17:00") return date.getDay() >= 1 && date.getDay() <= 5;
 
   const plantao = normalizePlantao(userData.plantao);
-  if (!plantao) return isMenuInSevenDayWindow(menu);
-  const day = parsePtDate(menu?.dataIso || menu?.data).getDay();
-  const expected = day % 2 === 0 ? "B" : "A";
-  return plantao === expected && isMenuInSevenDayWindow(menu);
+  return !plantao || plantao === plantaoOnDate(date, currentData.settings?.plantaoReferencia);
 }
 
 function getFilteredMenus() {
@@ -1891,25 +1937,21 @@ function getFilteredMenus() {
 }
 
 function getMenuReach(menu) {
-  if (!menu) return { users: [], topics: [] };
+  if (!menu) return { users: [] };
   const filters = dashboardFilters.cardapios;
   const users = currentData.users.filter((userData) => {
-    if (filters.unidade !== "todas" && userData.unidadeId && userData.unidadeId !== filters.unidade) return false;
-    if (filters.unidade !== "todas" && !userData.unidadeId) {
+    const unitId = userData.unitId || userData.unidadeId;
+    if (filters.unidade !== "todas" && unitId && unitId !== filters.unidade
+        && userData.unitAccess?.[filters.unidade] !== true) return false;
+    if (filters.unidade !== "todas" && !unitId) {
       const unit = currentData.units.find((item) => item.id === filters.unidade);
       if (unit && userData.unit !== unit.nome) return false;
     }
     if (filters.cargo !== "todos" && userData.role !== filters.cargo) return false;
-    return canUserSeeMenu(userData, menu);
+    return userData.permissions?.notificacoes !== false
+      && userData.permissions?.cardapios !== false && canUserSeeMenu(userData, menu);
   });
-  const empresaTopic = `empresa_${slugify(currentEmpresaId)}`;
-  const unitTopic = menu.unidadeId || filters.unidade;
-  const topics = [
-    unitTopic && unitTopic !== "todas" ? `${empresaTopic}_unidade_${slugify(unitTopic)}` : `${empresaTopic}_todos`,
-    `${empresaTopic}_turno_${slugify(normalizeTurno(menu.turno))}`
-  ];
-  if (filters.cargo !== "todos") topics.push(`${empresaTopic}_cargo_${slugify(filters.cargo)}`);
-  return { users, topics: Array.from(new Set(topics)) };
+  return { users };
 }
 
 function daysUntil(value) {
@@ -2023,7 +2065,7 @@ function menuPlannerForm(menu) {
         <input name="dataIso" type="date" value="${escapeHtml(menuField(menu, "dataIso", dateIsoFromToday(0)))}">
       </label>
       <label>Unidade
-        <select name="unidadeId">${unitOptions}</select>
+        <select name="unidadeId"><option value="">Todas as unidades</option>${unitOptions}</select>
       </label>
       <label>Refeição
         <select name="turno">
@@ -2874,7 +2916,6 @@ function renderCardapios() {
         ["Refeições previstas", estimate.total],
         ["Origem da demanda", estimate.origem],
         ["Funcionários no alcance", selectedReach.users.length],
-        ["Tópicos preparados", selectedReach.topics.join(", ") || "Sem tópico"],
         ["Status", selected.status || "Sem registro"]
       ], ["Editar", "Duplicar", "Publicar"])}
     </section>
@@ -2887,7 +2928,7 @@ function renderCardapios() {
         return `<tr class="${isSelected("cardapioRotativo", id, index) ? "selected" : ""}" data-row-type="cardapioRotativo" data-row-id="${escapeHtml(id)}"><td>${escapeHtml(item.proxima || "-")}</td><td><strong>${escapeHtml(item.data || "-")}</strong></td><td>${escapeHtml(item.proteina || "-")}</td><td>${escapeHtml(item.proteinaPaciente || "-")}</td><td>${escapeHtml(item.guarnicao || "-")}</td><td>${escapeHtml(item.guarnicaoPaciente || item.guarnicao || "-")}</td><td>${escapeHtml(item.salada || "-")}</td><td>${escapeHtml(item.sobremesaLocal || "-")}</td><td>${escapeHtml(item.sobremesaJacira || "-")}</td><td><div class="row-actions"><button class="small-action" type="button" data-apply-rotation="${escapeHtml(id)}">Aplicar</button><button class="icon-menu" type="button" data-edit-rotation="${escapeHtml(id)}" aria-label="Editar linha rotativa">⋮</button></div></td></tr>`;
       })
     ) : emptyState("Rotativo vazio", "Cadastre a primeira combinação para reutilizá-la no planejamento."), '<button class="secondary-button" type="button" data-action="nova-rotacao">Nova linha</button>')}
-    ${panel("Prévia de notificação", "Funcionários que receberiam aviso ao publicar este cardápio", `
+    ${panel("Prévia de notificação", "Funcionários elegíveis pelos filtros, escala e permissões", `
       <div class="notification-preview">
         ${selectedReach.users.slice(0, 8).map((item) => entity(item.name, `${item.role} · ${item.unit} · ${item.horario || "sem turno"}`, initials(item.name))).join("") || '<p class="muted">Nenhum funcionário ativo combina com os filtros atuais.</p>'}
       </div>
@@ -4670,7 +4711,7 @@ function userManagementPanel(selected, activities) {
           <button class="users-block-button" type="button" data-action="${selected.deleted ? "cancelar-exclusao" : selected.active ? "bloquear-usuario" : "reativar-usuario"}" ${isSelf ? "disabled" : ""}><i data-lucide="${selected.active ? "lock-keyhole" : "lock-keyhole-open"}"></i>${selected.deleted ? "Cancelar exclusão" : selected.active ? "Bloquear usuário" : "Reativar usuário"}</button>
           <button class="users-reset-button" type="button" data-action="redefinir-senha"><i data-lucide="key-round"></i>Redefinir senha</button>
         </div>
-        <button class="users-delete-link" type="button" data-action="excluir-usuario" ${isSelf || selected.deleted ? "disabled" : ""}>Excluir conta e acesso</button>
+        <button class="users-delete-link" type="button" data-action="excluir-usuario" ${isSelf ? "disabled" : ""}>Excluir conta e acesso</button>
       </div>
 
       <details class="user-drawer-activity"><summary>Atividade recente <span>${activities.length}</span></summary>${activities.length ? activities.map(userActivityItem).join("") : '<p class="muted">Nenhuma atividade registrada.</p>'}</details>
@@ -5077,13 +5118,13 @@ function toggle(title, subtitle, on) {
 }
 
 function normalizeRole(userData) {
-  const raw = String(userData.cargo || userData.tipo || userData.papel || "").trim().toUpperCase();
-  if (raw.includes("ADMIN") || raw.includes("GERENTE")) return "Administrador";
-  if (raw.includes("TECNICA") || raw.includes("TÉCNICA")) return "Técnica";
-  if (raw.includes("ESTOQUISTA")) return "Estoquista";
-  if (raw.includes("COZIN")) return "Cozinheiro";
-  if (raw.includes("AUXILIAR")) return "Auxiliar";
-  return "Usuário comum";
+  const label = slugify(userData.cargo || userData.role || userData.tipo || userData.papel);
+  const aliases = {
+    admin: "Gerente", administrador: "Gerente", tecnica: "Técnica em Nutrição",
+    lider_cozinha: "Líder de Cozinha", auxiliar: "Auxiliar de Cozinha",
+    usuario_comum: "Usuário"
+  };
+  return employeeRoles.find((role) => slugify(role) === label) || (Object.hasOwn(aliases, label) ? aliases[label] : "Usuário");
 }
 
 function formatLastAccess(userData) {
@@ -5998,26 +6039,18 @@ async function deleteSelectedUser() {
     return;
   }
 
-  selected.active = false;
-  selected.deleted = true;
-  selected.deletionRequestedAt = Date.now();
   if (!isDemoMode()) {
-    await saveUserToFirebase(selected);
-    const request = {
-      uid: selected.id,
-      email: selected.email,
-      nome: selected.name,
-      empresaId: currentEmpresaId,
-      status: "PENDENTE_ADMIN_SDK",
-      solicitadoPor: currentAuthUser()?.uid || "",
-      solicitadoEm: selected.deletionRequestedAt
-    };
-    await firebase.database().ref(`empresas/${currentEmpresaId}/solicitacoesExclusao/${selected.id}`).set(request);
-    currentData.deletionRequests = [request, ...(currentData.deletionRequests || []).filter((item) => item.uid !== selected.id)];
+    await callAccountFunction("deleteManagedAccount", { uid: selected.id, empresaId: currentEmpresaId });
+    currentData.users = currentData.users.filter(item => item.id !== selected.id);
+    selectedRows.usuarios = null;
+  } else {
+    selected.active = false;
+    selected.deleted = true;
+    selected.deletionRequestedAt = Date.now();
   }
-  await logUserAudit("EXCLUSAO_SOLICITADA", selected, "Acesso revogado e remoção definitiva do Firebase Auth solicitada");
   render();
-  showToast("Acesso revogado. A exclusão definitiva ficou pendente para o servidor seguro.");
+  showToast(isDemoMode() ? "Conta removida no modo demonstração." : "Conta excluída do Firebase.");
+
 }
 
 async function cancelSelectedUserDeletion() {
@@ -6149,50 +6182,37 @@ function menuFirebasePayload(menu, extra = {}) {
   };
 }
 
+async function writeMenuPlan(menu, payload) {
+  const turno = normalizeTurno(menu.turno) === "NOITE" ? "noite" : "tarde";
+  const ref = firebase.database().ref(`empresas/${currentEmpresaId}/cardapios/${menu.dataIso}`);
+  const unit = (value) => value === "todas" ? "" : (value || "");
+  const result = await ref.transaction((day) => {
+    const existing = day?.[turno];
+    if (existing && unit(existing.unidadeId ?? day.unidadeId) !== unit(payload.unidadeId)) return;
+    return { ...day, [turno]: payload };
+  }, undefined, false);
+  if (!result.committed) throw new Error("Outra unidade já tem um cardápio para esta data e refeição.");
+}
+
 async function publishMenu() {
   const menu = selectedMenu();
   if (!menu) return;
-  menu.status = "Aprovado";
-  const reach = getMenuReach(menu);
   const notificationsEnabled = currentData.settings?.notificacoes?.cardapioPublicado !== false;
-
-  if (currentEmpresaId !== "demo_empresa") {
-    if (notificationsEnabled) {
-      const notificationRef = firebase.database().ref(`empresas/${currentEmpresaId}/notifications/cardapioWeb`).push();
-      const payload = {
-        tipo: "cardapio_alterado",
-        status: "pendente_envio",
-        criadoEm: Date.now(),
-        criadoPor: firebase.auth().currentUser?.uid || "web",
-        cardapioId: menu.id || "",
-        data: menu.dataIso || menu.data || "",
-        turno: menu.turno || "",
-        unidadeId: menu.unidadeId || dashboardFilters.cardapios.unidade || "todas",
-        unidadeNome: menu.unidadeNome || "Todas",
-        titulo: "Cardápio atualizado",
-        mensagem: `${menu.prato || "Cardápio"} disponível para ${menu.turno || "o turno"}.`,
-        destinatarios: reach.users.map((item) => item.id).filter(Boolean),
-        topicos: reach.topics
-      };
-      await notificationRef.set(payload);
-    }
-
-    if (menu.dataIso) {
-      const turnoKey = normalizeTurno(menu.turno) === "NOITE" ? "noite" : "tarde";
-      await firebase.database()
-        .ref(`empresas/${currentEmpresaId}/cardapios/${menu.dataIso}/${turnoKey}`)
-        .set(menuFirebasePayload(menu, {
-          status: "Aprovado",
-          publicadoEm: Date.now(),
-          atualizadoEm: Date.now()
-        }));
-    }
+  if (!isDemoMode()) {
+    if (!menu.dataIso) throw new Error("Selecione a data do cardápio.");
+    await writeMenuPlan(menu, menuFirebasePayload(menu, {
+      status: "Aprovado",
+      unidadeId: menu.unidadeId || "",
+      publicadoEm: firebase.database.ServerValue.TIMESTAMP,
+      atualizadoEm: Date.now()
+    }));
   }
-
+  menu.status = "Aprovado";
   render();
-  showToast(notificationsEnabled
-    ? `Cardápio publicado. Aviso registrado para ${reach.users.length} funcionário(s) e aguardando o serviço de envio.`
-    : "Cardápio publicado sem gerar notificação, conforme a configuração da empresa.");
+  showToast(notificationsEnabled && !isDemoMode()
+    ? "Cardápio publicado. O serviço de notificações avisará os destinatários elegíveis."
+    : "Cardápio publicado.");
+
 }
 
 async function saveMenuPlan() {
@@ -6200,11 +6220,12 @@ async function saveMenuPlan() {
   const menu = selectedMenu();
   if (!form || !menu) return;
   const formData = new FormData(form);
-  const unit = currentData.units.find((item) => item.id === formData.get("unidadeId")) || currentData.units[0];
+  const unit = currentData.units.find((item) => item.id === formData.get("unidadeId"));
   if (!String(formData.get("prato") || "").trim() || !String(formData.get("guarnicao") || "").trim()) {
     throw new Error("Informe ao menos a proteína do colaborador e a guarnição.");
   }
-  Object.assign(menu, {
+  const draft = {
+    ...menu,
     dataIso: formData.get("dataIso") || menu.dataIso || dateIsoFromToday(0),
     data: formatDatePt(formData.get("dataIso") || menu.dataIso || dateIsoFromToday(0)),
     unidadeId: unit?.id || "",
@@ -6222,17 +6243,13 @@ async function saveMenuPlan() {
     fichaTecnicaId: formData.get("fichaTecnicaId") || "",
     alergenicos: String(formData.get("alergenicos") || "").split(",").map((item) => item.trim()).filter(Boolean),
     atualizadoEm: Date.now()
-  });
+  };
 
-  if (currentEmpresaId !== "demo_empresa") {
-    const turnoKey = normalizeTurno(menu.turno) === "NOITE" ? "noite" : "tarde";
-    const payload = menuFirebasePayload(menu, {
-      atualizadoEm: menu.atualizadoEm
-    });
-    await firebase.database()
-      .ref(`empresas/${currentEmpresaId}/cardapios/${menu.dataIso}/${turnoKey}`)
-      .set(payload);
+  if (!isDemoMode()) {
+    await writeMenuPlan(draft, menuFirebasePayload(draft));
   }
+
+  Object.assign(menu, draft);
 
   render();
   showToast("Planejamento do cardápio salvo.");
@@ -7459,20 +7476,6 @@ async function saveMealRequestForm(form) {
   }
   if (ref) {
     await ref.set(request);
-    const eventRef = firebase.database().ref(`notificacoesSolicitacoesRefeicao/${currentEmpresaId}`).push();
-    await eventRef.set({
-      id: eventRef.key,
-      solicitacaoId: id,
-      empresaId: currentEmpresaId,
-      unidadeId: request.unidadeId,
-      setorId: request.setorId,
-      plantao: request.plantao,
-      refeicao: request.refeicao,
-      status: request.status,
-      criadoPor: currentAuthUser()?.uid || "admin_web",
-      criadoEm: now,
-      processada: false
-    });
   }
   currentData.mealRequests = [request, ...(currentData.mealRequests || [])];
   selectedRows.solicitacoes = id;
@@ -7528,20 +7531,6 @@ async function updateMealRequestStatus(nextStatus) {
     const base = firebase.database().ref(`solicitacoesRefeicaoEmpresas/${currentEmpresaId}/${request.id}`);
     await base.update(updates);
     await base.child("historico").push().set({ status: nextStatus, responsavelUid: currentAuthUser()?.uid || "admin_web", responsavelNome: currentAdminLabel(), criadoEm: now });
-    const eventRef = firebase.database().ref(`notificacoesSolicitacoesRefeicao/${currentEmpresaId}`).push();
-    await eventRef.set({
-      id: eventRef.key,
-      solicitacaoId: request.id,
-      empresaId: currentEmpresaId,
-      unidadeId: request.unidadeId,
-      setorId: request.setorId,
-      plantao: request.plantao,
-      refeicao: request.refeicao,
-      status: nextStatus,
-      criadoPor: currentAuthUser()?.uid || "admin_web",
-      criadoEm: now,
-      processada: false
-    });
   }
   await logUserAudit("SOLICITACAO_REFEICAO_STATUS", { id: request.id, name: request.protocolo }, `Status operacional alterado para ${meta.label}`);
   render();

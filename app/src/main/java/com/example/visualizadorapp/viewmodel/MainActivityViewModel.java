@@ -37,7 +37,7 @@ public class MainActivityViewModel extends AndroidViewModel {
 
     public MainActivityViewModel(@NonNull Application application) {
         super(application);
-        db = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/");
+        db = FirebaseDatabase.getInstance();
     }
 
     public void carregarDadosUsuario(String uid) {

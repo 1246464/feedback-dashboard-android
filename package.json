@@ -2,9 +2,9 @@
   "name": "menugestor-firebase-rules",
   "private": true,
   "scripts": {
-    "test:rules": "npx --yes firebase-tools@15.28.1 emulators:exec --only database --project demo-menugestor-rules \"node --test --test-concurrency=1 tests/firebase-rules.test.mjs tests/security-stage1.test.mjs tests/security-stage2.test.mjs\"",
+    "test:rules": "npx --yes firebase-tools@15.28.1 emulators:exec --only database --project demo-menugestor-rules \"node --test --test-concurrency=1 tests/firebase-rules.test.mjs tests/security-stage1.test.mjs tests/security-stage2.test.mjs tests/managed-accounts-rules.test.mjs\"",
     "test:access": "node --test tests/access-policy.test.cjs",
-    "test:realtime": "node --test tests/realtime-sync.test.cjs tests/realtime-dom.test.cjs",
+    "test:realtime": "node --test tests/realtime-sync.test.cjs tests/realtime-dom.test.cjs tests/menu-save.test.cjs",
     "test:planning": "node --test tests/operational-planning.test.cjs",
     "test:censo": "node --test tests/censo-planilha.test.cjs",
     "sync:censo": "node scripts/sincronizar-censo-google-sheets.js"

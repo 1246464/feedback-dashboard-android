@@ -63,7 +63,7 @@ public class CardapioSemanalActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_cardapio_semanal);
 
-        database = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/").getReference();
+        database = FirebaseDatabase.getInstance().getReference();
         tarefaViewModel = new ViewModelProvider(this).get(GestaoPreparoViewModel.class);
         EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
             empresaIdAtual = EmpresaContext.normalizarEmpresaId(empresaId);
@@ -231,6 +231,7 @@ public class CardapioSemanalActivity extends AppCompatActivity {
                 tarde.put("acompanhamento", acompanhamento);
                 tarde.put("salada", salada);
                 tarde.put("sobremesa", sobremesa);
+                tarde.put("publicadoEm", com.google.firebase.database.ServerValue.TIMESTAMP);
                 empresaNode(FirebaseConstants.NODE_CARDAPIOS).child(datasProximos7Dias[i]).child("tarde").setValue(tarde);
             }
 
@@ -241,6 +242,7 @@ public class CardapioSemanalActivity extends AppCompatActivity {
                 noite.put("acompanhamento", acompanhamentoN);
                 noite.put("salada", saladaN);
                 noite.put("sobremesa", sobremesaN);
+                noite.put("publicadoEm", com.google.firebase.database.ServerValue.TIMESTAMP);
                 empresaNode(FirebaseConstants.NODE_CARDAPIOS).child(datasProximos7Dias[i]).child("noite").setValue(noite);
             }
             diasSalvos++;

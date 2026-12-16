@@ -17,7 +17,6 @@ import com.example.visualizadorapp.model.Ingrediente;
 import com.example.visualizadorapp.model.PassagemTurno;
 import com.example.visualizadorapp.repository.CardapioTurnoRepository;
 import com.example.visualizadorapp.repository.FuncionarioRepository;
-import com.example.visualizadorapp.utils.NotificationHelper;
 import com.example.visualizadorapp.viewmodel.CardapiosViewModel;
 import com.example.visualizadorapp.viewmodel.CardapiosViewModelFactory;
 import com.example.visualizadorapp.viewmodel.GestaoPreparoViewModel;
@@ -261,8 +260,6 @@ public class DashboardPreparoActivity extends AppCompatActivity {
                 return;
             }
             
-            NotificationHelper.notificarNovoCardapio(this, 
-                "✅ Cardápio disponível para seu horário e plantão!");
             
             StringBuilder resumo = new StringBuilder();
             resumo.append("📋 CARDÁPIOS VISÍVEIS PARA SEU TURNO\n\n");

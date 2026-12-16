@@ -5587,3 +5587,19 @@ img.brand-symbol {
   border-radius: 9px;
   background: transparent;
 }
+
+.header-dialog {
+  width: min(440px, calc(100% - 32px));
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--panel);
+}
+
+.header-dialog::backdrop { background: rgb(15 23 42 / 45%); }
+.header-dialog-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.header-dialog h2 { margin: 0; font-size: 1.1rem; }
+.header-dialog button { padding: 6px 12px; }
+.header-dialog li + li { margin-top: 8px; }
+#headerAlertCount.hidden { display: none; }

@@ -61,8 +61,8 @@
           <button type="submit">Entrar</button>
         </form>
         <a class="mobile-login-link" href="./acesso.html" aria-label="Entrar na conta"><i data-lucide="log-in"></i><span>Entrar</span></a>
-        <button class="notification-button" type="button" aria-label="Notificações"><i data-lucide="bell"></i><span>3</span></button>
-        <button class="help-button" type="button" aria-label="Ajuda"><i data-lucide="circle-help"></i><span>Ajuda</span></button>
+        <button class="notification-button" type="button" aria-label="Notificações" aria-haspopup="dialog" id="headerNotifications"><i data-lucide="bell"></i><span id="headerAlertCount" class="hidden"></span></button>
+        <button class="help-button" type="button" aria-label="Ajuda" aria-haspopup="dialog" id="headerHelp"><i data-lucide="circle-help"></i><span>Ajuda</span></button>
         <div class="admin-chip">
           <span id="adminAvatar">AD</span>
           <div>
@@ -76,6 +76,14 @@
 
     <main id="dashboardRoot" class="dashboard-main" tabindex="-1"></main>
   </div>
+
+  <dialog id="headerDialog" class="header-dialog" aria-labelledby="headerDialogTitle">
+    <div class="header-dialog-top">
+      <h2 id="headerDialogTitle"></h2>
+      <form method="dialog"><button type="submit">Fechar</button></form>
+    </div>
+    <div id="headerDialogContent"></div>
+  </dialog>
 
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>

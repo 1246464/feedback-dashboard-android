@@ -31,7 +31,7 @@ const portalCodeInput = document.querySelector("#portalCodeInput");
 const downloadPortalData = document.querySelector("#downloadPortalData");
 const portalLogout = document.querySelector("#portalLogout");
 
-const firebaseConfig = {
+const firebaseConfig = window.MENUGESTOR_CONFIG?.firebase || {
   apiKey: "AIzaSyDXZImk3GSK6nFfrxddpTbdacdjITrKFj0",
   authDomain: "insights-cardapio.firebaseapp.com",
   databaseURL: "https://insights-cardapio-default-rtdb.firebaseio.com",

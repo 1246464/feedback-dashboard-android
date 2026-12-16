@@ -46,17 +46,15 @@ public class FiltroVisibilidadeCardapio {
         }
         if (!turnoOK) return false;
 
-        if (horarioNormalizado.equals(HORARIO_5X2)) {
-            int diaSemana = getDiaSemana(dataCardapio);
-            return diaSemana >= 1 && diaSemana <= 5;
-        } else {
-            if (plantaoUsuario != null && dataRef != null && plantaoRef != null) {
-                String plantaoNoDia = calcularPlantaoNaData(dataRef, plantaoRef, dataCardapio);
-                String plantaoNormalizado = normalizarPlantao(plantaoUsuario);
-                return eDiaDoPlantao(plantaoNormalizado, plantaoNoDia);
-            }
+        String plantao = normalizarPlantao(plantaoUsuario);
+        if (HORARIO_5X2.equals(horarioNormalizado) || plantao == null) {
+            return podeVerCardapio(horarioUsuario, turnoCardapio, dataCardapio,
+                    obterDiasTrabalho(horarioUsuario, plantaoUsuario));
         }
-        return false;
+        String plantaoNoDia = calcularPlantaoNaData(dataRef, plantaoRef, dataCardapio);
+        if (plantaoNoDia != null) return plantao.equals(plantaoNoDia);
+        return podeVerCardapio(horarioUsuario, turnoCardapio, dataCardapio,
+                obterDiasTrabalho(horarioUsuario, plantaoUsuario));
     }
 
     /**
@@ -125,15 +123,7 @@ public class FiltroVisibilidadeCardapio {
     }
 
     public static String calcularPlantaoNaData(String dataRef, String plantaoRef, String dataAlvo) {
-        try {
-            SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
-            Date dRef = sdf.parse(dataRef);
-            Date dAlvo = sdf.parse(dataAlvo);
-            long diff = (dAlvo.getTime() - dRef.getTime()) / (1000L * 60 * 60 * 24);
-            boolean mesmo = (Math.abs(diff) % 2 == 0);
-            if (mesmo) return plantaoRef.toUpperCase();
-            return plantaoRef.toUpperCase().contains("A") ? "B" : "A";
-        } catch (Exception e) { return null; }
+        return PlantaoUtil.calcularPlantaoNaData(dataRef, plantaoRef, dataAlvo);
     }
 
     public static boolean eDiaDoPlantao(String pUser, String pHoje) {
@@ -199,8 +189,8 @@ public class FiltroVisibilidadeCardapio {
         // Remove prefixos comuns
         p = p.replace("PLANTÃO", "").replace("PLANTAO", "").trim();
 
-        if (p.equals("A") || p.contains("A")) return "A";
-        if (p.equals("B") || p.contains("B")) return "B";
+        if (p.equals("A")) return "A";
+        if (p.equals("B")) return "B";
 
         return null;
     }

@@ -72,7 +72,7 @@ public class ReservaActivity extends AppCompatActivity {
             setContentView(R.layout.activity_reserva);
 
             mAuth = FirebaseAuth.getInstance();
-            database = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/").getReference();
+            database = FirebaseDatabase.getInstance().getReference();
             dataHoje = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
 
             cardapioViewModel = new ViewModelProvider(this).get(CardapioViewModel.class);

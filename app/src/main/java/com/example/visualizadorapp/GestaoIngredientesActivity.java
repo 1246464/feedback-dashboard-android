@@ -20,7 +20,6 @@ import com.example.visualizadorapp.model.Ingrediente;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.ExcelExportHelper;
 import com.example.visualizadorapp.utils.FirebaseConstants;
-import com.example.visualizadorapp.utils.NotificationHelper;
 import com.example.visualizadorapp.utils.PadroesOperacionais;
 import com.example.visualizadorapp.viewmodel.IngredienteViewModel;
 import com.google.android.material.chip.ChipGroup;
@@ -564,7 +563,6 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
         ingrediente.setResponsavelVerificacao(getUsuarioAtual());
         viewModel.marcarComoFaltando(ingrediente);
         Toast.makeText(this, "⚠ Marcado como faltando", Toast.LENGTH_SHORT).show();
-        NotificationHelper.notificarIngredienteFaltando(this, ingrediente.getNomeIngrediente());
     }
     
     private void marcarComoParcial(Ingrediente ingrediente) {
@@ -667,7 +665,7 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
     }
 
     private DatabaseReference empresaNode(String node) {
-        return FirebaseDatabase.getInstance(FirebaseConstants.DATABASE_URL)
+        return FirebaseDatabase.getInstance()
                 .getReference(FirebaseConstants.NODE_EMPRESAS)
                 .child(EmpresaContext.normalizarEmpresaId(empresaIdAtual))
                 .child(node);

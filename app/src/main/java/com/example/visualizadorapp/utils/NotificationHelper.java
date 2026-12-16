@@ -105,6 +105,8 @@ public class NotificationHelper {
 
     /** Notifica nova reserva (para cozinheiro/copeiro). */
     public static void notificarNovaReserva(Context context, String nomeUsuario, String turno, String prato) {
+        if (!context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                .getBoolean("notificacoes_reservas", true)) return;
         enviarNotificacao(context, "🍽️ Nova Reserva - " + turno,
             nomeUsuario + " reservou: " + prato,
             new Intent(context, MainActivity.class),

@@ -16,7 +16,6 @@ import java.util.List;
 
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 /**
@@ -43,7 +42,7 @@ public class ComentariosViewModelTest {
     @Test
     public void estadoInicial_datasDisponiveisVazia() {
         try (MockedStatic<FirebaseDatabase> mockedStatic = Mockito.mockStatic(FirebaseDatabase.class)) {
-            mockedStatic.when(() -> FirebaseDatabase.getInstance(anyString()))
+            mockedStatic.when(FirebaseDatabase::getInstance)
                         .thenReturn(mockDatabase);
             ComentariosViewModel vm = new ComentariosViewModel();
             List<String> datas = vm.getDatasDisponiveis().getValue();
@@ -55,7 +54,7 @@ public class ComentariosViewModelTest {
     @Test
     public void estadoInicial_comentariosVazio() {
         try (MockedStatic<FirebaseDatabase> mockedStatic = Mockito.mockStatic(FirebaseDatabase.class)) {
-            mockedStatic.when(() -> FirebaseDatabase.getInstance(anyString()))
+            mockedStatic.when(FirebaseDatabase::getInstance)
                         .thenReturn(mockDatabase);
             ComentariosViewModel vm = new ComentariosViewModel();
             List<ComentariosViewModel.ComentarioItem> items = vm.getComentarios().getValue();
@@ -67,7 +66,7 @@ public class ComentariosViewModelTest {
     @Test
     public void estadoInicial_semDadosFalse() {
         try (MockedStatic<FirebaseDatabase> mockedStatic = Mockito.mockStatic(FirebaseDatabase.class)) {
-            mockedStatic.when(() -> FirebaseDatabase.getInstance(anyString()))
+            mockedStatic.when(FirebaseDatabase::getInstance)
                         .thenReturn(mockDatabase);
             ComentariosViewModel vm = new ComentariosViewModel();
             assertFalse(Boolean.TRUE.equals(vm.getSemDados().getValue()));
@@ -77,7 +76,7 @@ public class ComentariosViewModelTest {
     @Test
     public void estadoInicial_erroNull() {
         try (MockedStatic<FirebaseDatabase> mockedStatic = Mockito.mockStatic(FirebaseDatabase.class)) {
-            mockedStatic.when(() -> FirebaseDatabase.getInstance(anyString()))
+            mockedStatic.when(FirebaseDatabase::getInstance)
                         .thenReturn(mockDatabase);
             ComentariosViewModel vm = new ComentariosViewModel();
             assertNull(vm.getErro().getValue());
