@@ -1,7 +1,9 @@
 package com.example.visualizadorapp.database;
 
 import android.content.Context;
+import androidx.annotation.OptIn;
 import androidx.room.Database;
+import androidx.room.ExperimentalRoomApi;
 import androidx.room.Room;
 import androidx.room.RoomDatabase;
 import com.google.firebase.auth.FirebaseAuth;
@@ -68,6 +70,7 @@ public abstract class AppDatabase extends RoomDatabase {
     private static final int NUMBER_OF_THREADS = 4;
     public static final ExecutorService databaseWriteExecutor = Executors.newFixedThreadPool(NUMBER_OF_THREADS);
 
+    @OptIn(markerClass = ExperimentalRoomApi.class)
     public static synchronized AppDatabase getDatabase(Context context) {
         String databaseName = databaseNameForCurrentUser();
         // As tarefas pendentes continuam no cache da própria conta. O Room fecha a
