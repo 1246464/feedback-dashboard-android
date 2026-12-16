@@ -1,8 +1,9 @@
 import fs from 'node:fs';
+import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { before, beforeEach, after, test } from 'node:test';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { ref, set, get, update, remove, push } from 'firebase/database';
+import { ref, set, get, update, remove, push, runTransaction, serverTimestamp } from 'firebase/database';
 
 let env;
 const company = 'stage1_company';
@@ -179,4 +180,50 @@ test('dois clientes criam reservas independentes e acompanham mudança de status
   const after = await get(ref(secondClient, reservationPath));
   assert.equal(after.child(first.key).child('statusReserva').val(), 'CANCELADA');
   assert.equal(after.child(second.key).child('statusReserva').val(), 'ATIVA');
+});
+
+const stockSource = fs.readFileSync('site-menugestor/dashboard.js', 'utf8');
+const stockMath = vm.createContext({});
+vm.runInContext(stockSource.slice(stockSource.indexOf('function stockBalance('), stockSource.indexOf('async function saveStockMovement(')), stockMath);
+
+function recordStockMove(client, id, changes = {}) {
+  const context = { type: 'entrada', amount: 5, unit: 'unit_a', measure: 'kg',
+    company, key: 'arroz', uid: 'stock', responsible: 'Estoquista',
+    reason: 'Conferência', timestamp: serverTimestamp(), ...changes };
+  return runTransaction(ref(client, stockPath),
+    (item) => stockMath.applyStockMovement(item, id, context), { applyLocally: false });
+}
+
+test('duas movimentações concorrentes mantêm o saldo e os dois registros', async () => {
+  await env.withSecurityRulesDisabled(ctx => update(ref(ctx.database(), stockPath), { unidade:'kg' }));
+  const clientA = db('stock');
+  const clientB = env.authenticatedContext('stock', { email:'second@example.test' }).database();
+  const results = await Promise.all([
+    recordStockMove(clientA,'entradaA'),
+    recordStockMove(clientB,'entradaB')
+  ]);
+  assert.ok(results.every(result => result.committed));
+
+  const saved = (await get(ref(clientA, stockPath))).val();
+  assert.equal(saved.quantidadeNumero,20);
+  const movements = Object.values(saved.movimentos);
+  assert.equal(movements.length,2);
+  assert.deepEqual(movements.map(item => item.quantidadeAnterior).sort((a,b)=>a-b),[10,15]);
+  assert.ok(movements.every(item => item.quantidadeInformada === 5 && typeof item.timestamp === 'number'));
+
+  await recordStockMove(clientB,'entradaB');
+  assert.equal((await get(ref(clientA, stockPath))).val().quantidadeNumero,20);
+  await assertFails(set(ref(clientA,stockPath),{unidadeId:'unit_a',quantidadeNumero:1}));
+});
+
+test('estoque insuficiente e histórico inválido não alteram o saldo', async () => {
+  await env.withSecurityRulesDisabled(ctx => update(ref(ctx.database(), stockPath), { unidade:'kg' }));
+  const client = db('stock');
+  await get(ref(client,stockPath));
+  const insufficient = await recordStockMove(client,'excesso',{type:'saida',amount:11});
+  assert.equal(insufficient.committed,false);
+  await assertFails(recordStockMove(client,'invalido',{uid:'outra-pessoa'}));
+  const item = (await get(ref(client,stockPath))).val();
+  assert.equal(item.quantidadeNumero,10);
+  assert.equal(item.movimentos,undefined);
 });
