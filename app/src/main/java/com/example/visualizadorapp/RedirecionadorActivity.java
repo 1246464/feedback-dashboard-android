@@ -74,10 +74,8 @@ public class RedirecionadorActivity extends AppCompatActivity {
                     return;
                 }
                 if (!snapshot.exists()) {
-                    SessionManager.signOut(RedirecionadorActivity.this);
                     Toast.makeText(RedirecionadorActivity.this, "Perfil não encontrado.", Toast.LENGTH_SHORT).show();
-                    startActivity(new Intent(RedirecionadorActivity.this, LoginActivity.class));
-                    finish();
+                    SessionManager.signOutAndOpenLogin(RedirecionadorActivity.this);
                     return;
                 }
 
@@ -94,9 +92,7 @@ public class RedirecionadorActivity extends AppCompatActivity {
 
                 if (Boolean.FALSE.equals(ativo) || Boolean.TRUE.equals(snapshot.child("excluido").getValue(Boolean.class))) {
                     Toast.makeText(RedirecionadorActivity.this, "Acesso desativado. Procure o administrador.", Toast.LENGTH_LONG).show();
-                    SessionManager.signOut(RedirecionadorActivity.this);
-                    startActivity(new Intent(RedirecionadorActivity.this, LoginActivity.class));
-                    finish();
+                    SessionManager.signOutAndOpenLogin(RedirecionadorActivity.this);
                     return;
                 }
 
@@ -110,8 +106,10 @@ public class RedirecionadorActivity extends AppCompatActivity {
 
             @Override
             public void onCancelled(@NonNull DatabaseError error) {
-                Toast.makeText(RedirecionadorActivity.this, "Erro de conexão.", Toast.LENGTH_SHORT).show();
-                finish();
+                FirebaseUser current = mAuth.getCurrentUser();
+                if (isFinishing() || isDestroyed() || current == null || !uid.equals(current.getUid())) return;
+                Toast.makeText(RedirecionadorActivity.this, "Não foi possível verificar o perfil. Tente entrar novamente.", Toast.LENGTH_LONG).show();
+                SessionManager.signOutAndOpenLogin(RedirecionadorActivity.this);
             }
         });
     }

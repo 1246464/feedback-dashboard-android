@@ -440,11 +440,7 @@ public class MainActivity extends AppCompatActivity {
         });
         btnSolicitarRefeicaoExtra.setOnClickListener(v ->
                 startActivity(new Intent(this, SolicitacoesRefeicaoActivity.class)));
-        findViewById(R.id.btnSair).setOnClickListener(v -> {
-            SessionManager.signOut(this);
-            startActivity(new Intent(this, LoginActivity.class));
-            finish();
-        });
+        findViewById(R.id.btnSair).setOnClickListener(v -> SessionManager.signOutAndOpenLogin(this));
     }
 
     private DatabaseReference empresaNode(String node) {

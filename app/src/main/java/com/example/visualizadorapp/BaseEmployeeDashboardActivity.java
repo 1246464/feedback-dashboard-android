@@ -184,6 +184,9 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
+                        FirebaseUser current = FirebaseAuth.getInstance().getCurrentUser();
+                        if (isFinishing() || isDestroyed() || current == null
+                                || !user.getUid().equals(current.getUid())) return;
                         if (!snapshot.exists() || Boolean.FALSE.equals(snapshot.child("ativo").getValue(Boolean.class))) {
                             Toast.makeText(BaseEmployeeDashboardActivity.this,
                                     "Conta sem acesso ao sistema.", Toast.LENGTH_LONG).show();
@@ -473,11 +476,7 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
     }
 
     private void logout() {
-        SessionManager.signOut(this);
-        Intent intent = new Intent(this, LoginActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        startActivity(intent);
-        finish();
+        SessionManager.signOutAndOpenLogin(this);
     }
 
     private static String firstName(String name) {

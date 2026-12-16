@@ -263,11 +263,7 @@ public class AdminActivity extends AppCompatActivity {
             .setIcon(android.R.drawable.ic_dialog_alert)
             .show());
 
-        btnSair.setOnClickListener(v -> {
-            SessionManager.signOut(this);
-            startActivity(new Intent(AdminActivity.this, LoginActivity.class));
-            finish();
-        });
+        btnSair.setOnClickListener(v -> SessionManager.signOutAndOpenLogin(this));
     }
 
     private void configurarSeletoresCardapio() {
