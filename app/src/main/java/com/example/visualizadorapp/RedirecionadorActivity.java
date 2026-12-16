@@ -14,7 +14,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
-import com.example.visualizadorapp.model.Cargo;
+import com.example.visualizadorapp.utils.PerfilPainel;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.DestinoNotificacao;
 import com.example.visualizadorapp.utils.FcmSubscriptionManager;
@@ -79,18 +79,12 @@ public class RedirecionadorActivity extends AppCompatActivity {
                     return;
                 }
 
-                String cargoStr = snapshot.child("cargo").getValue(String.class);
-                String tipo = snapshot.child("tipo").getValue(String.class);
-                String perfil = snapshot.child("perfil").getValue(String.class);
-                String papel = snapshot.child("papel").getValue(String.class);
                 String empresaId = EmpresaContext.normalizarEmpresaId(snapshot.child(FirebaseConstants.FIELD_EMPRESA_ID).getValue(String.class));
                 String unidadeId = snapshot.child(FirebaseConstants.FIELD_UNIDADE_ID).getValue(String.class);
                 String unidadeCodigo = snapshot.child(FirebaseConstants.FIELD_UNIDADE_CODIGO).getValue(String.class);
                 String nome = snapshot.child(FirebaseConstants.FIELD_NOME).getValue(String.class);
-                Boolean ativo = snapshot.child("ativo").getValue(Boolean.class);
-                Boolean funcionario = snapshot.child("funcionario").getValue(Boolean.class);
 
-                if (Boolean.FALSE.equals(ativo) || Boolean.TRUE.equals(snapshot.child("excluido").getValue(Boolean.class))) {
+                if (!PerfilPainel.ativo(snapshot)) {
                     Toast.makeText(RedirecionadorActivity.this, "Acesso desativado. Procure o administrador.", Toast.LENGTH_LONG).show();
                     SessionManager.signOutAndOpenLogin(RedirecionadorActivity.this);
                     return;
@@ -101,7 +95,7 @@ public class RedirecionadorActivity extends AppCompatActivity {
                 PushDeviceRegistration.register(RedirecionadorActivity.this);
                 String unidadeRegra = unidadeId != null && !unidadeId.trim().isEmpty() ? unidadeId : unidadeCodigo;
                 RegrasHorarioUnidade.carregar(database, empresaId, unidadeRegra,
-                        () -> redirecionarPorPerfil(uid, snapshot, cargoStr, tipo, perfil, papel, funcionario));
+                        () -> redirecionarPorPerfil(uid, snapshot));
             }
 
             @Override
@@ -114,12 +108,11 @@ public class RedirecionadorActivity extends AppCompatActivity {
         });
     }
 
-    private void redirecionarPorPerfil(String uid, DataSnapshot snapshot, String cargoStr, String tipo,
-                                      String perfil, String papel, Boolean funcionario) {
+    private void redirecionarPorPerfil(String uid, DataSnapshot snapshot) {
         FirebaseUser atual = mAuth.getCurrentUser();
         if (isFinishing() || isDestroyed() || atual == null || !uid.equals(atual.getUid())) return;
 
-        Class<? extends Activity> inicio = telaInicial(cargoStr, tipo, perfil, papel, funcionario);
+        Class<? extends Activity> inicio = PerfilPainel.tela(snapshot);
         Intent home = new Intent(this, inicio).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP);
         Intent origem = getIntent();
         Class<? extends Activity> destino = DestinoNotificacao.resolver(
@@ -132,27 +125,6 @@ public class RedirecionadorActivity extends AppCompatActivity {
             startActivities(new Intent[]{home, new Intent(this, destino)});
         }
         finish();
-    }
-
-    private Class<? extends Activity> telaInicial(String cargoStr, String tipo, String perfil,
-                                                   String papel, Boolean funcionario) {
-        if (isUsuarioComum(tipo, perfil, papel, funcionario)) return MainActivity.class;
-        Cargo cargo = Cargo.fromString(cargoStr);
-        if (cargo.isAdmin() || "admin".equalsIgnoreCase(tipo)) return AdminActivity.class;
-        if (cargo == Cargo.TECNICA) return DashboardTecnicaActivity.class;
-        if (cargo.isLider()) return DashboardLiderActivity.class;
-        if (cargo == Cargo.ESTOQUISTA) return DashboardEstoqueActivity.class;
-        if ("SERVICO".equals(cargo.getCategoria())) return DashboardCopeiraActivity.class;
-        if (cargo.isCozinha()) return DashboardCozinhaActivity.class;
-        return MainActivity.class;
-    }
-
-    private boolean isUsuarioComum(String tipo, String perfil, String papel, Boolean funcionario) {
-        boolean admin = "admin".equalsIgnoreCase(tipo);
-        boolean comum = "COMUM".equalsIgnoreCase(perfil)
-                || "COMUM".equalsIgnoreCase(papel)
-                || Boolean.FALSE.equals(funcionario);
-        return comum && !admin;
     }
 
     private void atualizarUltimoAcesso(String uid, String empresaId, String nome) {

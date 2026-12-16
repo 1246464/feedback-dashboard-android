@@ -23,6 +23,8 @@ import com.example.visualizadorapp.model.PassagemTurno;
 import com.example.visualizadorapp.model.TarefaPreparo;
 import com.example.visualizadorapp.utils.AutoTaskGenerator;
 import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.PerfilPainel;
+import com.example.visualizadorapp.utils.PermissaoAcesso;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.SessionManager;
 import com.example.visualizadorapp.utils.PadroesOperacionais;
@@ -68,6 +70,9 @@ public class AdminActivity extends AppCompatActivity {
     private PassagemTurnoViewModel passagemTurnoViewModel;
     
     // Cache do cardápio atual (para detectar mudanças)
+    private DataSnapshot perfilAtual;
+    private String empresaDoPerfil;
+
     private String cardapioAnteriorPrato;
     private String cardapioAnteriorGuarnicao;
     private String cardapioAnteriorAcompanhamento;
@@ -94,6 +99,8 @@ public class AdminActivity extends AppCompatActivity {
         txtA_View = findViewById(R.id.txtAcompanhamentoView);
         txtS_View = findViewById(R.id.txtSaladaView);
         txtSob_View = findViewById(R.id.txtSobremesaView);
+        txtP_View.setText("Consultando cardápio…");
+        txtG_View.setText("—");
         txtContagemOvos = findViewById(R.id.txtContagemOvo);
         txtContagemPrato = findViewById(R.id.txtContagemPrato);
         txtTotalPedidos = findViewById(R.id.txtTotalPedidos);
@@ -155,9 +162,9 @@ public class AdminActivity extends AppCompatActivity {
 
                 txtP_View.setText(prato != null && !prato.trim().isEmpty() ? prato : "Prato não publicado");
                 txtG_View.setText(guarnicao != null && !guarnicao.trim().isEmpty() ? guarnicao : "Guarnição não publicada");
-                txtA_View.setText(acomp != null ? acomp : "");
-                txtS_View.setText(salada != null ? salada : "");
-                txtSob_View.setText(sobremesa != null ? sobremesa : "");
+                exibirComponente(txtA_View, "Acompanhamento", acomp);
+                exibirComponente(txtS_View, "Salada", salada);
+                exibirComponente(txtSob_View, "Sobremesa", sobremesa);
 
                 SeletorPadronizado.configurar(this, edtPrincipal, PadroesOperacionais.PRATOS_PRINCIPAIS, prato);
                 SeletorPadronizado.configurar(this, edtGuarnicao, PadroesOperacionais.GUARNICOES, guarnicao);
@@ -170,6 +177,12 @@ public class AdminActivity extends AppCompatActivity {
                 cardapioAnteriorAcompanhamento = acomp;
                 cardapioAnteriorSalada        = salada;
                 cardapioAnteriorSobremesa     = sobremesa;
+            } else {
+                txtP_View.setText("Prato não publicado");
+                txtG_View.setText("Guarnição não publicada");
+                exibirComponente(txtA_View, "Acompanhamento", null);
+                exibirComponente(txtS_View, "Salada", null);
+                exibirComponente(txtSob_View, "Sobremesa", null);
             }
         });
 
@@ -251,7 +264,8 @@ public class AdminActivity extends AppCompatActivity {
         btnSalvar.setOnClickListener(v -> salvarCardapio());
 
         btnVoltar.setOnClickListener(v -> {
-            startActivity(new Intent(AdminActivity.this, MainActivity.class));
+            startActivity(new Intent(AdminActivity.this, MainActivity.class)
+                    .putExtra(MainActivity.EXTRA_VISUALIZACAO_GESTOR, true));
             finish();
         });
 
@@ -264,6 +278,58 @@ public class AdminActivity extends AppCompatActivity {
             .show());
 
         btnSair.setOnClickListener(v -> SessionManager.signOutAndOpenLogin(this));
+        limparPerfil();
+        PerfilPainel.observar(this, this::aplicarPerfil, this::limparPerfil);
+    }
+
+    private void exibirComponente(TextView view, String titulo, String valor) {
+        boolean presente = valor != null && !valor.trim().isEmpty();
+        view.setText(presente ? titulo + ": " + valor : "");
+        view.setVisibility(presente ? View.VISIBLE : View.GONE);
+    }
+
+    private void aplicarPerfil(DataSnapshot perfil) {
+        String empresa = perfil.child("empresaId").getValue(String.class);
+        if (PerfilPainel.tela(perfil) != AdminActivity.class
+                || (empresaDoPerfil != null && !empresaDoPerfil.equals(empresa))) {
+            PerfilPainel.redirecionar(this);
+            return;
+        }
+        empresaDoPerfil = empresa;
+        perfilAtual = perfil;
+        apresentarPermissoes();
+    }
+
+    private void limparPerfil() {
+        perfilAtual = null;
+        apresentarPermissoes();
+    }
+
+    private boolean permitido(String key) {
+        return perfilAtual != null && PermissaoAcesso.permitido(perfilAtual, key,
+                perfilAtual.child("cargo").getValue(String.class));
+    }
+
+    private void apresentarPermissoes() {
+        acesso(PermissaoAcesso.CARDAPIOS, R.id.cardManagerMenu, R.id.btnVerComentarios, R.id.btnGerenciarSugestoes, R.id.btnSalvar);
+        acesso(PermissaoAcesso.RESERVAS, R.id.cardManagerOrders, R.id.navManagerOrders, R.id.btnListaReservas, R.id.btnLimpar);
+        acesso(PermissaoAcesso.ESTOQUE, R.id.cardManagerStock, R.id.navManagerStock, R.id.btnGestaoIngredientes);
+        acesso(PermissaoAcesso.COMPRAS, R.id.cardManagerPurchases, R.id.navManagerPurchases);
+        acesso(PermissaoAcesso.USUARIOS, R.id.btnGerenciarUsuarios);
+        acesso(PermissaoAcesso.CONFIGURACOES, R.id.btnConfigurarPlantao, R.id.btnGerenciarUnidades,
+                R.id.btnCodigoEmpresa, R.id.btnPublicarAtualizacao);
+        acesso(PermissaoAcesso.RELATORIOS, R.id.btnIrParaEstatisticas);
+        acesso(PermissaoAcesso.PLANEJAMENTO_SEMANAL, R.id.btnCardapioSemanal);
+        acesso(PermissaoAcesso.PRODUCAO, R.id.btnGestaoPreparo, R.id.btnDashboardPreparo);
+        acesso(PermissaoAcesso.PASSAGEM_TURNO, R.id.btnPassagemTurno);
+        findViewById(R.id.btnManagerNotifications).setVisibility(permitido(PermissaoAcesso.NOTIFICACOES)
+                ? View.VISIBLE : View.GONE);
+        if (!permitido(PermissaoAcesso.CARDAPIOS)) managerEditorSection.setVisibility(View.GONE);
+    }
+
+    private void acesso(String chave, int... ids) {
+        int visibilidade = permitido(chave) ? View.VISIBLE : View.GONE;
+        for (int id : ids) findViewById(id).setVisibility(visibilidade);
     }
 
     private void configurarSeletoresCardapio() {
@@ -286,8 +352,9 @@ public class AdminActivity extends AppCompatActivity {
         findViewById(R.id.cardManagerPurchases).setOnClickListener(abrirCompras);
         findViewById(R.id.navManagerPurchases).setOnClickListener(abrirCompras);
 
-        findViewById(R.id.cardManagerMenu).setOnClickListener(v -> alternarSecao(managerEditorSection));
-        findViewById(R.id.btnViewFullMenu).setOnClickListener(v -> alternarSecao(managerEditorSection));
+        findViewById(R.id.btnEditarCardapioHoje).setOnClickListener(v -> {
+            if (permitido(PermissaoAcesso.CARDAPIOS)) alternarSecao(managerEditorSection);
+        });
         findViewById(R.id.navManagerHome).setOnClickListener(v -> managerScroll.smoothScrollTo(0, 0));
         findViewById(R.id.navManagerMore).setOnClickListener(v -> alternarSecao(managerMoreSection));
         findViewById(R.id.cardManagerAdmin).setOnClickListener(v -> alternarSecao(managerMoreSection));
@@ -296,14 +363,28 @@ public class AdminActivity extends AppCompatActivity {
     }
 
     private void abrirCentralOperacional() {
-        String[] areas = {"Solicitações de refeições", "Passagens de turno", "Pendências de preparo"};
+        java.util.List<String> areas = new java.util.ArrayList<>();
+        java.util.List<Class<?>> destinos = new java.util.ArrayList<>();
+        if (permitido(PermissaoAcesso.SOLICITACOES_REFEICAO)) {
+            areas.add("Solicitações de refeições");
+            destinos.add(SolicitacoesRefeicaoActivity.class);
+        }
+        if (permitido(PermissaoAcesso.PASSAGEM_TURNO)) {
+            areas.add("Passagens de turno");
+            destinos.add(PassagemTurnoActivity.class);
+        }
+        if (permitido(PermissaoAcesso.PRODUCAO)) {
+            areas.add("Pendências de preparo");
+            destinos.add(DashboardPreparoActivity.class);
+        }
+        if (areas.isEmpty()) return;
         new AlertDialog.Builder(this)
                 .setTitle("Central operacional")
-                .setItems(areas, (dialog, index) -> {
-                    Class<?> destination = index == 0
-                            ? SolicitacoesRefeicaoActivity.class
-                            : index == 1 ? PassagemTurnoActivity.class : DashboardPreparoActivity.class;
-                    startActivity(new Intent(this, destination));
+                .setItems(areas.toArray(new String[0]), (dialog, index) -> {
+                    Class<?> tela = destinos.get(index);
+                    String permissao = tela == SolicitacoesRefeicaoActivity.class ? PermissaoAcesso.SOLICITACOES_REFEICAO
+                            : tela == PassagemTurnoActivity.class ? PermissaoAcesso.PASSAGEM_TURNO : PermissaoAcesso.PRODUCAO;
+                    if (permitido(permissao)) startActivity(new Intent(this, tela));
                 })
                 .setNegativeButton("Fechar", null)
                 .show();

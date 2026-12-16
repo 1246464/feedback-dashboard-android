@@ -32,6 +32,7 @@ import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.SessionManager;
 import com.example.visualizadorapp.utils.TurnoUtil;
 import com.example.visualizadorapp.utils.PermissaoAcesso;
+import com.example.visualizadorapp.utils.PerfilPainel;
 import com.example.visualizadorapp.viewmodel.MainActivityViewModel;
 import java.text.SimpleDateFormat;
 import java.text.Normalizer;
@@ -62,6 +63,11 @@ public class MainActivity extends AppCompatActivity {
     private boolean cardapioCarregado = false;
     private boolean cardapioListenerIniciado = false;
     private boolean empresaCarregada = false;
+    private DataSnapshot perfilAtual;
+    private String contextoPerfil;
+    private boolean cardapioPermitido;
+    static final String EXTRA_VISUALIZACAO_GESTOR = "visualizacao_gestor";
+
     private boolean trabalhaHoje = true;
 
     @Override
@@ -93,25 +99,10 @@ public class MainActivity extends AppCompatActivity {
             }
         }, 5000);
 
-        // Iniciar carregamento
-        viewModel.carregarDadosUsuario(uid);
-        viewModel.carregarTipoUsuario(uid);
-        EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
-            empresaIdAtual = EmpresaContext.normalizarEmpresaId(empresaId);
-            empresaCarregada = true;
-            viewModel.configurarEmpresa(empresaIdAtual);
-            viewModel.carregarPlantaoReferencia();
-            viewModel.carregarMensagemDoDia();
-            viewModel.verificarVotoHoje(uid, hoje, empresaIdAtual);
-            viewModel.verificarAvaliacaoHoje(uid, hoje, empresaIdAtual);
-            configurarAcessoSolicitacoes(uid);
-            iniciarCardapioSeCompleto(uid);
-        });
-
         // --- Observadores ---
         viewModel.getSetor().observe(this, s -> {
             setorUsuario = s;
-            if (empresaCarregada) configurarAcessoSolicitacoes(uid);
+            if (empresaCarregada) configurarAcessoSolicitacoes();
         });
 
         viewModel.getHorario().observe(this, h -> {
@@ -135,18 +126,21 @@ public class MainActivity extends AppCompatActivity {
             iniciarCardapioSeCompleto(uid);
         });
 
-        viewModel.getTipoUsuario().observe(this, tipo -> {
-            if ("admin".equals(tipo)) btnVerEstatisticas.setVisibility(View.VISIBLE);
+        viewModel.getReferenciaCarregada().observe(this, pronto -> iniciarCardapioSeCompleto(uid));
+        viewModel.getExtrasCardapio().observe(this, extras -> {
+            TextView text = findViewById(R.id.txtExtrasCardapio);
+            text.setText(extras);
+            text.setVisibility(extras == null || extras.isEmpty() ? View.GONE : View.VISIBLE);
         });
 
         viewModel.getCardapio().observe(this, cardapioData -> {
             mostrarCarregamento(false);
-            if (cardapioData != null) {
+            if (cardapioData != null && cardapioPermitido) {
                 ((TextView) findViewById(R.id.txtPrincipal)).setText(getString(R.string.prato_principal, cardapioData.getPratoPrincipal()));
-                ((TextView) findViewById(R.id.txtGuarnicao)).setText(getString(R.string.guarnicao, cardapioData.getGuarnicao()));
-                ((TextView) findViewById(R.id.txtAcompanhamento)).setText(getString(R.string.acompanhamento, cardapioData.getAcompanhamento()));
-                ((TextView) findViewById(R.id.txtSalada)).setText(getString(R.string.salada, cardapioData.getSalada()));
-                ((TextView) findViewById(R.id.txtSobremesa)).setText(getString(R.string.sobremesa, cardapioData.getSobremesa()));
+                exibirComponente(R.id.txtGuarnicao, R.string.guarnicao, cardapioData.getGuarnicao());
+                exibirComponente(R.id.txtAcompanhamento, R.string.acompanhamento, cardapioData.getAcompanhamento());
+                exibirComponente(R.id.txtSalada, R.string.salada, cardapioData.getSalada());
+                exibirComponente(R.id.txtSobremesa, R.string.sobremesa, cardapioData.getSobremesa());
                 cardapioContainer.setVisibility(View.VISIBLE);
                 cardapioCarregado = true;
 
@@ -167,7 +161,7 @@ public class MainActivity extends AppCompatActivity {
         viewModel.getMensagemDoDia().observe(this, msg -> atualizarMensagemInformativa());
 
         viewModel.getJaVotou().observe(this, votou -> {
-            if (!trabalhaHoje) {
+            if (!cardapioPermitido || !trabalhaHoje) {
                 ocultarSecaoEscolha();
                 return;
             }
@@ -195,7 +189,16 @@ public class MainActivity extends AppCompatActivity {
         });
 
         configurarListeners(uid, hoje);
+        ocultarAcessos();
+        PerfilPainel.observar(this, this::aplicarPerfil, this::ocultarAcessos);
         verificarAtualizacao();
+    }
+
+    private void exibirComponente(int id, int label, String valor) {
+        TextView view = findViewById(id);
+        boolean presente = valor != null && !valor.trim().isEmpty();
+        view.setText(presente ? getString(label, valor) : "");
+        view.setVisibility(presente ? View.VISIBLE : View.GONE);
     }
 
     private void ocultarSecaoEscolha() {
@@ -249,7 +252,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void atualizarBotoesHorario() {
-        if (horarioUsuario == null) return;
+        if (horarioUsuario == null || !cardapioPermitido) return;
 
         if (!trabalhaHoje) {
             btnConfirmarEscolha.setEnabled(false);
@@ -267,7 +270,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         boolean podeEscolher = TurnoUtil.estaNoHorarioEscolha(horarioUsuario);
-        boolean podeReservar = TurnoUtil.estaNoHorarioReserva(horarioUsuario);
+        boolean podeReservar = permitido(PermissaoAcesso.RESERVAS) && TurnoUtil.estaNoHorarioReserva(horarioUsuario);
         String janelaEscolha = TurnoUtil.getJanelaEscolha(horarioUsuario);
         String janelaReserva = TurnoUtil.getJanelaReserva(horarioUsuario);
 
@@ -290,17 +293,18 @@ public class MainActivity extends AppCompatActivity {
 
     private void iniciarCardapioSeCompleto(String uid) {
         if (cardapioListenerIniciado) return;
-        if (!empresaCarregada) return;
+        if (!empresaCarregada || !cardapioPermitido) return;
         if (horarioUsuario == null) return;
 
         boolean is5x2 = horarioUsuario.contains("07:00-17:00") || horarioUsuario.equalsIgnoreCase("5x2");
-        if (!is5x2 && (plantaoUsuario == null || dataPlantaoRef == null || plantaoRef == null)) {
+        if (!is5x2 && !Boolean.TRUE.equals(viewModel.getReferenciaCarregada().getValue())) {
             return;
         }
 
         cardapioListenerIniciado = true;
 
-        String subnode = (horarioUsuario.contains("18:00-06:00")) ? "noite" : "tarde";
+        String subnode = FiltroVisibilidadeCardapio.turnoDoHorario(horarioUsuario);
+        if (subnode == null) subnode = "tarde";
         String turnoParaFiltro = subnode.toUpperCase();
 
         trabalhaHoje = FiltroVisibilidadeCardapio.podeVerCardapio(
@@ -322,7 +326,8 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        viewModel.ouvirCardapio(hoje, subnode);
+        viewModel.ouvirCardapio(hoje, subnode, value(perfilAtual.child("unidadeId")),
+                value(perfilAtual.child("unidadeCodigo")));
     }
 
     private void iniciarViews() {
@@ -372,14 +377,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void atualizarVisibilidadeAvaliacao(boolean jaAvaliou) {
-        boolean podeAvaliar = TurnoUtil.podeAvaliar() && trabalhaHoje;
+        boolean podeAvaliar = cardapioPermitido && TurnoUtil.podeAvaliar() && trabalhaHoje;
         int vis = (podeAvaliar && !jaAvaliou) ? View.VISIBLE : View.GONE;
         findViewById(R.id.cardAvaliacao).setVisibility(vis);
     }
 
     private void configurarListeners(String uid, String hoje) {
         btnConfirmarEscolha.setOnClickListener(v -> {
-            if (!trabalhaHoje) return;
+            if (!cardapioPermitido || !trabalhaHoje) return;
             int id = radioGrupoEscolha.getCheckedRadioButtonId();
             if (id != -1) {
                 String escolha = ((RadioButton) findViewById(id)).getText().toString();
@@ -404,7 +409,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         btnEnviarAvaliacao.setOnClickListener(v -> {
-            if (!trabalhaHoje) return;
+            if (!cardapioPermitido || !trabalhaHoje) return;
             int id = radioGrupoAvaliacao.getCheckedRadioButtonId();
             if (id != -1) {
                 CharSequence rotulo = btnEnviarAvaliacao.getText();
@@ -431,11 +436,11 @@ public class MainActivity extends AppCompatActivity {
 
         btnVerEstatisticas.setOnClickListener(v -> startActivity(new Intent(this, EstatisticasActivity.class)));
         btnSugestoes.setOnClickListener(v -> {
-            if (!trabalhaHoje) return;
+            if (!cardapioPermitido || !trabalhaHoje) return;
             startActivity(new Intent(this, SugestoesActivity.class));
         });
         btnReservarPrato.setOnClickListener(v -> {
-            if (!trabalhaHoje) return;
+            if (!cardapioPermitido || !trabalhaHoje || !permitido(PermissaoAcesso.RESERVAS)) return;
             startActivity(new Intent(this, ReservaActivity.class));
         });
         btnSolicitarRefeicaoExtra.setOnClickListener(v ->
@@ -449,41 +454,124 @@ public class MainActivity extends AppCompatActivity {
                 .child(node);
     }
 
-    private void configurarAcessoSolicitacoes(String uid) {
-        if (!empresaCarregada || setorUsuario == null || setorUsuario.trim().isEmpty()) return;
-        database.child(FirebaseConstants.NODE_USUARIOS).child(uid)
-                .addListenerForSingleValueEvent(new ValueEventListener() {
-                    @Override
-                    public void onDataChange(@NonNull DataSnapshot user) {
-                        String cargo = value(user.child(FirebaseConstants.FIELD_CARGO));
-                        boolean roleCreate = PermissaoAcesso.permitido(user,
-                                PermissaoAcesso.SOLICITACOES_REFEICAO_CRIAR, cargo);
-                        DataSnapshot explicit = user.child("permissoes")
-                                .child(PermissaoAcesso.SOLICITACOES_REFEICAO_CRIAR);
-                        empresaNode(FirebaseConstants.NODE_CONFIGURACOES)
-                                .child("solicitacoesRefeicao")
-                                .addListenerForSingleValueEvent(new ValueEventListener() {
-                                    @Override
-                                    public void onDataChange(@NonNull DataSnapshot config) {
-                                        boolean active = !config.child("ativo").exists() || boolValue(config.child("ativo"));
-                                        String sectorId = value(user.child(FirebaseConstants.FIELD_SETOR_ID));
-                                        if (sectorId.isEmpty()) sectorId = slugSetor(setorUsuario);
-                                        boolean sectorAllowed = boolValue(config.child("setores").child(sectorId).child("criar"));
-                                        boolean allowed = explicit.exists() ? boolValue(explicit) : (roleCreate || sectorAllowed);
-                                        btnSolicitarRefeicaoExtra.setVisibility(active && allowed
-                                                ? View.VISIBLE : View.GONE);
-                                    }
+    private void aplicarPerfil(DataSnapshot perfil) {
+        Class<?> destino = PerfilPainel.tela(perfil);
+        boolean visualizacaoGestor = destino == AdminActivity.class && getIntent().getBooleanExtra(EXTRA_VISUALIZACAO_GESTOR, false);
+        if (destino != MainActivity.class && !visualizacaoGestor) {
+            PerfilPainel.redirecionar(this);
+            return;
+        }
 
-                                    @Override public void onCancelled(@NonNull DatabaseError error) {
-                                        btnSolicitarRefeicaoExtra.setVisibility(View.GONE);
-                                    }
-                                });
-                    }
+        String contexto = value(perfil.child("empresaId")) + "|" + value(perfil.child("unidadeId"))
+                + "|" + value(perfil.child("horario")) + "|" + value(perfil.child("plantao"));
+        if (contextoPerfil != null && !contextoPerfil.equals(contexto)) {
+            // O ViewModel de cardápio é vinculado à empresa original ao abrir a tela.
+            PerfilPainel.redirecionar(this);
+            return;
+        }
+        contextoPerfil = contexto;
+        perfilAtual = perfil;
+        cardapioPermitido = permitido(PermissaoAcesso.CARDAPIOS);
+        if (!empresaCarregada) {
+            String empresa = value(perfil.child("empresaId"));
+            if (empresa.isEmpty()) {
+                ocultarAcessos();
+                return;
+            }
+            empresaIdAtual = empresa;
+            viewModel.configurarEmpresa(empresa);
+            viewModel.aplicarDadosUsuario(perfil);
+            empresaCarregada = true;
+            viewModel.carregarPlantaoReferencia();
+            viewModel.carregarMensagemDoDia();
+            viewModel.verificarVotoHoje(perfil.getKey(), hoje, empresa);
+            viewModel.verificarAvaliacaoHoje(perfil.getKey(), hoje, empresa);
+        }
+        btnVerEstatisticas.setVisibility(permitido(PermissaoAcesso.RELATORIOS) ? View.VISIBLE : View.GONE);
+        btnReservarPrato.setVisibility(cardapioPermitido && permitido(PermissaoAcesso.RESERVAS) ? View.VISIBLE : View.GONE);
+        btnSugestoes.setVisibility(cardapioPermitido ? View.VISIBLE : View.GONE);
+        findViewById(R.id.txtTitulo).setVisibility(cardapioPermitido ? View.VISIBLE : View.GONE);
+        findViewById(R.id.txtDataCardapio).setVisibility(cardapioPermitido ? View.VISIBLE : View.GONE);
+        if (!cardapioPermitido) limparCardapio();
+        else {
+            iniciarCardapioSeCompleto(perfil.getKey());
+            atualizarBotoesHorario();
+        }
+        configurarAcessoSolicitacoes();
+        apresentarFerramentasPermitidas();
+    }
 
-                    @Override public void onCancelled(@NonNull DatabaseError error) {
-                        btnSolicitarRefeicaoExtra.setVisibility(View.GONE);
-                    }
-                });
+    private void ocultarAcessos() {
+        perfilAtual = null;
+        cardapioPermitido = false;
+        btnVerEstatisticas.setVisibility(View.GONE);
+        btnReservarPrato.setVisibility(View.GONE);
+        btnSugestoes.setVisibility(View.GONE);
+        btnSolicitarRefeicaoExtra.setVisibility(View.GONE);
+        findViewById(R.id.txtTitulo).setVisibility(View.GONE);
+        findViewById(R.id.txtDataCardapio).setVisibility(View.GONE);
+        limparCardapio();
+        apresentarFerramentasPermitidas();
+    }
+
+    private void limparCardapio() {
+        cardapioListenerIniciado = false;
+        cardapioCarregado = false;
+        viewModel.pararCardapio();
+        cardapioContainer.setVisibility(View.GONE);
+        ocultarSecaoEscolha();
+        findViewById(R.id.cardAvaliacao).setVisibility(View.GONE);
+        mostrarCarregamento(false);
+    }
+
+    private boolean permitido(String key) {
+        return perfilAtual != null && PermissaoAcesso.permitido(perfilAtual, key, value(perfilAtual.child("cargo")));
+    }
+
+    private void apresentarFerramentasPermitidas() {
+        android.widget.LinearLayout ferramentas = findViewById(R.id.ferramentasConta);
+        ferramentas.removeAllViews();
+        adicionarFerramenta(ferramentas, PermissaoAcesso.ESTOQUE, "Estoque", GestaoIngredientesActivity.class);
+        adicionarFerramenta(ferramentas, PermissaoAcesso.PRODUCAO, "Pré-preparo", GestaoPreparoActivity.class);
+        adicionarFerramenta(ferramentas, PermissaoAcesso.PASSAGEM_TURNO, "Passagem de turno", PassagemTurnoActivity.class);
+        adicionarFerramenta(ferramentas, PermissaoAcesso.COMPRAS, "Lista de compras", ListaComprasActivity.class);
+        adicionarFerramenta(ferramentas, PermissaoAcesso.QUALIDADE, "Qualidade operacional", QualidadeOperacionalActivity.class);
+        adicionarFerramenta(ferramentas, PermissaoAcesso.PLANEJAMENTO_SEMANAL, "Planejamento semanal", VisaoSemanalActivity.class);
+        adicionarFerramenta(ferramentas, PermissaoAcesso.CENSO_ALIMENTAR, "Censo alimentar", CensoAlimentarActivity.class);
+    }
+
+    private void adicionarFerramenta(android.widget.LinearLayout ferramentas, String permissao, String titulo, Class<?> tela) {
+        if (!permitido(permissao)) return;
+        Button botao = new Button(this);
+        botao.setText(titulo);
+        botao.setOnClickListener(v -> {
+            if (permitido(permissao)) startActivity(new Intent(this, tela));
+        });
+        ferramentas.addView(botao, android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+    }
+
+    private void configurarAcessoSolicitacoes() {
+        btnSolicitarRefeicaoExtra.setVisibility(View.GONE);
+        DataSnapshot user = perfilAtual;
+        if (user == null || !empresaCarregada || setorUsuario == null || setorUsuario.trim().isEmpty()) return;
+        empresaNode(FirebaseConstants.NODE_CONFIGURACOES).child("solicitacoesRefeicao").get().addOnSuccessListener(config -> {
+            if (perfilAtual != user || isFinishing()) return;
+            boolean active = !config.child("ativo").exists() || boolValue(config.child("ativo"));
+            String sectorId = value(user.child(FirebaseConstants.FIELD_SETOR_ID));
+            if (sectorId.isEmpty()) sectorId = slugSetor(setorUsuario);
+            boolean sectorAllowed = boolValue(config.child("setores").child(sectorId).child("criar"));
+            DataSnapshot explicit = user.child("permissoes").child(PermissaoAcesso.SOLICITACOES_REFEICAO_CRIAR);
+            if (!explicit.exists()) explicit = user.child("permissions").child(PermissaoAcesso.SOLICITACOES_REFEICAO_CRIAR);
+            DataSnapshot group = user.child("permissoes").child(PermissaoAcesso.SOLICITACOES_REFEICAO);
+            if (!group.exists()) group = user.child("permissions").child(PermissaoAcesso.SOLICITACOES_REFEICAO);
+            boolean allowed = permitido(PermissaoAcesso.SOLICITACOES_REFEICAO_CRIAR)
+                    || permitido(PermissaoAcesso.SOLICITACOES_REFEICAO_APROVAR)
+                    || permitido(PermissaoAcesso.SOLICITACOES_REFEICAO_ATENDER)
+                    || permitido(PermissaoAcesso.SOLICITACOES_REFEICAO_GERENCIAR)
+                    || (!explicit.exists() && (!group.exists() || boolValue(group)) && sectorAllowed);
+            btnSolicitarRefeicaoExtra.setVisibility(active && allowed ? View.VISIBLE : View.GONE);
+        });
     }
 
     private static String value(DataSnapshot snapshot) {

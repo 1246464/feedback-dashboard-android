@@ -5,7 +5,6 @@ public class DashboardTecnicaActivity extends BaseEmployeeDashboardActivity {
 
     @Override
     protected void configureDashboardActions() {
-        addAction("Cardápio do dia", "Preparações, público e alergênicos", MainActivity.class);
         addAction("Gestão de pré-preparo", "Tarefas, responsáveis e prioridades", GestaoPreparoActivity.class);
         addAction("Passagem de turno", "Pendências e ocorrências operacionais", PassagemTurnoActivity.class);
         addAction("Ingredientes e estoque", "Disponibilidade, validade e separação", GestaoIngredientesActivity.class);
