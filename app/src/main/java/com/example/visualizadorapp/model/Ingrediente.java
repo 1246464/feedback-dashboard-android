@@ -5,6 +5,7 @@ import androidx.room.PrimaryKey;
 import androidx.annotation.NonNull;
 
 @Entity(tableName = "ingredientes")
+@com.google.firebase.database.IgnoreExtraProperties
 public class Ingrediente {
     public static final String STATUS_DISPONIVEL = "DISPONIVEL";
     public static final String STATUS_FALTANDO = "FALTANDO";
@@ -19,6 +20,12 @@ public class Ingrediente {
     @NonNull
     private String dataCardapio; // yyyy-MM-dd
     
+    private String firebaseKey;
+
+    @com.google.firebase.database.Exclude
+    public String getFirebaseKey() { return firebaseKey; }
+    public void setFirebaseKey(String firebaseKey) { this.firebaseKey = firebaseKey; }
+
     private String unidadeId;
     public String getUnidadeId() { return unidadeId; }
     public void setUnidadeId(String unidadeId) { this.unidadeId = unidadeId; }

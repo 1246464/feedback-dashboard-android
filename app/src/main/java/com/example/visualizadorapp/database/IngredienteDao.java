@@ -7,6 +7,7 @@ import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
 import androidx.room.Query;
 import androidx.room.Update;
+import androidx.room.Transaction;
 
 import com.example.visualizadorapp.model.Ingrediente;
 
@@ -66,6 +67,19 @@ public interface IngredienteDao {
 
     @Query("DELETE FROM ingredientes")
     void deleteAll();
+
+    @Query("SELECT id FROM ingredientes WHERE firebaseKey = :firebaseKey LIMIT 1")
+    Integer getLocalId(String firebaseKey);
+
+    @Transaction
+    default void replaceSnapshot(List<Ingrediente> items) {
+        for (Ingrediente item : items) {
+            Integer localId = getLocalId(item.getFirebaseKey());
+            item.setId(localId == null ? 0 : localId);
+        }
+        deleteAll();
+        for (Ingrediente item : items) insert(item);
+    }
     
     @Query("SELECT COUNT(*) FROM ingredientes WHERE dataCardapio = :data AND status = 'FALTANDO'")
     LiveData<Integer> getCountIngredientesFaltando(String data);

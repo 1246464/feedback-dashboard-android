@@ -25,20 +25,18 @@ import com.example.visualizadorapp.viewmodel.IngredienteViewModel;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.database.DatabaseReference;
-import com.google.firebase.database.FirebaseDatabase;
 
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import java.text.SimpleDateFormat;
+import java.math.BigDecimal;
+import com.google.android.gms.tasks.Task;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
 public class GestaoIngredientesActivity extends AppCompatActivity {
     
@@ -439,9 +437,7 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
                 ingrediente.setResponsavelVerificacao(getUsuarioAtual());
                 ingrediente.setTimestampVerificacao(System.currentTimeMillis());
                 
-                viewModel.inserirIngrediente(ingrediente);
-                Toast.makeText(this, "✓ Ingrediente adicionado", Toast.LENGTH_SHORT).show();
-                dialog.dismiss();
+                confirmarGravacao(dialog, () -> viewModel.inserirIngrediente(ingrediente), "Ingrediente adicionado.");
             }));
         dialog.show();
     }
@@ -469,6 +465,8 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
         // Exibe apenas o número na quantidade para facilitar edição
         String qtdAtual = formatarNumero(ingrediente.getQuantidadeNumero());
         edtQuantidade.setText(qtdAtual);
+        edtQuantidade.setEnabled(false);
+        spinnerUnidade.setEnabled(false);
         edtObservacao.setText(ingrediente.getObservacao());
         selecionarCategoria(spinnerCategoria, ingrediente.getCategoria());
         selecionarUnidade(spinnerUnidade, ingrediente.getUnidade());
@@ -486,8 +484,6 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
             .create();
         dialog.setOnShowListener(unused -> {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                String unidade = getUnidadeSelecionada(spinnerUnidade);
-                String qtdStr = edtQuantidade.getText().toString().trim();
                 String qtdMinimaStr = edtQtdMinima.getText().toString().trim();
                 String validade = edtValidade.getText().toString().trim();
                 String nome = PadroesOperacionais.normalizarNomeLivre(edtNome.getText().toString());
@@ -497,11 +493,6 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
                 }
                 if (existeIngredienteComMesmoNome(nome, ingrediente.getId(), unidadeSelecionada(unidadeOperacional))) {
                     Toast.makeText(this, "Já existe outro ingrediente com esse nome", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                Float qtdNum = PadroesOperacionais.numeroDecimalValido(qtdStr);
-                if (qtdNum == null) {
-                    Toast.makeText(this, "Informe uma quantidade numérica válida", Toast.LENGTH_SHORT).show();
                     return;
                 }
                 Float qtdMinima = qtdMinimaStr.isEmpty() ? 0f
@@ -514,37 +505,26 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
                     Toast.makeText(this, "Use validade no formato AAAA-MM-DD", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                String qtdTexto = unidade.isEmpty() ? qtdStr : qtdStr + " " + unidade;
-
                 String unidadeId = unidadeSelecionada(unidadeOperacional);
                 if (unidadeId == null) { Toast.makeText(this, "Selecione a unidade operacional", Toast.LENGTH_LONG).show(); return; }
-                ingrediente.setUnidadeId(unidadeId);
-                ingrediente.setNomeIngrediente(nome);
-                ingrediente.setCategoria(spinnerCategoria.getSelectedItem().toString());
-                ingrediente.setQuantidade(qtdTexto);
-                ingrediente.setQuantidadeNumero(qtdNum);
-                ingrediente.setUnidade(unidade.isEmpty() ? null : unidade);
-                ingrediente.setQuantidadeMinima(qtdMinima);
-                ingrediente.setDataValidade(validade.isEmpty() ? null : validade);
-                ingrediente.setFornecedor(edtFornecedor.getText().toString().trim().isEmpty()
+                Ingrediente alterado = new Ingrediente();
+                alterado.setFirebaseKey(ingrediente.getFirebaseKey());
+                alterado.setUnidadeId(unidadeId);
+                alterado.setNomeIngrediente(nome);
+                alterado.setCategoria(spinnerCategoria.getSelectedItem().toString());
+                alterado.setQuantidadeMinima(qtdMinima);
+                alterado.setDataValidade(validade.isEmpty() ? null : validade);
+                alterado.setFornecedor(edtFornecedor.getText().toString().trim().isEmpty()
                         ? null : edtFornecedor.getText().toString().trim());
-                ingrediente.setObservacao(edtObservacao.getText().toString().trim());
-                ingrediente.setResponsavelVerificacao(getUsuarioAtual());
-                ingrediente.setTimestampVerificacao(System.currentTimeMillis());
-                atualizarStatusAutomatico(ingrediente);
-                
-                viewModel.atualizarIngrediente(ingrediente);
-                Toast.makeText(this, "✓ Ingrediente atualizado", Toast.LENGTH_SHORT).show();
-                dialog.dismiss();
+                alterado.setObservacao(edtObservacao.getText().toString().trim());
+                confirmarGravacao(dialog, () -> viewModel.atualizarIngrediente(alterado), "Ingrediente atualizado.");
             });
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
                 new AlertDialog.Builder(this)
                     .setTitle("Confirmar exclusão")
                     .setMessage("Deseja realmente excluir este ingrediente?")
                     .setPositiveButton("Sim", (d, w) -> {
-                        viewModel.deletarIngrediente(ingrediente);
-                        Toast.makeText(this, "✓ Ingrediente removido", Toast.LENGTH_SHORT).show();
-                        dialog.dismiss();
+                        confirmarGravacao(dialog, () -> viewModel.deletarIngrediente(ingrediente), "Ingrediente removido.");
                     })
                     .setNegativeButton("Não", null)
                     .show();
@@ -554,21 +534,21 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
     }
     
     private void marcarComoDisponivel(Ingrediente ingrediente) {
-        ingrediente.setResponsavelVerificacao(getUsuarioAtual());
-        viewModel.marcarComoDisponivel(ingrediente);
-        Toast.makeText(this, "✓ Marcado como disponível", Toast.LENGTH_SHORT).show();
+        marcarStatus(ingrediente, Ingrediente.STATUS_DISPONIVEL);
     }
-    
+
     private void marcarComoFaltando(Ingrediente ingrediente) {
-        ingrediente.setResponsavelVerificacao(getUsuarioAtual());
-        viewModel.marcarComoFaltando(ingrediente);
-        Toast.makeText(this, "⚠ Marcado como faltando", Toast.LENGTH_SHORT).show();
+        marcarStatus(ingrediente, Ingrediente.STATUS_FALTANDO);
     }
-    
+
     private void marcarComoParcial(Ingrediente ingrediente) {
-        ingrediente.setResponsavelVerificacao(getUsuarioAtual());
-        viewModel.marcarComoParcial(ingrediente);
-        Toast.makeText(this, "⚠ Marcado como parcial", Toast.LENGTH_SHORT).show();
+        marcarStatus(ingrediente, Ingrediente.STATUS_PARCIAL);
+    }
+
+    private void marcarStatus(Ingrediente ingrediente, String status) {
+        viewModel.marcarStatus(ingrediente, status, getUsuarioAtual())
+                .addOnSuccessListener(this, unused -> Toast.makeText(this, "Status atualizado.", Toast.LENGTH_SHORT).show())
+                .addOnFailureListener(this, error -> Toast.makeText(this, "Não foi possível atualizar o status.", Toast.LENGTH_LONG).show());
     }
 
     private void mostrarDialogMovimentacao(Ingrediente ingrediente, String tipo) {
@@ -597,15 +577,14 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
                 .setNegativeButton("Cancelar", null)
                 .create();
         dialog.setOnShowListener(unused -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                    Float valor = PadroesOperacionais.numeroDecimalValido(edtQuantidade.getText().toString());
-                    boolean ajusteValido = "AJUSTE".equals(tipo) && valor != null;
-                    boolean movimentoValido = !"AJUSTE".equals(tipo) && valor != null && valor > 0;
-                    if (!ajusteValido && !movimentoValido) {
-                        Toast.makeText(this, "Informe uma quantidade válida", Toast.LENGTH_SHORT).show();
+                    String digitado = edtQuantidade.getText().toString().trim().replace(',', '.');
+                    if (!digitado.matches("[0-9]{1,12}(\\.[0-9]{1,6})?")) {
+                        edtQuantidade.setError("Informe uma quantidade válida com até seis casas decimais.");
                         return;
                     }
-                    if ("SAIDA".equals(tipo) && valor > ingrediente.getQuantidadeNumero()) {
-                        Toast.makeText(this, "A saída não pode ser maior que o saldo atual", Toast.LENGTH_LONG).show();
+                    BigDecimal valor = new BigDecimal(digitado);
+                    if (!"AJUSTE".equals(tipo) && valor.signum() == 0) {
+                        edtQuantidade.setError("Informe uma quantidade maior que zero.");
                         return;
                     }
                     String motivo = edtMotivo.getText().toString().trim();
@@ -613,62 +592,36 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
                         Toast.makeText(this, "Informe o motivo para manter a auditoria do estoque", Toast.LENGTH_LONG).show();
                         return;
                     }
-                    aplicarMovimentacaoEstoque(ingrediente, tipo, valor,
-                            motivo);
-                    dialog.dismiss();
+                    confirmarGravacao(dialog, () -> viewModel.movimentar(ingrediente, tipo, valor, motivo, getUsuarioAtual()),
+                            "Saldo e histórico salvos.");
                 }));
         dialog.show();
     }
 
-    private void aplicarMovimentacaoEstoque(Ingrediente ingrediente, String tipo, float valor, String motivo) {
-        float anterior = ingrediente.getQuantidadeNumero();
-        float novoValor;
-
-        if ("ENTRADA".equals(tipo)) {
-            novoValor = anterior + valor;
-        } else if ("SAIDA".equals(tipo)) {
-            novoValor = Math.max(0f, anterior - valor);
-        } else {
-            novoValor = valor;
-        }
-
-        ingrediente.setQuantidadeNumero(novoValor);
-        ingrediente.setQuantidade(formatarQuantidadeEstoque(novoValor, ingrediente.getUnidade()));
-        ingrediente.setResponsavelVerificacao(getUsuarioAtual());
-        ingrediente.setTimestampVerificacao(System.currentTimeMillis());
-        atualizarStatusAutomatico(ingrediente);
-
-        viewModel.atualizarIngrediente(ingrediente);
-        registrarMovimentacaoEstoque(ingrediente, tipo, anterior, novoValor, valor, motivo);
-        Toast.makeText(this, "Movimentação registrada", Toast.LENGTH_SHORT).show();
-    }
-
-    private void registrarMovimentacaoEstoque(Ingrediente ingrediente, String tipo, float anterior,
-                                              float novoValor, float valor, String motivo) {
-        Map<String, Object> dados = new HashMap<>();
-        dados.put("ingredienteId", ingrediente.getId());
-        dados.put("ingredienteNome", ingrediente.getNomeIngrediente());
-        dados.put("tipo", tipo);
-        dados.put("quantidadeInformada", valor);
-        dados.put("quantidadeAnterior", anterior);
-        dados.put("quantidadeAtual", novoValor);
-        dados.put("unidade", ingrediente.getUnidade());
-        dados.put("motivo", motivo);
-        dados.put("dataCardapio", ingrediente.getDataCardapio());
-        dados.put("responsavel", getUsuarioAtual());
-        dados.put("timestamp", System.currentTimeMillis());
-
-        empresaNode(FirebaseConstants.NODE_MOVIMENTACOES_ESTOQUE)
-                .child(getDataAtual())
-                .push()
-                .setValue(dados);
-    }
-
-    private DatabaseReference empresaNode(String node) {
-        return FirebaseDatabase.getInstance()
-                .getReference(FirebaseConstants.NODE_EMPRESAS)
-                .child(EmpresaContext.normalizarEmpresaId(empresaIdAtual))
-                .child(node);
+    private void confirmarGravacao(AlertDialog dialog, java.util.function.Supplier<Task<Void>> save, String mensagem) {
+        Button salvar = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        Button excluir = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+        CharSequence texto = salvar.getText();
+        salvar.setEnabled(false);
+        salvar.setText("Aguardando Firebase…");
+        if (excluir != null) excluir.setEnabled(false);
+        dialog.setCancelable(false);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+        save.get().addOnSuccessListener(unused -> {
+            if (isFinishing() || isDestroyed()) return;
+            dialog.dismiss();
+            Toast.makeText(this, mensagem, Toast.LENGTH_SHORT).show();
+        }).addOnFailureListener(error -> {
+            if (isFinishing() || isDestroyed()) return;
+            salvar.setText(texto);
+            salvar.setEnabled(true);
+            if (excluir != null) excluir.setEnabled(true);
+            dialog.setCancelable(true);
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+            String detail = error instanceof IllegalStateException ? error.getMessage()
+                    : "Não foi possível salvar no Firebase. Verifique a conexão e as permissões.";
+            Toast.makeText(this, detail, Toast.LENGTH_LONG).show();
+        });
     }
 
     private String getTituloMovimentacao(String tipo, Ingrediente ingrediente) {
@@ -688,11 +641,6 @@ public class GestaoIngredientesActivity extends AppCompatActivity {
         return ingrediente.getUnidade() != null && !ingrediente.getUnidade().trim().isEmpty()
                 ? " " + ingrediente.getUnidade().trim()
                 : "";
-    }
-
-    private String formatarQuantidadeEstoque(float quantidade, String unidade) {
-        String sufixo = unidade != null && !unidade.trim().isEmpty() ? " " + unidade.trim() : "";
-        return formatarNumero(quantidade) + sufixo;
     }
 
     private String formatarNumero(float valor) {

@@ -5296,7 +5296,8 @@ function parseFirebaseMenus(cardapiosSnap, cardapiosTurnoSnap, units) {
 function parseFirebaseProducts(ingredientesSnap, units) {
   const unitFallback = units[0] || {};
   return parseCollection(ingredientesSnap).map((item, index) => {
-    const estoqueNumero = item.quantidadeNumero ?? parseNumber(item.quantidade);
+    const balance = stockBalance(item);
+    const estoqueNumero = Number.isFinite(balance) ? balance : 0;
     const minimoNumero = item.quantidadeMinima ?? parseNumber(item.minimo);
     const unidadeId = item.unidadeId || unitFallback.id || "";
     const unidade = units.find((unitItem) => unitItem.id === unidadeId || unitItem.nome === item.unidadeNome);
@@ -5306,6 +5307,8 @@ function parseFirebaseProducts(ingredientesSnap, units) {
       nome: item.nomeIngrediente || item.nome || item.produto || `Ingrediente ${index + 1}`,
       categoria: item.categoria || "Geral",
       unidade: item.unidade || "un",
+      medidaRegistrada: item.unidade || "",
+      movimentos: item.movimentos || {},
       unidadeId,
       unidadeNome: item.unidadeNome || unidade?.nome || unitFallback.nome || "Todas",
       estoque: item.quantidade || `${estoqueNumero.toLocaleString("pt-BR")} ${item.unidade || ""}`.trim(),
@@ -5561,7 +5564,8 @@ function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
   const mealRequests = parseCollection(mealRequestsSnap).map(normalizeMealRequest);
   const censusRecords = parseCollection(censusSnap).map(normalizeCensusRecord);
   const operationalActivity = [
-    ...parseNestedFirebaseRecords(stockActivitySnap, "data").map((item) => ({ ...item, action: item.tipo || "ESTOQUE_ATUALIZADO", detail: item.motivo || `Movimentou ${item.ingredienteNome || "um item"}`, targetUid: item.uid || item.usuarioId || "", actorName: item.responsavel || "Funcionário", createdAt: item.timestamp || item.atualizadoEm || 0 })),
+    ...[...parseNestedFirebaseRecords(stockActivitySnap, "data"), ...products.flatMap((item) => Object.values(item.movimentos))]
+      .map((item) => ({ ...item, action: item.tipo || "ESTOQUE_ATUALIZADO", detail: item.motivo || `Movimentou ${item.ingredienteNome || "um item"}`, targetUid: item.uid || item.usuarioId || "", actorName: item.responsavel || "Funcionário", createdAt: item.timestamp || item.atualizadoEm || 0 })),
     ...parseNestedFirebaseRecords(menuChangesSnap, "data").map((item) => ({ ...item, action: "CARDAPIO_EDITADO", detail: item.descricao || item.motivo || "Alterou um cardápio", targetUid: item.uid || item.usuarioId || "", actorName: item.responsavel || item.nomeUsuario || "Funcionário", createdAt: item.timestamp || item.atualizadoEm || 0 })),
     ...parseNestedFirebaseRecords(shiftActivitySnap, "data").map((item) => ({ ...item, action: "PASSAGEM_TURNO", detail: item.observacao || item.descricao || "Registrou uma passagem de turno", targetUid: item.uid || item.usuarioId || "", actorName: item.responsavel || item.nome || "Funcionário", createdAt: item.timestamp || item.criadoEm || 0 })),
     ...parseNestedFirebaseRecords(prepActivitySnap, "data").map((item) => ({ ...item, action: "TAREFA_PREPARO", detail: item.descricao || item.tarefa || "Atualizou uma tarefa de preparo", targetUid: item.uid || item.usuarioId || "", actorName: item.responsavel || item.nomeUsuario || "Funcionário", createdAt: item.timestamp || item.atualizadoEm || 0 }))
@@ -6465,48 +6469,116 @@ function duplicateMenu() {
   showToast("Cardápio duplicado como rascunho.");
 }
 
-async function adjustProductStock(type) {
+function openStockMovement(type) {
   const product = selectedProduct();
   if (!product) return;
-  const previous = product.estoqueNumero ?? parseNumber(product.estoque);
-  const amount = product.unidade === "un" ? 10 : 5;
-  const next = type === "entrada" ? previous + amount : Math.max(0, previous - amount);
-  product.estoqueNumero = next;
-  product.estoque = `${next.toLocaleString("pt-BR")} ${product.unidade || ""}`.trim();
-  product.status = next <= 0 ? "FALTANDO" : "DISPONIVEL";
-  product.statusCalculado = productStatus(product);
-  product.atualizado = "Agora";
-  product.responsavel = currentAdminLabel();
+  closeOperationalModal();
+  const label = type === "entrada" ? "Entrada" : "Saída";
+  const measure = product.unidade || "";
+  document.body.insertAdjacentHTML("beforeend", `
+    <div class="employee-modal-backdrop" data-operational-modal>
+      <section class="employee-modal operational-modal" role="dialog" aria-modal="true" aria-labelledby="stockMovementTitle">
+        <header>
+          <div><h2 id="stockMovementTitle">${label} de estoque</h2>
+            <p>${escapeHtml(product.nome)} · ${escapeHtml(product.unidadeNome)}</p></div>
+          <button class="icon-button" type="button" data-close-operational aria-label="Fechar">×</button>
+        </header>
+        <form data-stock-movement-form data-item="${escapeHtml(product.firebaseKey || product.id)}"
+              data-company="${escapeHtml(currentEmpresaId)}" data-type="${type}">
+          <p>Saldo atual: ${escapeHtml(product.estoque)}</p>
+          <div class="employee-form-grid">
+            <label>Quantidade ${measure ? `(${escapeHtml(measure)})` : ""}
+              <input name="quantidade" type="text" inputmode="decimal" autocomplete="off" required>
+            </label>
+            <label>Motivo ${type === "entrada" ? "(opcional)" : ""}
+              <input name="motivo" maxlength="300" ${type === "saida" ? "required" : ""}>
+            </label>
+          </div>
+          <p data-stock-feedback role="status" aria-live="polite"></p>
+          <footer><button class="secondary-button" type="button" data-close-operational>Cancelar</button>
+            <button class="primary-button" type="submit">Registrar ${label.toLowerCase()}</button></footer>
+        </form>
+      </section>
+    </div>`);
+  document.querySelector("[data-stock-movement-form] input")?.focus();
+}
 
-  if (currentEmpresaId !== "demo_empresa") {
-    const key = product.firebaseKey || product.id || productId(product);
-    const today = dateIsoFromToday(0);
-    const updates = {};
-    updates[`empresas/${currentEmpresaId}/ingredientes/${key}/quantidadeNumero`] = next;
-    updates[`empresas/${currentEmpresaId}/ingredientes/${key}/quantidade`] = product.estoque;
-    updates[`empresas/${currentEmpresaId}/ingredientes/${key}/status`] = product.status;
-    updates[`empresas/${currentEmpresaId}/ingredientes/${key}/responsavelVerificacao`] = product.responsavel;
-    updates[`empresas/${currentEmpresaId}/ingredientes/${key}/timestampVerificacao`] = Date.now();
-    await firebase.database().ref().update(updates);
-    await firebase.database().ref(`empresas/${currentEmpresaId}/movimentacoesEstoque/${today}`).push().set({
-      empresaId: currentEmpresaId,
-      unidadeId: product.unidadeId || "",
-      ingredienteId: key,
-      ingredienteNome: product.nome,
-      tipo: type === "entrada" ? "ENTRADA" : "SAIDA",
-      quantidadeInformada: amount,
-      quantidadeAnterior: previous,
-      quantidadeAtual: next,
-      unidade: product.unidade || "",
-      motivo: type === "entrada" ? "Entrada lançada pelo painel web" : "Saída lançada pelo painel web",
-      dataCardapio: product.dataCardapio || today,
-      responsavel: product.responsavel,
-      timestamp: Date.now()
-    });
+function stockBalance(item) {
+  if (typeof item.quantidadeNumero === "number") return item.quantidadeNumero;
+  const text = String(item.quantidade ?? "").trim().split(/\s+/, 1)[0];
+  return text ? Number(text.includes(",") ? text.replaceAll(".", "").replace(",", ".") : text) : NaN;
+}
+
+function applyStockMovement(item, operationId, context) {
+  if (item == null) return null;
+  if (item.movimentos?.[operationId]) return item;
+  const { type, amount, unit, measure, company, key, uid, responsible, reason, timestamp } = context;
+  if (!unit || item.unidadeId !== unit || (item.unidade || "") !== measure) return;
+  if (!["entrada", "saida"].includes(type) || !Number.isFinite(amount) || amount <= 0) return;
+  const previous = stockBalance(item);
+  const next = Number((previous + (type === "entrada" ? amount : -amount)).toFixed(6));
+  if (!Number.isFinite(previous) || !Number.isFinite(next) || previous < 0 || next < 0) return;
+
+  return {
+    ...item,
+    quantidadeNumero: next,
+    quantidade: `${String(next).replace(".", ",")} ${measure}`.trim(),
+    status: next === 0 ? "FALTANDO" : next < Number(item.quantidadeMinima) ? "BAIXO" : "DISPONIVEL",
+    responsavelVerificacao: responsible,
+    timestampVerificacao: timestamp,
+    movimentos: {
+      ...item.movimentos,
+      [operationId]: {
+        empresaId: company, unidadeId: item.unidadeId, ingredienteId: key,
+        ingredienteNome: item.nomeIngrediente || item.nome || "",
+        tipo: type === "entrada" ? "ENTRADA" : "SAIDA",
+        quantidadeInformada: amount, quantidadeAnterior: previous, quantidadeAtual: next,
+        unidade: measure, motivo: reason, uid, responsavel: responsible, timestamp
+      }
+    }
+  };
+}
+
+async function saveStockMovement(form) {
+  if (!pageAllowed("produtos") || currentEmpresaId !== form.dataset.company) throw new Error("O acesso ao estoque foi alterado.");
+  const product = currentData.products.find((item) => (item.firebaseKey || item.id) === form.dataset.item);
+  if (!product) throw new Error("Item indisponível.");
+  const data = new FormData(form);
+  const quantity = String(data.get("quantidade") || "").trim().replace(",", ".");
+  const amount = Number(quantity);
+  const reason = String(data.get("motivo") || "").trim();
+  const type = form.dataset.type;
+  if (!/^[0-9]{1,12}(\.[0-9]{1,6})?$/.test(quantity) || amount <= 0) {
+    throw new Error("Informe uma quantidade maior que zero com até seis casas decimais.");
   }
+  if (type === "saida" && !reason) throw new Error("Informe o motivo da saída.");
 
+  const demo = isDemoMode();
+  const uid = currentAuthUser()?.uid;
+  if (!demo && !uid) throw new Error("Entre novamente para registrar a movimentação.");
+  const context = { type, amount, reason, uid: uid || "demo", unit: product.unidadeId,
+    measure: product.medidaRegistrada ?? product.unidade ?? "", company: currentEmpresaId, key: form.dataset.item,
+    responsible: currentAdminLabel(), timestamp: demo ? Date.now() : firebase.database.ServerValue.TIMESTAMP };
+  let saved;
+  if (demo) {
+    saved = applyStockMovement({
+      ...product, quantidadeNumero: product.estoqueNumero ?? parseNumber(product.estoque),
+      quantidadeMinima: product.minimoNumero ?? parseNumber(product.minimo)
+    }, String(Date.now()), context);
+  } else {
+    const itemRef = firebase.database().ref(`empresas/${context.company}/ingredientes/${context.key}`);
+    const operationId = itemRef.child("movimentos").push().key;
+    const result = await itemRef.transaction(
+      (item) => applyStockMovement(item, operationId, context), undefined, false);
+    if (result.committed && result.snapshot.child("movimentos").hasChild(operationId)) saved = result.snapshot.val();
+    if (currentEmpresaId !== context.company || currentAuthUser()?.uid !== uid) return;
+  }
+  if (!saved) throw new Error("Movimentação não aplicada. Confira o saldo, a unidade e a medida atuais do item.");
+  Object.assign(product, { estoque: saved.quantidade, estoqueNumero: saved.quantidadeNumero, status: saved.status,
+    atualizado: "Agora", responsavel: context.responsible, movimentos: saved.movimentos });
+  closeOperationalModal();
   render();
-  showToast(type === "entrada" ? "Entrada registrada no estoque." : "Saída registrada no estoque.");
+  showToast(demo ? "Movimentação registrada na demonstração." : "Saldo e histórico salvos no Firebase.");
 }
 
 async function saveDelivery(delivery) {
@@ -7616,8 +7688,8 @@ async function handleAction(action) {
   if (action === "novo-cardapio") return createMenuDraft();
   if (action === "nova-rotacao") return openRotationModal();
   if (action === "duplicar") return duplicateMenu();
-  if (action === "entrada") return adjustProductStock("entrada");
-  if (action === "saida") return adjustProductStock("saida");
+  if (action === "entrada") return openStockMovement("entrada");
+  if (action === "saida") return openStockMovement("saida");
   if (action === "testar-conexao") return testSelectedConnection();
   if (action === "atualizar-pagamento" || action === "alterar-plano") return showToast("Pagamento indisponível até a configuração final do Stripe.");
   if (action === "redefinir-senha") return sendPasswordReset();
@@ -7737,7 +7809,7 @@ document.addEventListener("click", async (event) => {
   }
 
   if (event.target.closest("[data-close-operational]") || event.target.matches("[data-operational-modal]")) {
-    closeOperationalModal();
+    if (!document.querySelector("[data-stock-movement-form][data-pending]")) closeOperationalModal();
     return;
   }
 
@@ -7988,6 +8060,25 @@ document.addEventListener("click", async (event) => {
 });
 
 document.addEventListener("submit", async (event) => {
+  const stockForm = event.target.closest("[data-stock-movement-form]");
+  if (stockForm) {
+    event.preventDefault();
+    if (stockForm.dataset.pending) return;
+    stockForm.dataset.pending = "true";
+    const feedback = stockForm.querySelector("[data-stock-feedback]");
+    const controls = stockForm.closest("[data-operational-modal]").querySelectorAll("button");
+    controls.forEach((button) => { button.disabled = true; });
+    feedback.textContent = "Aguardando confirmação do Firebase…";
+    try {
+      await saveStockMovement(stockForm);
+    } catch (error) {
+      feedback.textContent = error?.message || "O Firebase não confirmou a movimentação.";
+    } finally {
+      controls.forEach((button) => { button.disabled = false; });
+      delete stockForm.dataset.pending;
+    }
+    return;
+  }
   const employeeForm = event.target.closest("[data-employee-form]");
   const destinationForm = event.target.closest("[data-destination-form]");
   const productionPlanForm = event.target.closest("[data-production-plan-form]");

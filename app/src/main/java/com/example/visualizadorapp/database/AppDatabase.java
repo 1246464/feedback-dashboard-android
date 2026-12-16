@@ -28,7 +28,7 @@ import java.util.concurrent.Executors;
     TarefaPreparo.class,
     PassagemTurno.class,
     MudancaCardapio.class
-}, version = 13, exportSchema = false)
+}, version = 14, exportSchema = false)
 public abstract class AppDatabase extends RoomDatabase {
     public static final androidx.room.migration.Migration MIGRATION_10_11 = new androidx.room.migration.Migration(10, 11) {
         @Override public void migrate(@androidx.annotation.NonNull androidx.sqlite.db.SupportSQLiteDatabase database) {
@@ -48,6 +48,12 @@ public abstract class AppDatabase extends RoomDatabase {
             database.execSQL("ALTER TABLE reservas ADD COLUMN firebaseKey TEXT");
             database.execSQL("CREATE UNIQUE INDEX index_reservas_empresaId_data_firebaseKey "
                     + "ON reservas (empresaId, data, firebaseKey)");
+        }
+    };
+
+    public static final androidx.room.migration.Migration MIGRATION_13_14 = new androidx.room.migration.Migration(13, 14) {
+        @Override public void migrate(@androidx.annotation.NonNull androidx.sqlite.db.SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE ingredientes ADD COLUMN firebaseKey TEXT");
         }
     };
 
@@ -77,7 +83,7 @@ public abstract class AppDatabase extends RoomDatabase {
                         context.getApplicationContext(),
                         AppDatabase.class,
                         requestedDatabaseName
-                ).addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build();
+                ).addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14).build();
                 currentDatabaseName = requestedDatabaseName;
             }
             return INSTANCE;
