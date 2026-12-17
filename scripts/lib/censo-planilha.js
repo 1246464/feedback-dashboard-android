@@ -45,8 +45,8 @@ function findColumn(headers, aliases) {
 
 function activeMarker(value) {
   const marker = normalize(value);
-  if (!marker) return false;
-  return !["-", "n", "nao", "não", "0", "suspenso", "suspensa", "jejum", "npo"].includes(marker);
+  if (!marker || value === false) return false;
+  return !["-", "n", "nao", "não", "0", "false", "falso", "suspenso", "suspensa", "jejum", "npo"].includes(marker);
 }
 
 function suspendedDiet(value) {
@@ -76,12 +76,31 @@ function resolveMeals(row, indexes, source) {
   return foundColumns.filter(([, key]) => activeMarker(row[indexes[key]]));
 }
 
-function buildCensusRecords(values, source, options = {}) {
-  if (!Array.isArray(values) || !values.length) return [];
+function censusHeaders(values, source) {
   const headerRow = Math.max(0, Number(source.headerRow || 1) - 1);
   const headers = values[headerRow] || [];
+  if (!headers.some(normalize)) throw new Error(`${source.id}: cabeçalho ausente na linha ${headerRow + 1}.`);
+  return headers;
+}
+
+function buildCensusRecords(values, source, options = {}) {
+  const headerRow = Math.max(0, Number(source.headerRow || 1) - 1);
+  const headers = censusHeaders(values, source);
   const aliases = mergeAliases(source);
   const indexes = Object.fromEntries(Object.entries(aliases).map(([key, names]) => [key, findColumn(headers, names)]));
+  for (const [key, names] of Object.entries(aliases)) {
+    const matchingColumns = headers.filter((header) => normalize(header) && names.some((name) => normalize(name) === normalize(header)));
+    const chosenColumn = headers[indexes[key]];
+    if (matchingColumns.filter((header) => normalize(header) === normalize(chosenColumn)).length > 1) {
+      throw new Error(`${source.id}: cabeçalho repetido para o campo ${key}.`);
+    }
+    if (source.columns?.[key] != null && names.length && indexes[key] < 0) {
+      throw new Error(`${source.id}: coluna mapeada para ${key} não encontrada.`);
+    }
+  }
+  if (!MEALS.some(([label, key]) => indexes[key] >= 0 || source.defaultMeals?.some((meal) => normalize(meal) === normalize(label)))) {
+    throw new Error(`${source.id}: mapeie uma coluna de refeição ou configure refeições padrão.`);
+  }
   if (indexes.nome < 0) throw new Error(`${source.nome || source.setorNome}: coluna de nome não encontrada.`);
 
   const syncTime = Number(options.syncTime || Date.now());
@@ -93,13 +112,15 @@ function buildCensusRecords(values, source, options = {}) {
     if (!name) return;
     const bed = indexes.leito >= 0 ? String(row[indexes.leito] || "").trim() : "";
     const diet = indexes.dieta >= 0 ? String(row[indexes.dieta] || "Geral").trim() || "Geral" : "Geral";
-    const sourceId = indexes.identificador >= 0 ? String(row[indexes.identificador] || "").trim() : "";
+    const sourceId = indexes.identificador >= 0 ? String(row[indexes.identificador] ?? "").trim() : "";
     const shift = indexes.plantao >= 0 ? String(row[indexes.plantao] || source.plantao || "").trim() : String(source.plantao || "");
     const personType = String(source.pessoaTipo || "PACIENTE").toUpperCase();
     const meals = resolveMeals(row, indexes, source);
 
+    const legacyIdentity = !source.tipo || source.tipo === "google_sheets";
+    const identity = sourceId || (legacyIdentity ? bed || offset + headerRow + 2 : `pessoa:${normalize(name)}:${normalize(bed)}`);
     meals.forEach(([meal, , defaultTime]) => {
-      const sourceKey = `${source.nome || source.setorId}:${sourceId || bed || offset + headerRow + 2}:${meal}`;
+      const sourceKey = `${source.nome || source.setorId}:${identity}:${meal}`;
       const id = stableId([source.empresaId, source.unidadeId, date, sourceKey]);
       records.push({
         id,
@@ -119,7 +140,7 @@ function buildCensusRecords(values, source, options = {}) {
         dieta: diet.slice(0, 80),
         observacaoOperacional: suspendedDiet(diet) ? "Dieta suspensa na origem" : "",
         status: suspendedDiet(diet) ? "SUSPENSO" : "PENDENTE",
-        origem: "GOOGLE_SHEETS",
+        origem: legacyIdentity ? "GOOGLE_SHEETS" : source.tipo.toUpperCase(),
         chaveOrigem: sourceKey,
         fonteId: source.id || slug(source.nome || source.setorId),
         sincronizadoEm: syncTime
@@ -129,9 +150,9 @@ function buildCensusRecords(values, source, options = {}) {
   return records;
 }
 
-function reconcileCensus(existing = {}, incoming = [], syncTime = Date.now()) {
+function reconcileCensus(existing = {}, incoming = [], syncTime = Date.now(), syncedSources) {
   const result = {};
-  const terminalStatuses = new Set(["SERVIDO", "NAO_SERVIDO", "CANCELADO"]);
+  const terminalStatuses = new Set(["SERVIDO", "NAO_SERVIDO", "CANCELADO", "TRANSFERIDO"]);
   for (const record of incoming) {
     const current = existing[record.id];
     result[record.id] = current && terminalStatuses.has(current.status)
@@ -151,11 +172,14 @@ function reconcileCensus(existing = {}, incoming = [], syncTime = Date.now()) {
   }
   for (const [id, current] of Object.entries(existing || {})) {
     if (result[id]) continue;
-    result[id] = current.origem === "GOOGLE_SHEETS" && !terminalStatuses.has(current.status)
+    const synced = syncedSources
+      ? syncedSources.has(current.fonteId) && ["GOOGLE_SHEETS", "EXCEL_URL", "EXCEL_MICROSOFT365", "EXCEL_ARQUIVO", "CSV_ARQUIVO"].includes(current.origem)
+      : current.origem === "GOOGLE_SHEETS";
+    result[id] = synced && !terminalStatuses.has(current.status)
       ? { ...current, status: "ALTA", sincronizadoEm: syncTime, observacaoOperacional: "Não encontrado na última sincronização" }
       : current;
   }
   return result;
 }
 
-module.exports = { buildCensusRecords, reconcileCensus, normalize, stableId };
+module.exports = { buildCensusRecords, reconcileCensus, normalize, stableId, censusHeaders, DEFAULT_ALIASES, MEALS };

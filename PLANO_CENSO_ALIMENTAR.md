@@ -9,7 +9,8 @@ o atendimento de cada refeição.
 
 ## O que foi implementado
 
-- Importação somente leitura de planilhas do Google Sheets.
+- Importação somente leitura de Excel por link HTTPS, Excel privado do Microsoft 365, arquivos Excel ou CSV e Google Sheets.
+- Assistente que lê o cabeçalho e salva o mapeamento escolhido por fonte.
 - Uma fonte configurável por setor, unidade, tipo de pessoa e intervalo da planilha.
 - Normalização dos campos leito, nome, dieta, refeição, horário e plantão.
 - Identificador estável para não duplicar pessoas a cada sincronização.
@@ -35,39 +36,86 @@ Assinaturas, diagnósticos, telefone, documentos e colunas não configuradas nã
 copiados para o Firebase. A planilha e o banco devem usar dados fictícios nos ambientes
 de demonstração e teste.
 
-## Configuração do Google Sheets
+## Configuração das fontes
 
-1. Crie uma conta de serviço em um projeto Google Cloud controlado pela empresa.
-2. Habilite a Google Sheets API para esse projeto.
-3. Compartilhe cada planilha apenas como leitora com o e-mail da conta de serviço.
-4. Guarde o JSON da conta de serviço fora do repositório.
-5. Copie `config/censo-fontes.example.json` para `config/censo-fontes.json`.
-6. Preencha `spreadsheetId`, `range`, empresa, unidade, setor e tipo de pessoa de cada fonte.
+Use Node.js 22 ou superior e rode `npm ci` na pasta do projeto. Copie
+`config/censo-fontes.example.json` para `config/censo-fontes.json`. No arquivo local,
+preencha o ID da empresa, a URL do Realtime Database e mantenha somente as fontes que
+serão usadas. Cada fonte tem seu próprio ID, unidade, setor, tipo de pessoa e
+mapeamento. O campo `timeZone` define o dia escolhido para publicação. O exemplo
+usa `America/Sao_Paulo`.
 
-O campo `timeZone` define o dia operacional usado pela sincronização. O exemplo já usa
-`America/Sao_Paulo`, evitando que uma execução noturna grave o censo no dia seguinte.
+| Campo `tipo` | Configuração da fonte |
+| --- | --- |
+| `excel_url` | `urlEnv` é o nome da variável local que contém o link HTTPS que baixa o .xlsx. `aba` é o nome da aba ou o número dela a partir de 1. |
+| `excel_microsoft365` | `tenantId`, `clientId`, `clientSecretEnv`, `driveId`, `itemId` e `aba`. A TI autoriza o acesso no Microsoft 365. |
+| `excel_arquivo` | `arquivo` é o caminho local do .xlsx, absoluto ou relativo ao arquivo de configuração. Aceita `aba`. |
+| `csv_arquivo` | `arquivo` é o caminho do CSV em UTF-8. A vírgula é o delimitador padrão. Use `"delimitador": ";"` se necessário. |
+| `google_sheets` | Use `spreadsheetId` e `range`, por exemplo `Censo!A:Z`. Fontes anteriores sem `tipo` continuam usando Google Sheets. |
 
-Cabeçalhos reconhecidos incluem variações de `Leito`, `Nome`, `Dieta`, `ID`, `Plantão`,
-`Café da manhã`, `Almoço`, `Lanche`, `Jantar` e `Ceia`.
+O download aceita links que entregam um .xlsx diretamente, inclusive com
+redirecionamento HTTPS. Execute somente configurações e links aprovados pela empresa.
+Excel e CSV aceitam arquivos de até 10 MB. Prefira formatar identificadores como texto
+na origem para preservar zeros à esquerda.
 
-## Execução segura
+### Excel privado no Microsoft 365
 
-No PowerShell:
+O responsável pelo Microsoft 365 registra um aplicativo no Microsoft Entra ID e
+autoriza a leitura pelo Microsoft Graph. Para um arquivo corporativo em SharePoint,
+a TI pode usar a permissão de aplicativo `Sites.Selected` com consentimento do
+administrador e conceder acesso de leitura especificamente ao site autorizado.
+A TI identifica o arquivo pelo `driveId` e `itemId` no Microsoft Graph e entrega os
+IDs para a configuração local. `clientSecretEnv` indica o nome de uma variável local
+que recebe o segredo, como `CENSO_MICROSOFT_CLIENT_SECRET`.
+
+O convite de uma pessoa dá acesso à sessão dessa pessoa. A leitura agendada usa a
+autorização do aplicativo, concedida pela TI. Enquanto faltarem credenciais ou
+permissões, a execução retorna **Aguardando autorização** e o censo publicado é
+preservado. Quando a tarefa tem acesso ao Firebase, o painel exibe esse estado em
+Integrações. A próxima execução pode ler o arquivo assim que a TI liberar o acesso.
+Portais que usam outro provedor precisam de um conector para a API desse provedor.
+
+### Google Sheets
+
+Habilite a Google Sheets API no projeto Google Cloud da conta de serviço. Compartilhe
+cada planilha com o e-mail dessa conta apenas como leitora. Guarde o JSON da conta
+de serviço fora do repositório e informe seu caminho em
+`GOOGLE_APPLICATION_CREDENTIALS`. A publicação de qualquer fonte no Firebase
+também usa uma conta de serviço com acesso de escrita ao Realtime Database do projeto.
+
+## Escolha das colunas e conferência
+
+Defina `headerRow` com o número da linha do cabeçalho, começando em 1. No PowerShell:
 
 ```powershell
 $env:CENSO_CONFIG_PATH = "config/censo-fontes.json"
-$env:GOOGLE_APPLICATION_CREDENTIALS = "C:\caminho-seguro\service-account.json"
+npm.cmd run sync:censo -- --mapear ps_central_pacientes
 npm.cmd run sync:censo -- --dry-run
 ```
 
-O modo `--dry-run` valida fontes e quantidades sem gravar dados e sem imprimir nomes.
+Defina também a variável do link ou do segredo, se for exigida pela fonte, usando
+a configuração local aprovada pela empresa. Troque `ps_central_pacientes` pelo
+ID da fonte desejada. O assistente mostra os cabeçalhos, permite escolher cada coluna
+pelo número ou ignorar campos opcionais e pede confirmação antes de gravar a
+configuração. Quando a origem não tem colunas de refeição, escolha quais refeições
+padrão valem para as linhas com nome. Se possível, mapeie um ID único por pessoa.
+Uma chave repetida, um cabeçalho mapeado que sumiu ou uma fonte ilegível interrompe
+a publicação. Uma aba com cabeçalho válido e sem registros pode indicar um
+censo vazio e marcar como alta as pendências daquela fonte.
+
+O modo `--dry-run` exibe as quantidades por fonte sem gravar no Firebase.
 Depois da conferência:
 
 ```powershell
+$env:GOOGLE_APPLICATION_CREDENTIALS = "C:\caminho-seguro\service-account.json"
 npm.cmd run sync:censo
 ```
 
-É possível sincronizar outra data informando `CENSO_DATA` no formato `yyyy-MM-dd`.
+A sincronização pode ser executada no Agendador de Tarefas do Windows ou em um
+servidor da empresa usando o mesmo comando, o diretório do projeto e a configuração
+da conta que executa a tarefa. Ela funciona sem Cloud Functions. Use `CENSO_DATA`
+no formato `yyyy-MM-dd` apenas para uma execução dirigida a outra data. As fontes
+devem conter o censo da data selecionada.
 
 ## Caminho no Firebase
 
