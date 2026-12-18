@@ -2456,6 +2456,34 @@ function analyticsAverageEntries(records, labelForRecord) {
     .sort((a, b) => b.average - a.average);
 }
 
+function analyticsCalendarWeeks(records, reference = new Date()) {
+  const currentStart = new Date(reference);
+  currentStart.setDate(currentStart.getDate() - (currentStart.getDay() + 6) % 7);
+  const previousStart = new Date(currentStart);
+  previousStart.setDate(previousStart.getDate() - 7);
+
+  const today = dateIso(reference);
+  const monday = dateIso(currentStart);
+  const previousMonday = dateIso(previousStart);
+  const current = { sum: 0, count: 0 };
+  const previous = { sum: 0, count: 0 };
+
+  for (const item of records) {
+    const day = dashboardDateIso(item);
+    const rating = analyticsAppRatingValue(item.nivel || item.rating || item.avaliacao);
+    if (!rating || day < previousMonday || day > today) continue;
+    const week = day >= monday ? current : previous;
+    week.sum += rating;
+    week.count++;
+  }
+
+  const currentWeekSatisfaction = current.count ? current.sum / current.count : null;
+  const previousWeekSatisfaction = previous.count ? previous.sum / previous.count : null;
+  const weeklyDelta = currentWeekSatisfaction !== null && previousWeekSatisfaction !== null
+    ? ((currentWeekSatisfaction - previousWeekSatisfaction) / previousWeekSatisfaction) * 100 : null;
+  return { currentWeekSatisfaction, previousWeekSatisfaction, weeklyDelta };
+}
+
 function calculateAnalytics(unitId = "todas", period = "30") {
   const unit = unitId === "todas" ? null : currentData.units.find((item) => item.id === unitId);
   const inScope = (items) => (items || []).filter((item) => analyticsMatchesUnit(item, unit));
@@ -2532,21 +2560,7 @@ function calculateAnalytics(unitId = "todas", period = "30") {
     .filter((item) => item.label !== "Sem data")
     .sort((a, b) => a.label.localeCompare(b.label))
     .slice(-10);
-  const scopedEvaluations = inScope(currentData.evaluations);
-  const now = new Date();
-  now.setHours(23, 59, 59, 999);
-  const rangeAverage = (startDaysAgo, endDaysAgo) => {
-    const rangeRatings = scopedEvaluations.filter((item) => {
-      const date = analyticsDate(item);
-      if (!date || Number.isNaN(date.getTime())) return false;
-      const age = Math.floor((now.getTime() - date.getTime()) / 86400000);
-      return age >= startDaysAgo && age <= endDaysAgo;
-    }).map((item) => analyticsAppRatingValue(item.nivel || item.rating || item.avaliacao)).filter(Boolean);
-    return rangeRatings.length ? rangeRatings.reduce((sum, value) => sum + value, 0) / rangeRatings.length : 0;
-  };
-  const currentWeekSatisfaction = rangeAverage(0, 6);
-  const previousWeekSatisfaction = rangeAverage(7, 13);
-  const weeklyDelta = previousWeekSatisfaction ? ((currentWeekSatisfaction - previousWeekSatisfaction) / previousWeekSatisfaction) * 100 : null;
+  const weeklyComparison = analyticsCalendarWeeks(inScope(currentData.evaluations));
   const weightedSignals = [
     products.length && [stockScore, 0.28],
     menus.length && [menuScore, 0.22],
@@ -2582,9 +2596,7 @@ function calculateAnalytics(unitId = "todas", period = "30") {
     satisfactionBySchedule,
     menuRanking,
     satisfactionTrend,
-    currentWeekSatisfaction,
-    previousWeekSatisfaction,
-    weeklyDelta,
+    ...weeklyComparison,
     productionTotal,
     reservationTotal,
     costTotal,
@@ -2691,9 +2703,12 @@ function analyticsWeeklyComparison(metrics) {
   const current = metrics.currentWeekSatisfaction;
   const previous = metrics.previousWeekSatisfaction;
   const delta = metrics.weeklyDelta;
+  const value = average => average === null
+    ? "<strong>Sem avaliações</strong>"
+    : `<strong>${average.toFixed(1).replace(".", ",")}<small>/4</small></strong>`;
   return `<div class="analytics-weekly-comparison">
-    <div><span>Semana anterior</span><strong>${previous ? previous.toFixed(1).replace(".", ",") : "--"}<small>${previous ? "/4" : ""}</small></strong></div>
-    <div><span>Semana atual</span><strong>${current ? current.toFixed(1).replace(".", ",") : "--"}<small>${current ? "/4" : ""}</small></strong></div>
+    <div><span>Semana anterior</span>${value(previous)}</div>
+    <div><span>Semana atual</span>${value(current)}</div>
     <p class="${delta === null ? "neutral" : delta >= 0 ? "good" : "risk"}">${delta === null ? "Histórico insuficiente para comparar" : `${delta >= 0 ? "+" : ""}${delta.toFixed(1).replace(".", ",")}% em relação à semana anterior`}</p>
   </div>`;
 }
@@ -2764,7 +2779,7 @@ function renderAnalises() {
     <section class="analytics-experience-grid">
       ${panel("Satisfação geral", "Distribuição das avaliações no período", analyticsDistributionChart(metrics.satisfactionDistribution))}
       ${panel("Escolhas do cardápio", "Prato principal, ovo e distribuição por unidade", analyticsChoicesChart(metrics))}
-      ${panel("Comparação semanal", "Mudança da satisfação entre as duas últimas semanas", analyticsWeeklyComparison(metrics))}
+      ${panel("Comparação semanal", "Satisfação na semana atual e na anterior, de segunda a domingo", analyticsWeeklyComparison(metrics))}
     </section>
 
     <section class="analytics-behavior-grid">
@@ -6165,8 +6180,8 @@ function getPageRows() {
       totalAvaliacoes: row.metrics.evaluations.length,
       escolhasPratoPrincipal: row.metrics.choiceSummary.main,
       escolhasOvo: row.metrics.choiceSummary.egg,
-      semanaAtual: row.metrics.currentWeekSatisfaction ? `${row.metrics.currentWeekSatisfaction.toFixed(1)}/4` : "sem dados",
-      semanaAnterior: row.metrics.previousWeekSatisfaction ? `${row.metrics.previousWeekSatisfaction.toFixed(1)}/4` : "sem dados",
+      semanaAtual: row.metrics.currentWeekSatisfaction !== null ? `${row.metrics.currentWeekSatisfaction.toFixed(1)}/4` : "sem dados",
+      semanaAnterior: row.metrics.previousWeekSatisfaction !== null ? `${row.metrics.previousWeekSatisfaction.toFixed(1)}/4` : "sem dados",
       producaoPlanejada: row.metrics.productionTotal,
       reservas: row.metrics.reservationTotal,
       custo: row.metrics.costTotal,

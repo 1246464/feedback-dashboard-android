@@ -345,7 +345,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="8. Comparação Semana Anterior vs Atual"
+            android:text="8. Comparação semanal"
             android:layout_marginTop="16dp"
             android:textStyle="bold"
             android:textSize="16sp"
@@ -353,7 +353,12 @@
         <com.github.mikephil.charting.charts.BarChart
             android:id="@+id/chartComparacaoSemanal"
             android:layout_width="match_parent"
-            android:layout_height="300dp"
-            android:layout_marginBottom="24dp" />
+            android:layout_height="300dp" />
+        <TextView
+            android:id="@+id/txtComparacaoSemanal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="24dp"
+            android:visibility="gone" />
     </LinearLayout>
 </ScrollView>

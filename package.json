@@ -7,6 +7,7 @@
     "test:realtime": "node --test tests/realtime-sync.test.cjs tests/realtime-dom.test.cjs tests/menu-save.test.cjs",
     "test:planning": "node --test tests/operational-planning.test.cjs",
     "test:censo": "node --test tests/censo-planilha.test.cjs",
+    "test:analytics": "node --test tests/analytics-weekly.test.cjs",
     "sync:censo": "node scripts/sincronizar-censo-google-sheets.js"
   },
   "devDependencies": {
