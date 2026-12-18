@@ -539,7 +539,7 @@ function buildDemoData() {
     ],
     integrations: [
       { nome: "Firebase", desc: "Banco de dados e autenticação", status: "Conectada", sync: "Hoje, 09:41" },
-      { nome: "Google Sheets - Censo", desc: "Censo de pacientes e acompanhantes por setor", status: "Preparada", sync: "Aguardando credenciais" },
+      { nome: "Censo alimentar", desc: "Excel, Microsoft 365, CSV ou Google Sheets", status: "Aguardando configuração", sync: "Sem registro" },
       { nome: "Stripe", desc: "Pagamentos e assinaturas", status: "Conectada", sync: "Hoje, 09:35" },
       { nome: "WhatsApp", desc: "Mensagens e notificações", status: "Conectada", sync: "Hoje, 09:30" },
       { nome: "E-mail SMTP", desc: "E-mails transacionais", status: "Conectada", sync: "Hoje, 09:28" },
@@ -3585,7 +3585,7 @@ function censusDetail(item) {
       <div><dt>Refeição</dt><dd>${escapeHtml(item.refeicao)} · ${escapeHtml(item.horarioPrevisto || "Sem horário")}</dd></div>
       <div><dt>Dieta</dt><dd>${escapeHtml(item.dieta)}</dd></div>
       <div><dt>Plantão</dt><dd>${escapeHtml(item.plantao || "Não informado")}</dd></div>
-      <div><dt>Origem</dt><dd>${escapeHtml(item.origem === "GOOGLE_SHEETS" ? "Google Sheets" : item.origem || "Manual")}</dd></div>
+      <div><dt>Origem</dt><dd>${escapeHtml(({ GOOGLE_SHEETS: "Google Sheets", EXCEL_URL: "Excel por link", EXCEL_MICROSOFT365: "Microsoft 365", EXCEL_ARQUIVO: "Excel", CSV_ARQUIVO: "CSV" })[item.origem] || item.origem || "Manual")}</dd></div>
       <div><dt>Sincronizado</dt><dd>${escapeHtml(mealRequestTimestamp(item.sincronizadoEm))}</dd></div>
       <div><dt>Status</dt><dd>${censusStatusChip(item.status)}</dd></div>
     </dl>
@@ -5026,8 +5026,9 @@ function renderIntegracoes() {
                 <p class="muted">${escapeHtml(item.desc)}</p>
                 <span class="muted">Última sincronização: ${escapeHtml(item.sync)}</span>
                 <div class="button-row">
-                  <button class="secondary-button" type="button" data-action="configurar">Configurar</button>
-                  <button class="secondary-button" type="button" data-action="testar-conexao">Testar</button>
+                  ${item.nome === "Censo alimentar"
+                    ? '<span class="muted">Configure a fonte e mapeie as colunas pelo assistente no computador da empresa.</span>'
+                    : '<button class="secondary-button" type="button" data-action="configurar">Configurar</button><button class="secondary-button" type="button" data-action="testar-conexao">Testar</button>'}
                   <button class="secondary-button" type="button" data-action="ver-historico">Ver logs</button>
                 </div>
               </article>
@@ -5037,7 +5038,7 @@ function renderIntegracoes() {
         ${panel("Logs recentes", "", table(["Data", "Integração", "Evento", "Status"],
           currentData.integrationLogs.map((item) => `
             <tr>
-              <td>${escapeHtml(item.data || item.criadoEm || "Sem data")}</td>
+              <td>${escapeHtml(item.data || (item.criadoEm ? new Date(item.criadoEm).toLocaleString("pt-BR") : "Sem data"))}</td>
               <td>${escapeHtml(item.integracao || item.nome || "Integração")}</td>
               <td>${escapeHtml(item.evento || item.mensagem || "Sem descrição")}</td>
               <td>${chip(recordStatus(item))}</td>
@@ -5050,7 +5051,7 @@ function renderIntegracoes() {
         ["Ambiente", selected.ambiente || "Não informado"],
         ["Última sincronização", selected.sync || "Sem registro"],
         ["Configuração", selected.configurada ? "Configurada" : "Pendente"]
-      ], ["Testar conexão", "Salvar"])}
+      ], selected.nome === "Censo alimentar" ? [] : ["Testar conexão", "Salvar"])}
     </section>
   `;
 }
@@ -5611,11 +5612,18 @@ function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
   const clients = parseCollection(clientsSnap);
   const suggestions = parseNestedFirebaseRecords(suggestionsSnap, "data");
   const billing = parseCollection(billingSnap);
-  const integrations = parseCollection(integrationsSnap);
-  if (!integrations.some((item) => item.nome === "Google Sheets - Censo")) {
-    integrations.push({ nome: "Google Sheets - Censo", desc: "Censo de pacientes e acompanhantes por setor", status: "Preparada", sync: "Aguardando credenciais" });
-  }
-  const integrationLogs = parseCollection(integrationLogsSnap);
+  const integrationLogs = parseCollection(integrationLogsSnap).sort((a, b) => Number(b.criadoEm || 0) - Number(a.criadoEm || 0));
+  const integrations = parseCollection(integrationsSnap).filter((item) => !["Google Sheets - Censo", "Censo alimentar"].includes(item.nome));
+  const censusLogs = integrationLogs.filter((item) => ["Google Sheets - Censo", "Censo alimentar"].includes(item.integracao));
+  const latestCensusLog = censusLogs[0];
+  const lastCensusSync = censusLogs.find((item) => item.status === "Sucesso");
+  integrations.push({
+    nome: "Censo alimentar",
+    desc: "Excel, Microsoft 365, CSV ou Google Sheets",
+    status: latestCensusLog?.status === "Sucesso" ? "Conectada" : latestCensusLog?.status || "Aguardando configuração",
+    sync: lastCensusSync?.criadoEm ? new Date(lastCensusSync.criadoEm).toLocaleString("pt-BR") : "Sem registro",
+    configurada: Boolean(lastCensusSync)
+  });
   const userAudit = parseCollection(userAuditSnap);
   const deletionRequests = parseCollection(deletionRequestsSnap);
   const mealRequests = parseCollection(mealRequestsSnap).map(normalizeMealRequest);
@@ -7707,7 +7715,7 @@ async function handleAction(action) {
   }
   if (action === "atualizar-censo") return refreshCensusDate(dashboardFilters.censo.data);
   if (action === "configurar-censo") {
-    selectedRows.integracoes = "Google Sheets - Censo";
+    selectedRows.integracoes = "Censo alimentar";
     currentPage = "integracoes";
     window.location.hash = currentPage;
     render();
