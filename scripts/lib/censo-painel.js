@@ -1,0 +1,316 @@
+const { randomUUID } = require("node:crypto");
+const { readFileSync } = require("node:fs");
+const { initializeApp, cert } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { getDatabase } = require("firebase-admin/database");
+const access = require("../../site-menugestor/access-policy");
+const { normalize, DEFAULT_ALIASES, MEALS, reconcileCensus } = require("./censo-planilha");
+const { saveCensus, recordsForSource, accessToken } = require("../sincronizar-censo");
+
+const demoRows = [
+  ["Leito", "Pessoa", "ID", "Dieta", "Almoço", "Jantar", "Coluna ignorada"],
+  ["201-1", "Paciente fictício A", "P1", "Geral", "X", "X", "Excluída da publicação"],
+  ["201-2", "Paciente fictício B", "P2", "Pastosa", "X", "", "Excluída da publicação"],
+  ["202-1", "Paciente fictício C", "P3", "Jejum", "X", "X", "Excluída da publicação"]
+];
+const demoUnits = { matriz: { nome: "Matriz" }, centro: { nome: "Unidade Centro" } };
+const previewTTL = 10 * 60 * 1000;
+
+function fail(message, status = 400) {
+  throw Object.assign(new Error(message), { status });
+}
+
+function text(value, length, field) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > length) fail(`Confira ${field}.`);
+  return value.trim();
+}
+
+function headersFor(rows, headerRow) {
+  const headers = (rows[headerRow - 1] || []).map((value) => String(value ?? "").trim());
+  if (!headers.some(Boolean)) fail("O cabeçalho está vazio. Confira o intervalo e a linha informada.");
+  return headers;
+}
+
+function sourceFields(body, demo) {
+  const nome = text(body.nome, 80, "o nome da fonte");
+  const headerRow = Number(body.headerRow);
+  if (!Number.isInteger(headerRow) || headerRow < 1 || headerRow > 5000) fail("Indique a linha do cabeçalho dentro do intervalo.");
+  if (demo && body.tipo === "demo") return { nome, headerRow, tipo: "demo" };
+  if (demo || body.tipo !== "google_sheets") fail("Selecione uma fonte disponível.");
+  let url;
+  try {
+    url = new URL(body.link);
+  } catch {
+    fail("Cole o link do Google Sheets.");
+  }
+  const sheet = /^\/spreadsheets\/d\/([A-Za-z0-9_-]+)(?:\/|$)/.exec(url.pathname);
+  if (url.origin !== "https://docs.google.com" || !sheet) fail("Cole o link do Google Sheets.");
+  const range = text(body.range, 140, "o intervalo da aba");
+  const bounds = /^.+!([A-Z]{1,2})([1-9][0-9]*):([A-Z]{1,2})([1-9][0-9]*)$/i.exec(range);
+  const column = (label) => [...label.toUpperCase()].reduce((number, letter) => number * 26 + letter.charCodeAt(0) - 64, 0);
+  if (!bounds || Number(bounds[4]) < Number(bounds[2]) || Number(bounds[4]) - Number(bounds[2]) >= 5000
+      || column(bounds[3]) < column(bounds[1]) || column(bounds[3]) - column(bounds[1]) >= 80) {
+    fail("Informe uma aba e um intervalo com início e fim, por exemplo 'PS CENTRAL'!A2:L40.");
+  }
+  return { nome, headerRow, tipo: "google_sheets", spreadsheetId: sheet[1], range };
+}
+
+function mappedRows(rows, source, body, scope, company, now) {
+  const headers = headersFor(rows, source.headerRow);
+  if (JSON.stringify(headers) !== JSON.stringify(source.headers)) fail("O cabeçalho mudou. Teste a fonte novamente em Integrações.", 409);
+  const { unidadeId, setorNome, pessoaTipo, data } = scope;
+  const used = new Set();
+  const columns = Object.fromEntries(Object.keys(DEFAULT_ALIASES).map((field) => {
+    const column = body.columns?.[field];
+    if (column === "" || column == null) return [field, []];
+    if (!Number.isInteger(column) || !headers[column] || used.has(column)) fail("Escolha uma coluna diferente para cada campo.");
+    used.add(column);
+    return [field, [headers[column]]];
+  }));
+  const mealNames = MEALS.map(([label]) => label);
+  const defaultMeals = Array.isArray(body.defaultMeals)
+    ? mealNames.filter((name) => body.defaultMeals.includes(name)) : [];
+  if (!columns.nome.length || !columns.leito.length || !columns.dieta.length) fail("Mapeie nome, leito e dieta.");
+  const hasMealColumns = MEALS.some(([, key]) => columns[key].length);
+  if (hasMealColumns === Boolean(defaultMeals.length)) fail("Escolha colunas de marcação ou refeições fixas para todas as pessoas.");
+  for (const row of rows.slice(source.headerRow)) {
+    if (normalize(row[body.columns.nome]) && (!normalize(row[body.columns.leito]) || !normalize(row[body.columns.dieta]))) {
+      fail("Há uma linha com nome e sem leito ou dieta. Confira o intervalo ou corrija a planilha.");
+    }
+  }
+  const records = recordsForSource(rows, {
+    ...source, nome: source.id, empresaId: company, unidadeId, unidadeNome: scope.unidadeNome,
+    setorId: scope.setorId, setorNome, pessoaTipo, columns, defaultMeals,
+    tipo: "google_sheets", usarIdentidadeDaPessoa: true
+  }, { date: data, syncTime: now });
+  if (!records.length) fail("Nenhuma refeição encontrada. Confira as marcações e o intervalo.");
+  if (records.length > 1000) fail("Divida a fonte em intervalos menores, com até 1000 registros por prévia.");
+  return { records, mapping: { ...scope, columns: body.columns, defaultMeals } };
+}
+
+function demoStore() {
+  const sources = new Map();
+  const days = new Map();
+  return {
+    identify: async () => ({ company: "demo_empresa", uid: "demo", demo: true, units: demoUnits }),
+    list: async () => [...sources.values()],
+    published: async (_, date) => Object.values(days.get(date) || {}),
+    get: async (_, id) => sources.get(id),
+    set: async (_, source) => { sources.set(source.id, source); },
+    readRows: async () => demoRows,
+    publish: async (_, { mapping, source, records, now }) => {
+      days.set(mapping.data, reconcileCensus(days.get(mapping.data), records, now, new Set([source.id])));
+      return Object.values(days.get(mapping.data));
+    }
+  };
+}
+
+function firebaseStore(env) {
+  const databaseUrl = new URL(env.CENSO_DATABASE_URL);
+  if (databaseUrl.protocol !== "https:" || !/\.(firebaseio\.com|firebasedatabase\.app)$/.test(databaseUrl.hostname)
+      || databaseUrl.username || databaseUrl.password || databaseUrl.pathname !== "/" || databaseUrl.search || databaseUrl.hash) {
+    throw new Error("Configure CENSO_DATABASE_URL com a URL HTTPS do Realtime Database.");
+  }
+  const credentials = JSON.parse(readFileSync(env.GOOGLE_APPLICATION_CREDENTIALS, "utf8"));
+  const app = initializeApp({ credential: cert(credentials), databaseURL: databaseUrl.origin }, "censo-painel");
+  const db = getDatabase(app);
+  const approvedSheets = JSON.parse(env.CENSO_PLANILHAS_AUTORIZADAS || "{}");
+  const settings = (company) => db.ref(`integracoesCensoPainel/${company}`);
+  const get = async (ref) => (await ref.get()).val();
+  return {
+    async identify(req) {
+      const token = /^Bearer (\S+)$/.exec(req.headers.authorization || "")?.[1];
+      if (!token) fail("Entre no painel para gerenciar o censo.", 401);
+      let user;
+      try {
+        user = await getAuth(app).verifyIdToken(token, true);
+      } catch {
+        fail("Sessão inválida. Entre novamente no painel.", 401);
+      }
+      const profile = await get(db.ref("usuarios").child(user.uid));
+      if (!access.manager(profile) || !access.allowed(profile, "censoAlimentarGerenciar") || !/^[a-zA-Z0-9_-]+$/.test(profile.empresaId || "")) {
+        fail("Sua conta não tem permissão para gerenciar o censo.", 403);
+      }
+      const configured = await get(db.ref(`empresas/${profile.empresaId}/unidades`)) || {};
+      const units = Object.fromEntries(Object.entries(configured).flatMap(([key, unit]) => {
+        if (!unit || unit.ativo === false) return [];
+        const id = unit.id || unit.unidadeId || key;
+        if (!access.unitAllowed(profile, id) && !access.unitAllowed(profile, unit.codigo || unit.unidadeCodigo)) return [];
+        return [[id, { nome: unit.nome || unit.unidadeNome || id }]];
+      }));
+      return { company: profile.empresaId, uid: user.uid, demo: false, units };
+    },
+    async list(ctx) { return Object.values(await get(settings(ctx.company)) || {}); },
+    async get(ctx, id) { return get(settings(ctx.company).child(id)); },
+    async set(ctx, source) { await settings(ctx.company).child(source.id).set(source); },
+    async readRows(source, ctx) {
+      const allowed = Object.hasOwn(approvedSheets, ctx.company) ? approvedSheets[ctx.company] : null;
+      if (!Array.isArray(allowed) || !allowed.includes(source.spreadsheetId)) {
+        fail("Aguardando autorização. Solicite à TI a liberação desta planilha para a empresa.", 403);
+      }
+      const googleToken = () => accessToken(credentials);
+      try {
+        return await readSourceRows(source, { googleToken, request: fetch });
+      } catch (error) {
+        if (/HTTP (401|403|404)\b/.test(error.message)) fail("Aguardando autorização. Confira o link e o acesso de leitura da conta de serviço.", 403);
+        fail("A leitura falhou. Confira o nome da aba, o intervalo e a configuração da conta de serviço.", 422);
+      }
+    },
+    async publish(ctx, { source, mapping, records, now }) {
+      const token = await accessToken(credentials);
+      const request = (relative, method, headers, body) => fetch(`${databaseUrl.origin}/${relative}.json`, {
+        method, headers: { ...headers, authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000), redirect: "error"
+      });
+      const day = `censosAlimentaresEmpresas/${ctx.company}/${mapping.data}`;
+      await saveCensus(request, day, records, now, new Set([source.id]), (existing) => {
+        if (Object.values(existing).some((record) => record.fonteId === source.id && record.unidadeId !== mapping.unidadeId)) {
+          fail("Esta fonte já tem registros de outra unidade nesta data.", 409);
+        }
+        if (records.some((record) => existing[record.id] && existing[record.id].fonteId !== source.id)) {
+          fail("A prévia coincide com um registro de outra fonte.", 409);
+        }
+      });
+      try {
+        const logId = `censo_painel_${randomUUID()}`;
+        await db.ref(`empresas/${ctx.company}/logsIntegracoes/${logId}`).set({
+          id: logId, integracao: "Censo alimentar", status: "Sucesso",
+          evento: `${records.length} registros de refeição publicados pelo painel`,
+          registros: records.length, dataReferencia: mapping.data, criadoEm: Date.now()
+        });
+      } catch {
+        // A publicação do censo já foi confirmada. A falha do log não exige uma nova publicação.
+      }
+      return undefined;
+    }
+  };
+}
+
+async function payload(req) {
+  const parts = [];
+  let size = 0;
+  for await (const part of req) {
+    size += part.length;
+    if (size > 16_384) fail("Formulário muito grande.", 413);
+    parts.push(part);
+  }
+  try {
+    return JSON.parse(Buffer.concat(parts));
+  } catch {
+    fail("Confira os campos do formulário.");
+  }
+}
+
+function createCensusApi(store, { allowedOrigin } = {}) {
+  const previews = new Map();
+  const publishing = new Set();
+  return async (req, res, action) => {
+    const send = (status, body) => {
+      res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+      res.end(JSON.stringify(body));
+    };
+    if (allowedOrigin && req.headers.origin === allowedOrigin) {
+      res.setHeader("access-control-allow-origin", allowedOrigin);
+      res.setHeader("vary", "Origin");
+      res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+      res.setHeader("access-control-allow-headers", "Authorization, Content-Type");
+    }
+    if (req.method === "OPTIONS") return send(200, {});
+    try {
+      const ctx = await store.identify(req);
+      if (req.method === "GET" && action === "sources") return send(200, { sources: await store.list(ctx), units: ctx.units });
+      if (req.method === "GET" && action === "demo-published" && ctx.demo) {
+        const date = new URL(req.url, "http://localhost").searchParams.get("data");
+        return send(200, { records: await store.published(ctx, date) });
+      }
+      if (req.method !== "POST") fail("Operação indisponível.", 405);
+      if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) fail("Envie o formulário em JSON.", 415);
+      const body = await payload(req);
+      if (!body || typeof body !== "object" || Array.isArray(body)) fail("Confira os campos do formulário.");
+      if (body.id != null && (typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id))) fail("Fonte inválida.");
+      const cacheKey = `${ctx.company}/${ctx.uid}`;
+      if (action === "test") {
+        const previous = body.id ? await store.get(ctx, text(body.id, 80, "a fonte")) : null;
+        if (body.id && !previous) fail("Fonte não encontrada.", 404);
+        if (previous && publishing.has(`${ctx.company}/${previous.id}`)) fail("A fonte está sendo publicada. Tente novamente depois.", 409);
+        const changes = body.nome != null;
+        if (changes && previous?.mapping) fail("Cadastre outra fonte para mudar o intervalo de uma fonte já publicada.", 409);
+        const source = {
+          ...(changes || !previous ? sourceFields(body, ctx.demo) : previous),
+          id: previous?.id || randomUUID(), version: randomUUID()
+        };
+        let status = "Pronta";
+        try {
+          source.headers = headersFor(await store.readRows(source, ctx), source.headerRow);
+        } catch (error) {
+          source.headers = [];
+          status = error.status === 403 ? "Aguardando autorização" : "Falha no teste";
+          source.message = error.status ? error.message : "Confira a conexão e a configuração da planilha.";
+        }
+        if (status === "Pronta") source.message = "Cabeçalhos lidos. Selecione as colunas no Censo alimentar.";
+        source.status = status;
+        await store.set(ctx, source);
+        previews.delete(cacheKey);
+        return send(200, { source });
+      }
+      if (action === "preview") {
+        const source = await store.get(ctx, text(body.id, 80, "a fonte"));
+        if (!source || source.status !== "Pronta") fail("Teste a fonte em Integrações antes de gerar a prévia.");
+        const unidadeId = text(body.unidadeId, 80, "a unidade");
+        if (!Object.hasOwn(ctx.units, unidadeId)) fail("Selecione uma unidade autorizada.", 403);
+        const setorNome = text(body.setorNome, 80, "o setor");
+        const setorId = normalize(setorNome).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+        if (!setorId) fail("Informe um setor com letras ou números.");
+        const pessoaTipo = body.pessoaTipo;
+        if (!["PACIENTE", "ACOMPANHANTE"].includes(pessoaTipo)) fail("Selecione paciente ou acompanhante.");
+        const data = body.data;
+        if (typeof data !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(data) || !Number.isFinite(Date.parse(data))
+            || new Date(data).toISOString().slice(0, 10) !== data) fail("Informe uma data válida.");
+        if (source.mapping && ["unidadeId", "setorId", "pessoaTipo"].some((key) => source.mapping[key] !== { unidadeId, setorId, pessoaTipo }[key])) {
+          fail("Cadastre outra fonte para usar uma unidade, setor ou tipo de pessoa diferente.");
+        }
+        const now = Date.now();
+        const scope = { unidadeId, unidadeNome: ctx.units[unidadeId].nome, setorNome, setorId, pessoaTipo, data };
+        const { records, mapping } = mappedRows(await store.readRows(source, ctx), source, body, scope, ctx.company, now);
+        for (const [key, value] of previews) if (value.expires <= now) previews.delete(key);
+        if (!previews.has(cacheKey) && previews.size >= 50) fail("Há prévias em andamento. Tente em alguns minutos.", 503);
+        const preview = { token: randomUUID(), expires: now + previewTTL, now, source, mapping, records };
+        previews.set(cacheKey, preview);
+        const items = records.map(({ nomeExibicao, leito, dieta, refeicao, status }) => ({ nomeExibicao, leito, dieta, refeicao, status }));
+        return send(200, { token: preview.token, count: records.length, items, mapping });
+      }
+      if (action === "publish") {
+        const preview = previews.get(cacheKey);
+        if (!preview || preview.token !== body.token || preview.expires <= Date.now() || preview.saving) {
+          fail("Gere uma nova prévia antes de publicar.", 409);
+        }
+        if (!Object.hasOwn(ctx.units, preview.mapping.unidadeId)) fail("A unidade deixou de estar disponível para sua conta.", 403);
+        const sourceKey = `${ctx.company}/${preview.source.id}`;
+        if (publishing.has(sourceKey)) fail("Já existe uma publicação em andamento para esta fonte.", 409);
+        publishing.add(sourceKey);
+        preview.saving = true;
+        try {
+          const source = await store.get(ctx, preview.source.id);
+          if (!source || source.version !== preview.source.version) fail("A fonte mudou. Gere uma nova prévia.", 409);
+          const records = await store.publish(ctx, preview);
+          previews.delete(cacheKey);
+          let mappingSaved = true;
+          try {
+            await store.set(ctx, { ...source, mapping: preview.mapping, version: randomUUID() });
+          } catch {
+            mappingSaved = false;
+          }
+          return send(200, { count: preview.records.length, data: preview.mapping.data, records, mappingSaved });
+        } finally {
+          preview.saving = false;
+          publishing.delete(sourceKey);
+        }
+      }
+      fail("Operação indisponível.", 404);
+    } catch (error) {
+      return send(error.status || 500, { message: error.status ? error.message : "O servidor não conseguiu concluir a operação." });
+    }
+  };
+}
+
+module.exports = { createCensusApi, demoStore, firebaseStore };

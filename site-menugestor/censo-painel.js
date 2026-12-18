@@ -1,0 +1,229 @@
+const censusPanelFields = {
+  nome: "Nome da pessoa", leito: "Leito ou box", dieta: "Dieta base", identificador: "ID da pessoa", plantao: "Plantão",
+  cafe: "Café da manhã", almoco: "Almoço", lanche: "Lanche", jantar: "Jantar", ceia: "Ceia"
+};
+const censusPanelMealFields = ["cafe", "almoco", "lanche", "jantar", "ceia"];
+
+function canConfigureCensus() {
+  return isDemoMode() || (MenuGestorAccess.manager(currentAccessProfile)
+    && MenuGestorAccess.allowed(currentAccessProfile, "censoAlimentarGerenciar"));
+}
+
+async function censusPanelRequest(action, data) {
+  const demo = isDemoMode();
+  const token = demo ? null : await currentAuthUser()?.getIdToken();
+  const base = demo ? "" : backendBaseUrl;
+  const response = await fetch(`${base}/api/censo-painel/${action}`, {
+    method: data ? "POST" : "GET",
+    headers: { ...(data ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: data ? JSON.stringify(data) : undefined,
+    signal: AbortSignal.timeout(35_000)
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) {
+    throw new Error(result?.message || "O serviço do censo está indisponível. Confira a configuração do servidor.");
+  }
+  return result;
+}
+
+function censusPanelModal(title) {
+  closeOperationalModal();
+  document.body.insertAdjacentHTML("beforeend", `
+    <div class="employee-modal-backdrop" data-operational-modal>
+      <section class="employee-modal operational-modal" role="dialog" aria-modal="true" aria-labelledby="census-panel-title">
+        <header><div><h2 id="census-panel-title">${title}</h2></div>
+          <button class="icon-button" type="button" data-close-operational aria-label="Fechar">×</button>
+        </header>
+        <div data-census-panel-body><p role="status">Carregando fontes…</p></div>
+      </section>
+    </div>`);
+  const body = document.querySelector("[data-census-panel-body]");
+  body.parentElement.querySelector("[data-close-operational]").focus();
+  return body;
+}
+
+function censusPanelError(body, message) {
+  const feedback = body.querySelector("[data-census-panel-feedback]") || body;
+  feedback.textContent = message;
+}
+
+async function censusPanelForm(body, form, task) {
+  if (form.dataset.saving || !body.isConnected) return;
+  form.dataset.saving = "true";
+  const controls = [...form.querySelectorAll("button, input, select")].filter((element) => !element.disabled);
+  controls.forEach((element) => { element.disabled = true; });
+  censusPanelError(body, "Aguarde a confirmação do servidor…");
+  try {
+    await task();
+  } catch (error) {
+    if (body.isConnected) censusPanelError(body, error.message);
+  } finally {
+    controls.forEach((element) => { element.disabled = false; });
+    delete form.dataset.saving;
+  }
+}
+
+function renderCensusIntegration(body, sources, edit = null) {
+  const demo = isDemoMode();
+  body.innerHTML = `
+    <ul class="census-source-list">
+      ${sources.map((source) => `<li>
+        <strong>${escapeHtml(source.nome)}</strong> · ${escapeHtml(source.status)}
+        <p>${escapeHtml(source.message)}</p>
+        <button class="secondary-button" type="button" data-census-retest="${escapeHtml(source.id)}">Testar novamente</button>
+        ${source.mapping ? "" : `<button class="secondary-button" type="button" data-census-edit="${escapeHtml(source.id)}">Editar</button>`}
+      </li>`).join("")}
+    </ul>
+    <form data-census-source-form>
+      <div class="employee-form-grid">
+        <label>Nome da fonte<input name="nome" maxlength="80" value="${escapeHtml(edit?.nome || "")}" required></label>
+        ${demo ? '<p>Fonte fictícia com leito, nome, dieta e refeições.</p>' : `
+          <label>Link do Google Sheets<input name="link" type="url" value="${edit ? escapeHtml(`https://docs.google.com/spreadsheets/d/${edit.spreadsheetId}/edit`) : ""}" required></label>
+          <label>Aba e intervalo<input name="range" maxlength="140" value="${escapeHtml(edit?.range || "")}" placeholder="'PS CENTRAL'!A2:L14" required></label>
+          <label>Linha do cabeçalho no intervalo<input name="headerRow" type="number" value="${escapeHtml(edit?.headerRow || 1)}" min="1" max="5000" required></label>
+        `}
+      </div>
+      <p role="status" data-census-panel-feedback></p>
+      <footer><button class="primary-button" type="submit">${edit ? "Salvar e testar" : "Cadastrar e testar"}</button>
+        ${sources.some((source) => source.status === "Pronta") ? '<button class="secondary-button" type="button" data-census-next>Ir ao Censo alimentar</button>' : ""}
+      </footer>
+    </form>`;
+  const form = body.querySelector("[data-census-source-form]");
+  const test = (data) => censusPanelForm(body, form, async () => {
+    const { source } = await censusPanelRequest("test", data);
+    if (!body.isConnected) return;
+    renderCensusIntegration(body, [...sources.filter((item) => item.id !== source.id), source]);
+    censusPanelError(body, source.message);
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    if (edit) data.id = edit.id;
+    test(demo ? { ...data, tipo: "demo", headerRow: 1 } : { ...data, tipo: "google_sheets" });
+  });
+  body.querySelectorAll("[data-census-edit]").forEach((button) =>
+    button.addEventListener("click", () => renderCensusIntegration(body, sources, sources.find((source) => source.id === button.dataset.censusEdit))));
+  body.querySelectorAll("[data-census-retest]").forEach((button) =>
+    button.addEventListener("click", () => test({ id: button.dataset.censusRetest })));
+  body.querySelector("[data-census-next]")?.addEventListener("click", () => {
+    closeOperationalModal();
+    currentPage = "censo";
+    window.location.hash = "censo";
+    render();
+    openCensusMapping();
+  });
+}
+
+async function openCensusIntegration() {
+  if (!canConfigureCensus()) return;
+  const body = censusPanelModal("Fonte do censo alimentar");
+  try {
+    const { sources } = await censusPanelRequest("sources");
+    if (body.isConnected) renderCensusIntegration(body, sources);
+  } catch (error) {
+    if (body.isConnected) censusPanelError(body, error.message);
+  }
+}
+
+function renderCensusMapping(body, sources, units, selected, draft = null) {
+  const mapping = draft || selected.mapping || {};
+  const columns = mapping.columns || {};
+  const options = (entries, current) => entries.map(([id, name]) =>
+    `<option value="${escapeHtml(id)}"${String(id) === String(current) ? " selected" : ""}>${escapeHtml(name)}</option>`).join("");
+  body.innerHTML = `
+    <form data-census-mapping-form>
+      <div class="employee-form-grid">
+        <label>Fonte<select name="id">${options(sources.map((source) => [source.id, source.nome]), selected.id)}</select></label>
+        <label>Unidade<select name="unidadeId" required><option value="">Selecione</option>${options(Object.entries(units).map(([id, unit]) => [id, unit.nome]), mapping.unidadeId)}</select></label>
+        <label>Setor<input name="setorNome" value="${escapeHtml(mapping.setorNome || "")}" maxlength="80" required></label>
+        <label>Tipo de pessoa<select name="pessoaTipo">${options([["PACIENTE", "Paciente"], ["ACOMPANHANTE", "Acompanhante"]], mapping.pessoaTipo)}</select></label>
+        <label>Data do censo<input name="data" type="date" value="${escapeHtml(mapping.data || dashboardFilters.censo.data)}" required></label>
+      </div>
+      <fieldset><legend>Colunas da planilha</legend>
+        <div class="employee-form-grid">
+          ${Object.entries(censusPanelFields).map(([field, label]) => `<label>${label}<select name="col-${field}" ${["nome", "leito", "dieta"].includes(field) ? "required" : ""}>
+            <option value="">${["nome", "leito", "dieta"].includes(field) ? "Selecione" : "Ignorar"}</option>
+            ${options(selected.headers.flatMap((header, index) => header ? [[index, `${index + 1}. ${header}`]] : []), columns[field])}
+          </select></label>`).join("")}
+        </div>
+      </fieldset>
+      <fieldset><legend>Refeições fixas</legend><p>Use quando a planilha não tem colunas de marcação. Valem para todas as pessoas da fonte.</p>
+        <div class="employee-form-grid">
+          ${censusPanelMealFields.map((field) => `<label class="checkbox-form-label"><input name="defaultMeals" type="checkbox" value="${censusPanelFields[field]}"${mapping.defaultMeals?.includes(censusPanelFields[field]) ? " checked" : ""}>${censusPanelFields[field]}</label>`).join("")}
+        </div>
+      </fieldset>
+      <p role="status" data-census-panel-feedback></p>
+      <footer><button class="primary-button" type="submit">Gerar prévia</button></footer>
+    </form>`;
+  const form = body.querySelector("form");
+  form.elements.id.addEventListener("change", () => renderCensusMapping(body, sources, units, sources.find((source) => source.id === form.elements.id.value)));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const draft = Object.fromEntries(data);
+    draft.defaultMeals = data.getAll("defaultMeals");
+    draft.columns = Object.fromEntries(Object.keys(censusPanelFields).flatMap((field) => {
+      const value = data.get(`col-${field}`);
+      return value === "" ? [] : [[field, Number(value)]];
+    }));
+    for (const name of data.keys()) if (name.startsWith("col-")) delete draft[name];
+    censusPanelForm(body, form, async () => {
+      const preview = await censusPanelRequest("preview", draft);
+      if (body.isConnected) renderCensusPreview(body, preview, () => renderCensusMapping(body, sources, units, selected, draft));
+    });
+  });
+}
+
+function renderCensusPreview(body, preview, back) {
+  const { mapping, count } = preview;
+  body.innerHTML = `
+    <form data-census-preview-form>
+      <p><strong>${count} registro(s) de refeição</strong> · ${escapeHtml(mapping.unidadeNome)} · ${escapeHtml(mapping.setorNome)} · ${escapeHtml(mapping.data)}</p>
+      <p>${mapping.pessoaTipo === "PACIENTE" ? "Pacientes" : "Acompanhantes"} · ${isDemoMode() ? "Publicação de demonstração" : "Confira a lista que será disponibilizada no aplicativo."}</p>
+      ${table(["Leito", "Pessoa", "Dieta", "Refeição", "Status"], preview.items.map((record) => `<tr>
+        ${[record.leito, record.nomeExibicao, record.dieta, record.refeicao, censusStatuses[record.status]].map((value) => `<td>${escapeHtml(value)}</td>`).join("")}
+      </tr>`))}
+      <p role="status" data-census-panel-feedback></p>
+      <footer><button class="secondary-button" type="button" data-census-back>Voltar ao mapeamento</button><button class="primary-button" type="submit">Confirmar publicação</button></footer>
+    </form>`;
+  const form = body.querySelector("form");
+  body.querySelector("[data-census-back]").addEventListener("click", back);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    censusPanelForm(body, form, async () => {
+      const result = await censusPanelRequest("publish", { token: preview.token });
+      if (!body.isConnected) return;
+      closeOperationalModal();
+      if (isDemoMode()) {
+        const published = result.records.map((record) => normalizeCensusRecord({ ...record, publicadoNoPiloto: true }));
+        currentData.censusRecords = [
+          ...currentData.censusRecords.filter((record) => record.data !== result.data || !published.some((item) => item.id === record.id)),
+          ...published
+        ];
+      }
+      dashboardFilters.censo.unidade = "todas";
+      dashboardFilters.censo.setor = "todos";
+      dashboardFilters.censo.status = "todos";
+      dashboardFilters.censo.refeicao = "todas";
+      showToast(`${result.count} registro(s) publicados.${result.mappingSaved ? "" : " O servidor não confirmou o salvamento do mapeamento."}`);
+      await loadCensusDate(result.data);
+    });
+  });
+}
+
+async function openCensusMapping() {
+  if (!canConfigureCensus()) return;
+  const body = censusPanelModal("Mapear colunas do censo");
+  try {
+    const { sources, units } = await censusPanelRequest("sources");
+    if (!body.isConnected) return;
+    const ready = sources.filter((source) => source.status === "Pronta");
+    if (!ready.length) {
+      body.innerHTML = '<p>Cadastre e teste uma fonte na aba Integrações.</p><button class="secondary-button" type="button" data-action="configurar-censo">Abrir Integrações</button>';
+      return;
+    }
+    renderCensusMapping(body, ready, units, ready[0]);
+  } catch (error) {
+    if (body.isConnected) censusPanelError(body, error.message);
+  }
+}

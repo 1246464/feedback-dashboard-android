@@ -5556,6 +5556,17 @@ tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .census-list-panel td small { display: block; margin-top: 3px; color: var(--muted); font-size: .66rem; }
 .census-list-panel tr { cursor: pointer; }
 
+[data-census-panel-body] > p { margin: 20px 22px; }
+.census-source-list { display: grid; gap: 10px; margin: 20px 22px 0; padding: 0; list-style: none; }
+.census-source-list:empty { display: none; }
+.census-source-list li { padding: 12px; border: 1px solid var(--line); border-radius: 7px; }
+.census-source-list p { margin: 5px 0 10px; color: var(--muted); }
+[data-census-panel-body] fieldset { min-width: 0; margin: 16px 0 0; padding: 12px; border: 1px solid var(--line); border-radius: 7px; }
+[data-census-panel-body] legend { font-size: .82rem; font-weight: 800; }
+[data-census-panel-body] label.checkbox-form-label { display: flex; align-items: center; }
+[data-census-panel-body] input[type="checkbox"] { width: 16px; min-height: 16px; padding: 0; }
+[data-census-panel-body] .table-wrap { max-height: 42vh; overflow: auto; }
+[data-census-panel-body] footer { flex-wrap: wrap; }
 .census-detail { display: grid; gap: 14px; padding: 16px; }
 .census-detail-head { display: grid; gap: 4px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .census-detail-head > span { color: var(--accent); font-size: .65rem; font-weight: 900; text-transform: uppercase; }

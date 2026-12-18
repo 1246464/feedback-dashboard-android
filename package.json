@@ -6,7 +6,7 @@
     "test:access": "node --test tests/access-policy.test.cjs",
     "test:realtime": "node --test tests/realtime-sync.test.cjs tests/realtime-dom.test.cjs tests/menu-save.test.cjs",
     "test:planning": "node --test tests/operational-planning.test.cjs",
-    "test:censo": "node --test tests/censo-planilha.test.cjs tests/censo-fontes.test.cjs",
+    "test:censo": "node --test tests/censo-planilha.test.cjs tests/censo-fontes.test.cjs tests/censo-painel.test.cjs",
     "sync:censo": "node scripts/sincronizar-censo.js"
   },
   "devDependencies": {
@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "csv-parse": "^6.2.1",
+    "firebase-admin": "^13.10.0",
     "read-excel-file": "^6.0.3"
   }
 }

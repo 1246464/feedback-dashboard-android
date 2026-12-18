@@ -3610,8 +3610,8 @@ function renderCensus() {
   const activeExtras = (currentData.mealRequests || []).filter((item) => item.dataServico === dashboardFilters.censo.data && ["APROVADA", "EM_PREPARO"].includes(item.status)).reduce((total, item) => total + Number(item.quantidadeRefeicoes || 1), 0);
   const lastSync = Math.max(0, ...allForDate.map((item) => Number(item.sincronizadoEm || 0)));
   return `
-    ${pageHead("censo", '<button class="secondary-button" type="button" data-action="configurar-censo"><i data-lucide="settings"></i>Integração</button><button class="primary-button" type="button" data-action="atualizar-censo"><i data-lucide="refresh-cw"></i>Atualizar dados</button>')}
-    <section class="census-sync-bar"><div><i data-lucide="sheet"></i><span><strong>Google Sheets preparado</strong><small>${lastSync ? `Última leitura ${escapeHtml(mealRequestTimestamp(lastSync))}` : "Aguardando a primeira sincronização"}</small></span></div><span>${allForDate.length} registros no dia</span></section>
+    ${pageHead("censo", (canConfigureCensus() ? '<button class="primary-button" type="button" data-action="mapear-censo">Mapear planilha</button>' : "") + '<button class="secondary-button" type="button" data-action="configurar-censo"><i data-lucide="settings"></i>Integração</button><button class="primary-button" type="button" data-action="atualizar-censo"><i data-lucide="refresh-cw"></i>Atualizar dados</button>')}
+    <section class="census-sync-bar"><div><i data-lucide="sheet"></i><span><strong>Censo publicado</strong><small>${lastSync ? `Última leitura ${escapeHtml(mealRequestTimestamp(lastSync))}` : "Aguardando a primeira sincronização"}</small></span></div><span>${allForDate.length} registros no dia</span></section>
     <section class="filter-panel census-filter-panel">
       <label>Data<input type="date" value="${escapeHtml(dashboardFilters.censo.data)}" data-filter-page="censo" data-filter-key="data"></label>
       <label>Unidade<select data-filter-page="censo" data-filter-key="unidade"><option value="todas">Todas</option>${currentData.units.map((unit) => `<option value="${escapeHtml(unit.id)}" ${dashboardFilters.censo.unidade === unit.id ? "selected" : ""}>${escapeHtml(unit.nome)}</option>`).join("")}</select></label>
@@ -5027,7 +5027,7 @@ function renderIntegracoes() {
                 <span class="muted">Última sincronização: ${escapeHtml(item.sync)}</span>
                 <div class="button-row">
                   ${item.nome === "Censo alimentar"
-                    ? '<span class="muted">Configure a fonte e mapeie as colunas pelo assistente no computador da empresa.</span>'
+                    ? (canConfigureCensus() ? '<button class="primary-button" type="button" data-action="fonte-censo">Cadastrar e testar fonte</button>' : '')
                     : '<button class="secondary-button" type="button" data-action="configurar">Configurar</button><button class="secondary-button" type="button" data-action="testar-conexao">Testar</button>'}
                   <button class="secondary-button" type="button" data-action="ver-historico">Ver logs</button>
                 </div>
@@ -5690,30 +5690,32 @@ function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
 
 async function loadCensusDate(date) {
   dashboardFilters.censo.data = date || dateIsoFromToday(0);
-  if (isDemoMode()) { render(); return; }
+  if (isDemoMode()) {
+    const target = dashboardFilters.censo.data;
+    try {
+      const result = await censusPanelRequest(`demo-published?data=${encodeURIComponent(target)}`);
+      if (!isDemoMode() || dashboardFilters.censo.data !== target) return;
+      currentData.censusRecords = [
+        ...currentData.censusRecords.filter((record) => !record.publicadoNoPiloto || record.data !== target),
+        ...result.records.map((record) => normalizeCensusRecord({ ...record, publicadoNoPiloto: true }))
+      ];
+    } catch {
+      // O painel de demonstração também pode ser usado sem o servidor do censo.
+    }
+    render();
+    return;
+  }
   // Rebind the date-scoped subscription; old callbacks cannot replace this date.
   await loadFirebaseData(firebase.auth().currentUser);
 }
 
 async function refreshCensusDate(date) {
   const targetDate = date || dateIsoFromToday(0);
-  if (!isDemoMode() && backendBaseUrl) {
-    const token = await firebase.auth().currentUser?.getIdToken();
-    const response = await fetch(`${backendBaseUrl}/api/integrations/census/sync`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: JSON.stringify({ empresaId: currentEmpresaId, data: targetDate })
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.message || "A sincronização do censo falhou no servidor.");
-    await loadCensusDate(targetDate);
-    showToast(`${Number(result.registros) || currentData.censusRecords.length} registro(s) sincronizado(s) e recarregado(s).`);
-    return;
-  }
+
   await loadCensusDate(targetDate);
   showToast(isDemoMode()
     ? "Dados de demonstração recalculados."
-    : "Dados recarregados do Firebase. A leitura da planilha exige o serviço de sincronização no servidor.");
+    : "Censo publicado recarregado do Firebase.");
 }
 
 async function updateCensusStatus(recordId, nextStatus) {
@@ -7714,7 +7716,10 @@ async function handleAction(action) {
     return userAuth ? loadFirebaseData(userAuth) : showToast("Faça login novamente para carregar os dados.");
   }
   if (action === "atualizar-censo") return refreshCensusDate(dashboardFilters.censo.data);
+  if (action === "fonte-censo") return openCensusIntegration();
+  if (action === "mapear-censo") return openCensusMapping();
   if (action === "configurar-censo") {
+    closeOperationalModal();
     selectedRows.integracoes = "Censo alimentar";
     currentPage = "integracoes";
     window.location.hash = currentPage;
@@ -8352,6 +8357,7 @@ window.addEventListener("hashchange", () => {
   if (document.querySelector("[data-stock-drawer-panel]")) closeOperationalModal();
   currentPage = window.location.hash.replace("#", "") || "dashboard";
   render();
+  if (isDemoMode() && currentPage === "censo") void loadCensusDate(dashboardFilters.censo.data);
   window.scrollTo({ top: 0, behavior: "auto" });
 });
 
@@ -8394,6 +8400,7 @@ initFirebase()
         currentData = { ...buildDemoData(), sourceLabel: "Demonstração solicitada" };
         currentEmpresaId = "demo_empresa";
         render();
+        if (currentPage === "censo") void loadCensusDate(dashboardFilters.censo.data);
         return;
       }
       if (!userAuth) {
