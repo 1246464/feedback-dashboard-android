@@ -13,7 +13,7 @@ async function open() {
   const html=fs.readFileSync(path.join(root,'dashboard.html'),'utf8').replace(/<script[^>]*>[\s\S]*?<\/script>/g,'');
   const dom=new JSDOM(html,{url:'https://example.invalid/dashboard.html#produtos',runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:console});
   dom.window.scrollTo=()=>{}; dom.window.HTMLElement.prototype.scrollIntoView=()=>{}; dom.window.HTMLElement.prototype.scrollTo=()=>{}; dom.window.eval(fixture);
-  for(const file of ['operational-planning.js','realtime-sync.js','access-policy.js','dashboard.js']) vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'), dom.getInternalVMContext(), { filename: file });
+  for(const file of ['operational-planning.js','realtime-sync.js','access-policy.js','censo-painel.js','dashboard.js']) vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'), dom.getInternalVMContext(), { filename: file });
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline && !dom.window.document.querySelector('#headerSource')?.textContent.includes('atualização automática')) await pause();
   return {dom,document:dom.window.document,errors};
@@ -89,4 +89,56 @@ test('prévia de cardápio respeita horário, plantão, referência e opção de
     assert.deepEqual(JSON.parse(result), ['B', '06:00-18:00', true, false, false, false, true, 0, 'Copeira', 'Médico', 'Líder de Cozinha']);
     assert.deepEqual(h.errors, []);
   } finally { h.dom.window.close(); }
+});
+
+test('piloto do censo mantém a dieta de cada entrega e separa paciente de acompanhante', async () => {
+  const h = await open();
+  try {
+    const { window } = h.dom;
+    window.eval('currentEmpresaId = "demo_empresa"; currentData = buildDemoData(); currentPage = "censo"; render()');
+    const detail = () => h.document.querySelector('.census-detail').textContent;
+    const select = (id) => h.document.querySelector(`[data-row-type="censo"][data-row-id="${id}"]`).click();
+    const action = async (type) => {
+      h.document.querySelector(`[data-census-pilot="${type}"]`).click();
+      await new Promise((resolve) => setImmediate(resolve));
+    };
+
+    window.confirm = () => false;
+    await action('ENTREGA');
+    assert.match(detail(), /0 entregas/);
+
+    window.confirm = () => true;
+    await action('ENTREGA');
+    assert.match(detail(), /1 entrega\b/);
+    window.prompt = () => 'Pastosa';
+    await action('DIETA');
+    await action('ENTREGA');
+    window.prompt = () => 'Preparo indisponível';
+    await action('NAO_ENTREGUE');
+    assert.match(detail(), /2 entregas/);
+    assert.match(detail(), /Entrega registrada · Geral/);
+    assert.match(detail(), /Entrega registrada · Pastosa/);
+    assert.match(detail(), /Preparo indisponível/);
+
+    select('censo_demo_4');
+    assert.match(detail(), /0 entregas/);
+    await action('ENTREGA');
+    assert.match(detail(), /1 entrega\b/);
+    assert.doesNotMatch(detail(), /Pastosa/);
+
+    window.eval('currentData = buildDemoData(); render()');
+    select('censo_demo_3');
+    assert.match(detail(), /2 entregas/);
+    assert.match(detail(), /Entrega registrada · Geral/);
+    assert.match(detail(), /Entrega registrada · Pastosa/);
+    const stored = JSON.parse(window.localStorage.getItem('menugestor.censo-piloto.v1'));
+    assert.deepEqual(stored.censo_demo_3.filter((event) => event.tipo === 'ENTREGA').map((event) => event.dieta), ['Geral', 'Pastosa']);
+    assert.equal(stored.censo_demo_4.length, 1);
+
+    window.eval('currentEmpresaId = "empresa_real"; render()');
+    assert.equal(h.document.querySelector('[data-census-pilot]'), null);
+    assert.deepEqual(h.errors, []);
+  } finally {
+    h.dom.window.close();
+  }
 });

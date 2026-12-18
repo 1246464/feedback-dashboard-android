@@ -198,3 +198,28 @@ Somente gestores ativos com permissão de gerenciar o censo podem publicar por e
 fluxo. Se faltar acesso à planilha, a fonte fica **Aguardando autorização**. Após a
 liberação, use **Testar novamente**. Para mudar o destino de uma fonte já publicada,
 cadastre outra fonte com o intervalo adequado.
+
+## Piloto de distribuição com dados fictícios
+
+- **Painel web:** execute `node site-menugestor/dev-server.js` e abra
+  `http://localhost:5500/dashboard.html?demo=1#censo`. Selecione **Paciente
+  fictício** ou **Acompanhante fictício**, ambos no leito 201-1 da Maternidade.
+- **Android:** com o Android SDK configurado, use `gradlew.bat :app:assembleDebug`
+  no Windows ou `./gradlew :app:assembleDebug` no Linux. Se não houver um
+  `app/google-services.json` local, copie `app/google-services.json.example`
+  para esse nome para compilar o piloto offline. Instale
+  `app/build/outputs/apk/debug/app-debug.apk` e abra **Censo alimentar (piloto)**
+  na lista de aplicativos. O piloto usa o almoço e fica disponível sem login.
+
+Em cada ambiente:
+
+1. Confirme uma entrega com a dieta Geral para o paciente.
+2. Troque a dieta dele para Pastosa e confirme uma segunda entrega.
+3. Registre uma ocorrência de não entrega, com o motivo. O contador permanece em 2.
+4. Confirme uma entrega para o acompanhante. O contador dele fica em 1.
+5. Feche e reabra a tela. Confira as duas entregas do paciente com dietas diferentes,
+   a ocorrência com o motivo e a entrega separada do acompanhante.
+
+O navegador e o celular guardam históricos locais independentes. Os comandos do
+piloto usam dados fictícios e não leem ou escrevem no Firebase. A tela de piloto
+do Android está disponível somente no APK de debug.
