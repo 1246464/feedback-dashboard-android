@@ -2,6 +2,7 @@ package com.example.visualizadorapp;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.text.InputType;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
@@ -12,7 +13,6 @@ import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
-import com.google.firebase.database.DataSnapshot;
 
 
 public class LoginActivity extends AppCompatActivity {
@@ -42,6 +42,7 @@ public class LoginActivity extends AppCompatActivity {
         btnLogin = findViewById(R.id.btnLogin);
         btnCriarConta = findViewById(R.id.btnCriarConta);
         TextView txtEsqueciSenha = findViewById(R.id.txtEsqueciSenha);
+        TextView txtAcessoEmpresa = findViewById(R.id.txtAcessoEmpresa);
 
         // BOTÃO LOGIN: Apenas entra no sistema
         btnLogin.setOnClickListener(v -> loginUsuario());
@@ -54,6 +55,8 @@ public class LoginActivity extends AppCompatActivity {
 
         // LINK ESQUECI SENHA: Envia email de recuperação
         txtEsqueciSenha.setOnClickListener(v -> recuperarSenha());
+
+        txtAcessoEmpresa.setOnClickListener(v -> solicitarCodigoEmpresa());
     }
 
     private void loginUsuario() {
@@ -70,29 +73,13 @@ public class LoginActivity extends AppCompatActivity {
         btnLogin.setText("Entrando...");
 
         auth.signInWithEmailAndPassword(email, senha).addOnCompleteListener(task -> {
+            if (isFinishing() || isDestroyed()) return;
             btnLogin.setEnabled(true);
             btnLogin.setText("Entrar");
             
             if (task.isSuccessful()) {
-                String uid = auth.getCurrentUser().getUid();
-                // Referência exata ao seu nó de usuários
-                DatabaseReference userRef = FirebaseDatabase.getInstance().getReference("usuarios").child(uid);
-
-                userRef.get().addOnSuccessListener(snapshot -> {
-                    if (snapshot.exists()) {
-                        // Agora usa RedirecionadorActivity para direcionar baseado no cargo
-                        Intent intent = new Intent(this, RedirecionadorActivity.class);
-                        startActivity(intent);
-                        finish();
-                    } else {
-                        // SE CAIR AQUI: O login deu certo, mas o usuário não foi criado no Database
-                        Toast.makeText(this, "Erro: Perfil não encontrado no banco de dados.", Toast.LENGTH_LONG).show();
-                    }
-                }).addOnFailureListener(e -> {
-                    // SE CAIR AQUI: É problema de permissão (Regras) ou internet
-                    Toast.makeText(this, "Erro no Banco: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                });
-
+                startActivity(new Intent(this, RedirecionadorActivity.class));
+                finish();
             } else {
                 Toast.makeText(this, "E-mail ou senha incorretos.", Toast.LENGTH_SHORT).show();
             }
@@ -126,5 +113,60 @@ public class LoginActivity extends AppCompatActivity {
 
         builder.setNegativeButton("Cancelar", null);
         builder.show();
+    }
+
+    private void solicitarCodigoEmpresa() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("Área da empresa");
+        builder.setMessage("Digite o código de ativação para criar uma empresa.");
+
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        input.setHint("Código de ativação");
+        input.setSingleLine(true);
+        builder.setView(input);
+
+        builder.setPositiveButton("Validar", null);
+        builder.setNegativeButton("Cancelar", null);
+
+        AlertDialog dialog = builder.create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String codigo = normalizarCodigoAtivacao(input.getText().toString());
+            if (codigo.isEmpty()) {
+                Toast.makeText(this, "Digite o código de ativação", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            validarCodigoEmpresa(codigo, dialog);
+        }));
+        dialog.show();
+    }
+
+    private void validarCodigoEmpresa(String codigo, AlertDialog dialog) {
+        DatabaseReference codigoRef = FirebaseDatabase.getInstance()
+                .getReference("codigosAtivacao")
+                .child(codigo);
+
+        codigoRef.get().addOnSuccessListener(snapshot -> {
+            Boolean ativo = snapshot.child("ativo").getValue(Boolean.class);
+            Boolean usado = snapshot.child("usado").getValue(Boolean.class);
+
+            if (!snapshot.exists() || !Boolean.TRUE.equals(ativo) || Boolean.TRUE.equals(usado)) {
+                Toast.makeText(this, "Código inválido ou já utilizado", Toast.LENGTH_SHORT).show();
+                return;
+            }
+
+            dialog.dismiss();
+            Intent intent = new Intent(LoginActivity.this, CadastroEmpresaActivity.class);
+            intent.putExtra("codigoAtivacao", codigo);
+            startActivity(intent);
+        }).addOnFailureListener(e ->
+                Toast.makeText(this, "Erro ao validar código: " + e.getMessage(), Toast.LENGTH_LONG).show());
+    }
+
+    private String normalizarCodigoAtivacao(String codigo) {
+        if (codigo == null) return "";
+        return codigo.trim().toUpperCase()
+                .replaceAll("\\s+", "")
+                .replaceAll("[.#$\\[\\]/]", "");
     }
 }

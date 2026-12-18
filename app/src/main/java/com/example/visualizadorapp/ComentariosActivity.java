@@ -4,50 +4,129 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.ListView;
 import android.widget.Spinner;
 import android.widget.TextView;
-import androidx.annotation.NonNull;
+import android.widget.Toast;
+
 import androidx.appcompat.app.AppCompatActivity;
-import com.google.firebase.database.DataSnapshot;
-import com.google.firebase.database.DatabaseError;
-import com.google.firebase.database.DatabaseReference;
-import com.google.firebase.database.FirebaseDatabase;
-import com.google.firebase.database.ValueEventListener;
+import androidx.lifecycle.ViewModelProvider;
+
+import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.ExcelExportHelper;
+import com.example.visualizadorapp.viewmodel.ComentariosViewModel;
+
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
 public class ComentariosActivity extends AppCompatActivity {
 
+    private ComentariosViewModel viewModel;
+
     private Spinner spinnerData;
+    private Button btnExportar;
     private ListView listViewComentarios;
     private TextView txtSemComentarios;
-    private DatabaseReference database;
     private ArrayAdapter<String> spinnerAdapter;
     private ArrayAdapter<String> comentariosAdapter;
     private List<String> datasDisponiveis = new ArrayList<>();
-    private List<String> comentariosList = new ArrayList<>();
+    private List<String> comentariosFormatados = new ArrayList<>();
+    private List<ComentariosViewModel.ComentarioItem> comentariosAtuais = new ArrayList<>();
+    private String dataSelecionadaAtual;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_comentarios);
 
-        database = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/").getReference();
+        viewModel = new ViewModelProvider(this).get(ComentariosViewModel.class);
 
         spinnerData = findViewById(R.id.spinnerDataComentarios);
+        btnExportar = findViewById(R.id.btnExportarComentarios);
         listViewComentarios = findViewById(R.id.listViewComentarios);
         txtSemComentarios = findViewById(R.id.txtSemComentarios);
 
         configurarSpinner();
+        configurarExportacao();
         configurarListView();
-        buscarDatasDisponiveis();
+        observarViewModel();
+        EmpresaContext.carregarEmpresaIdUsuarioAtual(viewModel::configurarEmpresa);
     }
+
+    // -----------------------------------------------------------------------
+    // ViewModel observation
+    // -----------------------------------------------------------------------
+
+    private void observarViewModel() {
+        viewModel.getDatasDisponiveis().observe(this, datas -> {
+            datasDisponiveis.clear();
+            datasDisponiveis.addAll(datas);
+            if (datas.isEmpty()) {
+                txtSemComentarios.setVisibility(View.VISIBLE);
+                txtSemComentarios.setText("Nenhuma avaliação encontrada");
+            }
+            spinnerAdapter.notifyDataSetChanged();
+        });
+
+        viewModel.getSemDados().observe(this, semDados -> {
+            if (Boolean.TRUE.equals(semDados)) {
+                txtSemComentarios.setVisibility(View.VISIBLE);
+                listViewComentarios.setVisibility(View.GONE);
+            }
+        });
+
+        viewModel.getErro().observe(this, erro -> {
+            if (erro != null && !erro.isEmpty()) {
+                Toast.makeText(this, erro, Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        viewModel.getComentarios().observe(this, items -> {
+            comentariosFormatados.clear();
+            comentariosAtuais.clear();
+            if (items != null) {
+                comentariosAtuais.addAll(items);
+            }
+            SimpleDateFormat sdf = new SimpleDateFormat("HH:mm", Locale.getDefault());
+
+            for (ComentariosViewModel.ComentarioItem item : items) {
+                String emoji = getEmojiPorNivel(item.nivel);
+                StringBuilder sb = new StringBuilder();
+                sb.append(emoji).append(" ").append(item.nivel != null ? item.nivel : "Sem avaliação");
+                sb.append("\nSetor: ").append(item.setor != null ? item.setor : "Não informado");
+
+                if (item.comentario != null && !item.comentario.trim().isEmpty()) {
+                    sb.append("\n💬 ").append(item.comentario);
+                }
+                if (item.timestamp != null) {
+                    sb.append("\n🕐 ").append(sdf.format(new Date(item.timestamp)));
+                }
+                comentariosFormatados.add(sb.toString());
+            }
+
+            if (comentariosFormatados.isEmpty()) {
+                txtSemComentarios.setVisibility(View.VISIBLE);
+                txtSemComentarios.setText("Nenhum comentário para esta data");
+                listViewComentarios.setVisibility(View.GONE);
+            } else {
+                txtSemComentarios.setVisibility(View.GONE);
+                listViewComentarios.setVisibility(View.VISIBLE);
+            }
+            comentariosAdapter.notifyDataSetChanged();
+        });
+    }
+
+    // -----------------------------------------------------------------------
+    // UI setup
+    // -----------------------------------------------------------------------
 
     private void configurarSpinner() {
         spinnerAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, datasDisponiveis);
@@ -58,7 +137,8 @@ public class ComentariosActivity extends AppCompatActivity {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 if (!datasDisponiveis.isEmpty()) {
-                    carregarComentarios(datasDisponiveis.get(position));
+                    dataSelecionadaAtual = datasDisponiveis.get(position);
+                    viewModel.carregarComentarios(dataSelecionadaAtual);
                 }
             }
             @Override
@@ -67,87 +147,59 @@ public class ComentariosActivity extends AppCompatActivity {
     }
 
     private void configurarListView() {
-        comentariosAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, comentariosList);
+        comentariosAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, comentariosFormatados);
         listViewComentarios.setAdapter(comentariosAdapter);
     }
 
-    private void buscarDatasDisponiveis() {
-        database.child("avaliacoes").addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                datasDisponiveis.clear();
-                for (DataSnapshot dataSnapshot : snapshot.getChildren()) {
-                    datasDisponiveis.add(dataSnapshot.getKey());
-                }
-                if (datasDisponiveis.isEmpty()) {
-                    txtSemComentarios.setVisibility(View.VISIBLE);
-                    txtSemComentarios.setText("Nenhuma avaliação encontrada");
-                } else {
-                    Collections.sort(datasDisponiveis, Collections.reverseOrder());
-                }
-                spinnerAdapter.notifyDataSetChanged();
-            }
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {}
-        });
+    private void configurarExportacao() {
+        btnExportar.setOnClickListener(v -> exportarComentarios());
     }
 
-    private void carregarComentarios(String data) {
-        database.child("avaliacoes").child(data).addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                comentariosList.clear();
-                
-                for (DataSnapshot userSnapshot : snapshot.getChildren()) {
-                    String nivel = userSnapshot.child("nivel").getValue(String.class);
-                    String comentario = userSnapshot.child("comentario").getValue(String.class);
-                    String setor = userSnapshot.child("setor").getValue(String.class);
-                    Long timestamp = userSnapshot.child("data").getValue(Long.class);
+    private void exportarComentarios() {
+        if (comentariosAtuais.isEmpty()) {
+            Toast.makeText(this, "Nenhum comentário carregado para exportar", Toast.LENGTH_SHORT).show();
+            return;
+        }
 
-                    String emoji = getEmojiPorNivel(nivel);
-                    
-                    StringBuilder sb = new StringBuilder();
-                    sb.append(emoji).append(" ").append(nivel != null ? nivel : "Sem avaliação");
-                    sb.append("\nSetor: ").append(setor != null ? setor : "Não informado");
-                    
-                    if (comentario != null && !comentario.trim().isEmpty()) {
-                        sb.append("\n💬 ").append(comentario);
-                    }
-                    
-                    if (timestamp != null) {
-                        String hora = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(timestamp));
-                        sb.append("\n🕐 ").append(hora);
-                    }
-                    
-                    comentariosList.add(sb.toString());
-                }
-                
-                if (comentariosList.isEmpty()) {
-                    txtSemComentarios.setVisibility(View.VISIBLE);
-                    txtSemComentarios.setText("Nenhum comentário para esta data");
-                    listViewComentarios.setVisibility(View.GONE);
-                } else {
-                    txtSemComentarios.setVisibility(View.GONE);
-                    listViewComentarios.setVisibility(View.VISIBLE);
-                }
-                
-                comentariosAdapter.notifyDataSetChanged();
-            }
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {}
-        });
+        try (Workbook workbook = new XSSFWorkbook()) {
+            ExcelExportHelper.adicionarAba(workbook, "Comentarios", montarLinhasComentarios());
+            String destino = ExcelExportHelper.salvarEmDownloads(this, workbook,
+                    "comentarios_" + (dataSelecionadaAtual != null ? dataSelecionadaAtual : "geral"));
+            Toast.makeText(this, "Excel salvo em " + destino, Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Erro ao exportar: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
+
+    private List<List<String>> montarLinhasComentarios() {
+        List<List<String>> linhas = new ArrayList<>();
+        linhas.add(Arrays.asList("Data", "Horário", "Nível", "Setor", "Comentário"));
+        SimpleDateFormat hora = new SimpleDateFormat("HH:mm", Locale.getDefault());
+        for (ComentariosViewModel.ComentarioItem item : comentariosAtuais) {
+            linhas.add(Arrays.asList(
+                    dataSelecionadaAtual != null ? dataSelecionadaAtual : "",
+                    item.timestamp != null ? hora.format(new Date(item.timestamp)) : "",
+                    item.nivel != null ? item.nivel : "",
+                    item.setor != null ? item.setor : "",
+                    item.comentario != null ? item.comentario : ""
+            ));
+        }
+        return linhas;
+    }
+
+    // -----------------------------------------------------------------------
+    // Helpers de apresentação
+    // -----------------------------------------------------------------------
 
     private String getEmojiPorNivel(String nivel) {
         if (nivel == null) return "❓";
-        // Remove emojis que possam já estar no texto
         nivel = nivel.replaceAll("[^a-zA-ZÀ-ÿ\\s]", "").trim();
         switch (nivel) {
-            case "Ruim": return "😞";
+            case "Ruim":    return "😞";
             case "Regular": return "😐";
-            case "Bom": return "😊";
-            case "Ótimo": return "😍";
-            default: return "❓";
+            case "Bom":     return "😊";
+            case "Ótimo":   return "😍";
+            default:        return "❓";
         }
     }
 }

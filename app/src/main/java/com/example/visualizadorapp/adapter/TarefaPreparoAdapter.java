@@ -5,11 +5,11 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.cardview.widget.CardView;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.visualizadorapp.R;
@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 public class TarefaPreparoAdapter extends RecyclerView.Adapter<TarefaPreparoAdapter.TarefaViewHolder> {
     
@@ -61,17 +62,13 @@ public class TarefaPreparoAdapter extends RecyclerView.Adapter<TarefaPreparoAdap
         TarefaPreparo tarefa = tarefas.get(position);
         
         holder.textDescricao.setText(tarefa.getDescricaoTarefa());
-        holder.textTurno.setText("Turno: " + tarefa.getTurnoResponsavel());
+        holder.textTurno.setText("Turno: " + (tarefa.getTurnoResponsavel() != null ? tarefa.getTurnoResponsavel() : "N/A"));
         holder.textStatus.setText(getStatusTexto(tarefa.getStatus()));
         holder.textPrioridade.setText("Prioridade: " + tarefa.getPrioridade());
         
-        // Cor da prioridade
         holder.viewPrioridade.setBackgroundColor(getCorPrioridade(tarefa.getPrioridade()));
-        
-        // Status visual
         holder.cardTarefa.setCardBackgroundColor(getCorStatus(tarefa.getStatus()));
         
-        // Responsável
         if (tarefa.getResponsavel() != null && !tarefa.getResponsavel().isEmpty()) {
             holder.textResponsavel.setText("Responsável: " + tarefa.getResponsavel());
             holder.textResponsavel.setVisibility(View.VISIBLE);
@@ -79,7 +76,6 @@ public class TarefaPreparoAdapter extends RecyclerView.Adapter<TarefaPreparoAdap
             holder.textResponsavel.setVisibility(View.GONE);
         }
         
-        // Timestamps
         if (tarefa.getTimestampInicio() > 0) {
             SimpleDateFormat sdf = new SimpleDateFormat("HH:mm", Locale.getDefault());
             holder.textHoraInicio.setText("Iniciada: " + sdf.format(new Date(tarefa.getTimestampInicio())));
@@ -96,10 +92,8 @@ public class TarefaPreparoAdapter extends RecyclerView.Adapter<TarefaPreparoAdap
             holder.textHoraConclusao.setVisibility(View.GONE);
         }
         
-        // Botões de ação
         configurarBotoes(holder, tarefa);
         
-        // Click no card
         holder.cardTarefa.setOnClickListener(v -> {
             if (onTarefaClickListener != null) {
                 onTarefaClickListener.onTarefaClick(tarefa);
@@ -126,13 +120,14 @@ public class TarefaPreparoAdapter extends RecyclerView.Adapter<TarefaPreparoAdap
                     onTarefaConcluirListener.onTarefaConcluir(tarefa);
                 }
             });
-        } else { // CONCLUIDA
+        } else {
             holder.btnIniciar.setVisibility(View.GONE);
             holder.btnConcluir.setVisibility(View.GONE);
         }
     }
     
     private String getStatusTexto(String status) {
+        if (status == null) return "Desconhecido";
         switch (status) {
             case "PENDENTE": return "⏳ Pendente";
             case "EM_ANDAMENTO": return "🔄 Em Andamento";
@@ -143,20 +138,21 @@ public class TarefaPreparoAdapter extends RecyclerView.Adapter<TarefaPreparoAdap
     
     private int getCorPrioridade(int prioridade) {
         switch (prioridade) {
-            case 1: return Color.parseColor("#4CAF50"); // Verde - Baixa
-            case 2: return Color.parseColor("#8BC34A"); // Verde claro - Normal
-            case 3: return Color.parseColor("#FFC107"); // Amarelo - Média
-            case 4: return Color.parseColor("#FF9800"); // Laranja - Alta
-            case 5: return Color.parseColor("#F44336"); // Vermelho - Urgente
+            case 1: return Color.parseColor("#4CAF50");
+            case 2: return Color.parseColor("#8BC34A");
+            case 3: return Color.parseColor("#FFC107");
+            case 4: return Color.parseColor("#FF9800");
+            case 5: return Color.parseColor("#F44336");
             default: return Color.GRAY;
         }
     }
     
     private int getCorStatus(String status) {
+        if (status == null) return Color.WHITE;
         switch (status) {
-            case "PENDENTE": return Color.parseColor("#FFF9C4"); // Amarelo claro
-            case "EM_ANDAMENTO": return Color.parseColor("#E1F5FE"); // Azul claro
-            case "CONCLUIDA": return Color.parseColor("#E8F5E9"); // Verde claro
+            case "PENDENTE": return Color.parseColor("#FFF9C4");
+            case "EM_ANDAMENTO": return Color.parseColor("#E1F5FE");
+            case "CONCLUIDA": return Color.parseColor("#E8F5E9");
             default: return Color.WHITE;
         }
     }
@@ -166,9 +162,26 @@ public class TarefaPreparoAdapter extends RecyclerView.Adapter<TarefaPreparoAdap
         return tarefas.size();
     }
     
-    public void setTarefas(List<TarefaPreparo> tarefas) {
-        this.tarefas = tarefas;
-        notifyDataSetChanged();
+    public void setTarefas(List<TarefaPreparo> novaLista) {
+        final List<TarefaPreparo> antiga = this.tarefas;
+        DiffUtil.DiffResult result = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return antiga.size(); }
+            @Override public int getNewListSize() { return novaLista.size(); }
+            @Override public boolean areItemsTheSame(int o, int n) {
+                // CORREÇÃO: Comparar IDs (Strings) usando .equals() ou Objects.equals()
+                return Objects.equals(antiga.get(o).getId(), novaLista.get(n).getId());
+            }
+            @Override public boolean areContentsTheSame(int o, int n) {
+                TarefaPreparo a = antiga.get(o);
+                TarefaPreparo b = novaLista.get(n);
+                return Objects.equals(a.getStatus(), b.getStatus())
+                    && Objects.equals(a.getResponsavel(), b.getResponsavel())
+                    && a.getTimestampInicio() == b.getTimestampInicio()
+                    && a.getTimestampConclusao() == b.getTimestampConclusao();
+            }
+        });
+        this.tarefas = novaLista;
+        result.dispatchUpdatesTo(this);
     }
     
     static class TarefaViewHolder extends RecyclerView.ViewHolder {

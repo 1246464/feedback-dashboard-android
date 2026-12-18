@@ -1,0 +1,94 @@
+const { initializeApp } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const { getDatabase } = require("firebase-admin/database");
+const { getMessaging } = require("firebase-admin/messaging");
+const { onCall } = require("firebase-functions/v2/https");
+const { onValueCreated, onValueWritten } = require("firebase-functions/v2/database");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
+const { createAccountService, active, key, normalize } = require("./accounts");
+const { createNotificationService, shift } = require("./notifications");
+
+initializeApp();
+const db = getDatabase();
+const accounts = createAccountService(db, getAuth());
+const notifications = createNotificationService(db, getMessaging());
+
+exports.createManagedAccount = onCall(accounts.create);
+exports.deleteManagedAccount = onCall(accounts.remove);
+exports.registerPushDevice = onCall(notifications.register);
+
+const trigger = ref => ({ ref, retry: true, timeoutSeconds: 90 });
+
+exports.completeAccountDeletion = onValueCreated(trigger("/accountDeletions/{uid}"),
+  event => accounts.finishDeletion(event.data.val()));
+
+exports.retryAccountDeletions = onSchedule("every 15 minutes", async () => {
+  const pending = await db.ref("accountDeletions").orderByChild("solicitadoEm")
+    .startAt(1).endAt(Date.now() - 5 * 60_000).limitToFirst(25).get();
+  const jobs = Object.values(pending.val() || {});
+  const results = await Promise.allSettled(jobs.map(accounts.finishDeletion));
+  const failed = results.filter(result => result.status === "rejected").length;
+  if (failed) throw new Error(`Falha ao retomar ${failed} operação(ões) de exclusão.`);
+});
+
+exports.notifyReservation = onValueCreated(trigger("/empresas/{empresaId}/reservas/{date}/{id}"), async event => {
+  const record = event.data.val();
+  if (record?.statusReserva !== "ATIVA" || !key(record.userId)) return;
+  const owner = (await db.ref(`usuarios/${record.userId}`).get()).val();
+  if (!active(owner) || owner.empresaId !== event.params.empresaId) return;
+  await notifications.send(event, { kind: "reserva", unit: owner.unidadeId || owner.unidadeCodigo,
+    exceptUid: record.userId, title: "Nova reserva", body: "Consulte a lista de reservas no MenuGestor." });
+});
+
+exports.notifyMenu = onValueWritten(trigger("/empresas/{empresaId}/cardapios/{date}/{meal}"), async event => {
+  const before = event.data.before.val();
+  const menu = event.data.after.val();
+  const meal = shift(event.params.meal);
+  if (!meal || !menu?.pratoPrincipal || !menu.publicadoEm || menu.publicadoEm === before?.publicadoEm) return;
+  const settings = db.ref(`empresas/${event.params.empresaId}/configuracoes`);
+  const [enabled, reference] = await Promise.all([
+    settings.child("notificacoes/cardapioPublicado").get(), settings.child("plantaoReferencia").get()
+  ]);
+  if (enabled.val() === false) return;
+  await notifications.send(event, { kind: "cardapio", unit: menu.unidadeId, shift: meal,
+    date: event.params.date, reference: reference.val(),
+    title: "Cardápio atualizado", body: "Consulte o cardápio do seu turno no MenuGestor." });
+});
+
+exports.notifyHandoff = onValueCreated(trigger("/empresas/{empresaId}/passagemTurno/{id}"), async event => {
+  const record = event.data.val();
+  if (!record?.unidadeId) return;
+  const specific = record.tipoAtribuicao === "FUNCIONARIO_ESPECIFICO";
+  const role = record.tipoAtribuicao === "CARGO_ESPECIFICO" ? normalize(record.cargoDestinatario) : null;
+  if ((specific && !key(record.funcionarioDestinatarioUid))
+      || (record.tipoAtribuicao === "CARGO_ESPECIFICO" && !role)) return;
+  const target = normalize(record.turnoDestino);
+  const duty = /^(plantao_)?[ab]$/.test(target) ? target.slice(-1) : null;
+  await notifications.send(event, { kind: "passagem", unit: record.unidadeId, shift: shift(record.turnoDestino),
+    duty, role, recipientUid: specific ? record.funcionarioDestinatarioUid : null,
+    title: "Passagem de turno", body: "Há um novo registro na passagem de turno." });
+});
+
+exports.notifyLowStock = onValueWritten(trigger("/empresas/{empresaId}/ingredientes/{id}"), async event => {
+  const low = status => ["FALTANDO", "PARCIAL"].includes(status);
+  const record = event.data.after.val();
+  if (!record?.unidadeId || !low(record.status) || low(event.data.before.val()?.status)) return;
+  await notifications.send(event, { kind: "estoque", unit: record.unidadeId,
+    title: "Alerta de estoque", body: "Há um ingrediente que precisa de atenção no MenuGestor." });
+});
+
+exports.notifyMealRequest = onValueWritten(trigger("/solicitacoesRefeicaoEmpresas/{empresaId}/{id}"), async event => {
+  const record = event.data.after.val();
+  if (!record?.unidadeId || !["PENDENTE_APROVACAO", "APROVADA"].includes(record.status)
+      || record.status === event.data.before.val()?.status) return;
+  await notifications.send(event, { kind: "refeicao", unit: record.unidadeId, status: record.status,
+    title: "Solicitação de refeição", body: "Há uma atualização operacional no MenuGestor." });
+});
+
+exports.clearOldPushReceipts = onSchedule("every 24 hours", async () => {
+  const old = await db.ref("pushDeliveries").orderByChild("processadoEm")
+    .startAt(1).endAt(Date.now() - 7 * 86_400_000).limitToFirst(10000).get();
+  const updates = {};
+  old.forEach(child => { updates[child.key] = null; });
+  if (Object.keys(updates).length) await db.ref("pushDeliveries").update(updates);
+});

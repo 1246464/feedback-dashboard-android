@@ -8,6 +8,7 @@
         
         <!-- Background colors -->
         <item name="android:colorBackground">@color/background</item>
+        <item name="colorBackground">@color/background</item>
         <item name="colorSurface">@color/surface</item>
         
         <!-- Text colors -->

@@ -4,44 +4,36 @@ import android.graphics.Color;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Button;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.cardview.widget.CardView;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.visualizadorapp.R;
 import com.example.visualizadorapp.model.Ingrediente;
 
-import java.text.SimpleDateFormat;
+import java.text.Normalizer;
 import java.util.ArrayList;
-import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public class IngredienteAdapter extends RecyclerView.Adapter<IngredienteAdapter.IngredienteViewHolder> {
     
     private List<Ingrediente> ingredientes = new ArrayList<>();
-    private OnIngredienteClickListener onIngredienteClickListener;
-    private OnStatusChangeListener onStatusChangeListener;
-    
+    private final OnIngredienteClickListener onIngredienteClickListener;
+
     public interface OnIngredienteClickListener {
         void onIngredienteClick(Ingrediente ingrediente);
     }
-    
-    public interface OnStatusChangeListener {
-        void onMarcarDisponivel(Ingrediente ingrediente);
-        void onMarcarFaltando(Ingrediente ingrediente);
-        void onMarcarParcial(Ingrediente ingrediente);
+
+    public IngredienteAdapter(OnIngredienteClickListener clickListener) {
+        onIngredienteClickListener = clickListener;
     }
-    
-    public IngredienteAdapter(OnIngredienteClickListener clickListener, 
-                              OnStatusChangeListener statusListener) {
-        this.onIngredienteClickListener = clickListener;
-        this.onStatusChangeListener = statusListener;
-    }
-    
+
     @NonNull
     @Override
     public IngredienteViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -54,128 +46,123 @@ public class IngredienteAdapter extends RecyclerView.Adapter<IngredienteAdapter.
     public void onBindViewHolder(@NonNull IngredienteViewHolder holder, int position) {
         Ingrediente ingrediente = ingredientes.get(position);
         
-        holder.textNome.setText(ingrediente.getNomeIngrediente());
-        holder.textQuantidade.setText("Qtd: " + (ingrediente.getQuantidade() != null ? ingrediente.getQuantidade() : "N/A"));
-        holder.textStatus.setText(getStatusTexto(ingrediente.getStatus()));
+        holder.textNome.setText(ingrediente.getNomeIngrediente() != null
+                ? ingrediente.getNomeIngrediente()
+                : "Ingrediente sem nome");
+
+        String qtdTexto = ingrediente.getQuantidade() != null ? ingrediente.getQuantidade() : "Não informado";
+        holder.textQuantidade.setText("Saldo: " + qtdTexto);
+        String statusVisual = ingrediente.getStatusCalculado();
+        holder.textStatus.setText(getStatusTexto(statusVisual));
         
         // Cor do status
-        int corStatus = getCorStatus(ingrediente.getStatus());
-        holder.cardIngrediente.setCardBackgroundColor(corStatus);
-        holder.viewIndicador.setBackgroundColor(getCorIndicador(ingrediente.getStatus()));
+        int corIndicador = getCorIndicador(statusVisual);
+        holder.cardIngrediente.setCardBackgroundColor(Color.WHITE);
+        holder.viewIndicador.setBackgroundColor(corIndicador);
+        holder.textStatus.setTextColor(corIndicador);
         
-        // Responsável e timestamp
-        if (ingrediente.getResponsavelVerificacao() != null && !ingrediente.getResponsavelVerificacao().isEmpty()) {
-            holder.textResponsavel.setText("Verificado por: " + ingrediente.getResponsavelVerificacao());
-            holder.textResponsavel.setVisibility(View.VISIBLE);
-        } else {
-            holder.textResponsavel.setVisibility(View.GONE);
-        }
-        
-        if (ingrediente.getTimestampVerificacao() > 0) {
-            SimpleDateFormat sdf = new SimpleDateFormat("dd/MM HH:mm", Locale.getDefault());
-            holder.textDataVerificacao.setText(sdf.format(new Date(ingrediente.getTimestampVerificacao())));
-            holder.textDataVerificacao.setVisibility(View.VISIBLE);
-        } else {
-            holder.textDataVerificacao.setVisibility(View.GONE);
-        }
-        
-        // Observação
-        if (ingrediente.getObservacao() != null && !ingrediente.getObservacao().isEmpty()) {
-            holder.textObservacao.setText("Obs: " + ingrediente.getObservacao());
-            holder.textObservacao.setVisibility(View.VISIBLE);
-        } else {
-            holder.textObservacao.setVisibility(View.GONE);
-        }
-        
-        // Botões de ação
-        holder.btnDisponivel.setOnClickListener(v -> {
-            if (onStatusChangeListener != null) {
-                onStatusChangeListener.onMarcarDisponivel(ingrediente);
-            }
-        });
-        
-        holder.btnFaltando.setOnClickListener(v -> {
-            if (onStatusChangeListener != null) {
-                onStatusChangeListener.onMarcarFaltando(ingrediente);
-            }
-        });
-        
-        holder.btnParcial.setOnClickListener(v -> {
-            if (onStatusChangeListener != null) {
-                onStatusChangeListener.onMarcarParcial(ingrediente);
-            }
-        });
-        
-        // Click no card
         holder.cardIngrediente.setOnClickListener(v -> {
-            if (onIngredienteClickListener != null) {
-                onIngredienteClickListener.onIngredienteClick(ingrediente);
-            }
+            int index = holder.getAdapterPosition();
+            if (index != RecyclerView.NO_POSITION) onIngredienteClickListener.onIngredienteClick(ingredientes.get(index));
         });
     }
-    
+
     @Override
     public int getItemCount() {
         return ingredientes.size();
     }
     
-    public void setIngredientes(List<Ingrediente> ingredientes) {
-        this.ingredientes = ingredientes;
-        notifyDataSetChanged();
+    public void setIngredientes(List<Ingrediente> novaLista) {
+        if (novaLista == null) novaLista = new ArrayList<>();
+        final List<Ingrediente> listaFinal = removerDuplicadosVisuais(novaLista);
+        final List<Ingrediente> antiga = this.ingredientes;
+        DiffUtil.DiffResult result = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return antiga.size(); }
+            @Override public int getNewListSize() { return listaFinal.size(); }
+            @Override public boolean areItemsTheSame(int o, int n) {
+                return antiga.get(o).getId() == listaFinal.get(n).getId();
+            }
+            @Override public boolean areContentsTheSame(int o, int n) {
+                Ingrediente a = antiga.get(o);
+                Ingrediente b = listaFinal.get(n);
+                return equal(a.getStatusCalculado(), b.getStatusCalculado())
+                    && equal(a.getNomeIngrediente(), b.getNomeIngrediente())
+                    && equal(a.getQuantidade(), b.getQuantidade());
+            }
+            private boolean equal(String x, String y) {
+                return x == null ? y == null : x.equals(y);
+            }
+        });
+        this.ingredientes = listaFinal;
+        result.dispatchUpdatesTo(this);
+    }
+
+    private List<Ingrediente> removerDuplicadosVisuais(List<Ingrediente> origem) {
+        Map<String, Ingrediente> mapa = new LinkedHashMap<>();
+        for (Ingrediente ingrediente : origem) {
+            if (ingrediente == null) continue;
+            String chave = ingrediente.getId() > 0
+                    ? "id:" + ingrediente.getId()
+                    : "item:" + normalizar(ingrediente.getDataCardapio())
+                    + ":" + normalizar(ingrediente.getNomeIngrediente())
+                    + ":" + normalizar(ingrediente.getCategoria());
+            mapa.put(chave, ingrediente);
+        }
+        return new ArrayList<>(mapa.values());
+    }
+
+    private String normalizar(String valor) {
+        if (valor == null) return "";
+        String semAcento = Normalizer.normalize(valor.trim().toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "");
+        return semAcento.replaceAll("[^a-z0-9]+", "_");
     }
     
     private String getStatusTexto(String status) {
         switch (status) {
             case "DISPONIVEL":
-                return "✓ Disponível";
+                return "Disponível";
             case "FALTANDO":
-                return "✗ Faltando";
+                return "Faltando";
             case "PARCIAL":
-                return "⚠ Parcial";
+                return "Parcial";
+            case "BAIXO":
+                return "Baixo";
+            case "VENCENDO":
+                return "Vencendo";
+            case "VENCIDO":
+                return "Vencido";
             default:
                 return status;
-        }
-    }
-    
-    private int getCorStatus(String status) {
-        switch (status) {
-            case "DISPONIVEL":
-                return Color.parseColor("#E8F5E9"); // Verde claro
-            case "FALTANDO":
-                return Color.parseColor("#FFEBEE"); // Vermelho claro
-            case "PARCIAL":
-                return Color.parseColor("#FFF3E0"); // Laranja claro
-            default:
-                return Color.WHITE;
         }
     }
     
     private int getCorIndicador(String status) {
         switch (status) {
             case "DISPONIVEL":
-                return Color.parseColor("#4CAF50"); // Verde
+                return Color.parseColor("#166534"); // Verde
             case "FALTANDO":
-                return Color.parseColor("#F44336"); // Vermelho
+                return Color.parseColor("#B91C1C"); // Vermelho
             case "PARCIAL":
-                return Color.parseColor("#FF9800"); // Laranja
+                return Color.parseColor("#9A3412"); // Laranja
+            case "BAIXO":
+                return Color.parseColor("#854D0E"); // Amarelo
+            case "VENCENDO":
+                return Color.parseColor("#9A3412"); // Laranja avermelhado
+            case "VENCIDO":
+                return Color.parseColor("#B71C1C"); // Vermelho escuro
             default:
                 return Color.GRAY;
         }
     }
-    
+
     static class IngredienteViewHolder extends RecyclerView.ViewHolder {
         CardView cardIngrediente;
         View viewIndicador;
         TextView textNome;
         TextView textQuantidade;
         TextView textStatus;
-        TextView textResponsavel;
-        TextView textDataVerificacao;
-        TextView textObservacao;
-        Button btnDisponivel;
-        Button btnFaltando;
-        Button btnParcial;
-        
+
         IngredienteViewHolder(@NonNull View itemView) {
             super(itemView);
             cardIngrediente = itemView.findViewById(R.id.cardIngrediente);
@@ -183,12 +170,7 @@ public class IngredienteAdapter extends RecyclerView.Adapter<IngredienteAdapter.
             textNome = itemView.findViewById(R.id.textNomeIngrediente);
             textQuantidade = itemView.findViewById(R.id.textQuantidadeIngrediente);
             textStatus = itemView.findViewById(R.id.textStatusIngrediente);
-            textResponsavel = itemView.findViewById(R.id.textResponsavelIngrediente);
-            textDataVerificacao = itemView.findViewById(R.id.textDataVerificacaoIngrediente);
-            textObservacao = itemView.findViewById(R.id.textObservacaoIngrediente);
-            btnDisponivel = itemView.findViewById(R.id.btnMarcarDisponivel);
-            btnFaltando = itemView.findViewById(R.id.btnMarcarFaltando);
-            btnParcial = itemView.findViewById(R.id.btnMarcarParcial);
+
         }
     }
 }

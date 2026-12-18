@@ -1,316 +1,269 @@
 package com.example.visualizadorapp.utils;
 
+import java.text.Normalizer;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 
 /**
- * Filtro de Visibilidade de Cardápios por Turno
- * 
- * Regras:
- * 1. Usuário MANHA (06:00-18:00) vê:
- *    - Cardápio TARDE (almoço) do mesmo dia
- *    - NÃO vê cardápio NOITE (jantar) do mesmo dia
- * 
- * 2. Usuário NOITE (18:00-06:00) vê:
- *    - Cardápio NOITE (jantar) do mesmo dia
- *    - NÃO vê cardápio TARDE (almoço) do mesmo dia
- * 
- * 3. Usuário 5X2 (07:00-17:00) vê:
- *    - Cardápio TARDE (almoço) dos dias que trabalha
- *    - Apenas dias futuros (até 7 dias à frente)
- *    - NÃO vê cardápio NOITE
- *    - NÃO vê cardápio de dias que não trabalha
- * 
- * @author Sistema de Filtro de Cardápios
- * @since 1.0
+ * Filtro de Visibilidade de Cardápios por Turno e Escala
  */
 public class FiltroVisibilidadeCardapio {
     
+    // Constantes de horários válidos
+    private static final String HORARIO_5X2 = "07:00-17:00";
+    private static final String HORARIO_MANHA = "06:00-18:00";
+    private static final String HORARIO_NOITE = "18:00-06:00";
+
     /**
-     * Verifica se um usuário pode ver um determinado cardápio
-     * 
-     * @param turnoUsuario String do turno do usuário (MANHA, NOITE, 5X2)
-     * @param horarioUsuario String do horário do usuário (ex: "06:00-18:00", "18:00-06:00", "07:00-17:00")
-     * @param turnoCardapio String do turno do cardápio (TARDE ou NOITE)
-     * @param dataCardapio String da data do cardápio (formato: yyyy-MM-dd)
-     * @param diasTrabalho Array de dias da semana que o usuário trabalha (0=domingo, 6=sábado)
-     *                     Apenas para 5X2. Para MANHA/NOITE, usar null
-     * @return true se o usuário pode ver o cardápio, false caso contrário
+     * Versão principal para escalas dinâmicas (12x36).
      */
     public static boolean podeVerCardapio(String horarioUsuario, 
                                            String turnoCardapio,
                                            String dataCardapio,
-                                           int[] diasTrabalho) {
+                                           String plantaoUsuario,
+                                           String dataRef,
+                                           String plantaoRef) {
         
-        if (horarioUsuario == null || turnoCardapio == null || dataCardapio == null) {
-            return false;
-        }
+        if (horarioUsuario == null || turnoCardapio == null || dataCardapio == null) return false;
         
-        String horarioNormalizado = horarioUsuario.trim();
+        String horarioNormalizado = normalizarHorario(horarioUsuario);
+        if (horarioNormalizado == null) return false;
+        
         String cardapioNormalizado = turnoCardapio.trim().toUpperCase();
+
+        if (cardapioNormalizado.equals("ALMOÇO")) cardapioNormalizado = "TARDE";
+        if (cardapioNormalizado.equals("JANTA")) cardapioNormalizado = "NOITE";
+
+        if (isDataNoPassado(dataCardapio) || isDataMuitoLonge(dataCardapio, 7)) return false;
+
+        boolean turnoOK = false;
+        if (horarioNormalizado.equals(HORARIO_MANHA) || horarioNormalizado.equals(HORARIO_5X2)) {
+            turnoOK = cardapioNormalizado.equals("TARDE");
+        } else if (horarioNormalizado.equals(HORARIO_NOITE)) {
+            turnoOK = cardapioNormalizado.equals("NOITE");
+        }
+        if (!turnoOK) return false;
+
+        String plantao = normalizarPlantao(plantaoUsuario);
+        if (HORARIO_5X2.equals(horarioNormalizado) || plantao == null) {
+            return podeVerCardapio(horarioUsuario, turnoCardapio, dataCardapio,
+                    obterDiasTrabalho(horarioUsuario, plantaoUsuario));
+        }
+        String plantaoNoDia = calcularPlantaoNaData(dataRef, plantaoRef, dataCardapio);
+        if (plantaoNoDia != null) return plantao.equals(plantaoNoDia);
+        return podeVerCardapio(horarioUsuario, turnoCardapio, dataCardapio,
+                obterDiasTrabalho(horarioUsuario, plantaoUsuario));
+    }
+
+    /**
+     * Versão para escalas baseadas em dias fixos (Usada pela ReservaActivity).
+     */
+    public static boolean podeVerCardapio(String horarioUsuario,
+                                           String turnoCardapio,
+                                           String dataCardapio,
+                                           int[] diasTrabalho) {
+        if (horarioUsuario == null || turnoCardapio == null || dataCardapio == null) return false;
         
-        // ===== REGRA 1: Usuário MANHA (06:00-18:00) =====
-        if (horarioNormalizado.contains("06:00-18:00")) {
-            // Pode ver cardápio TARDE (almoço) de todos os dias
-            // NÃO pode ver cardápio NOITE
-            
-            if (cardapioNormalizado.equals("NOITE")) {
-                return false; // MANHA não pode ver NOITE
+        String horarioNormalizado = normalizarHorario(horarioUsuario);
+        if (horarioNormalizado == null) return false;
+        
+        String cardapioNormalizado = turnoCardapio.trim().toUpperCase();
+        if (cardapioNormalizado.equals("ALMOÇO")) cardapioNormalizado = "TARDE";
+        if (cardapioNormalizado.equals("JANTA")) cardapioNormalizado = "NOITE";
+        
+        boolean turnoOK = false;
+        if (horarioNormalizado.equals(HORARIO_MANHA) || horarioNormalizado.equals(HORARIO_5X2)) {
+            turnoOK = cardapioNormalizado.equals("TARDE");
+        } else if (horarioNormalizado.equals(HORARIO_NOITE)) {
+            turnoOK = cardapioNormalizado.equals("NOITE");
+        }
+        if (!turnoOK) return false;
+
+        if (isDataNoPassado(dataCardapio) || isDataMuitoLonge(dataCardapio, 7)) return false;
+
+        if (diasTrabalho != null && diasTrabalho.length > 0) {
+            int diaSemana = getDiaSemana(dataCardapio);
+            for (int dia : diasTrabalho) {
+                if (dia == diaSemana) return true;
             }
-            
-            if (cardapioNormalizado.equals("TARDE")) {
-                // Pode ver apenas do dia atual em diante
-                return !isDataNoPassado(dataCardapio);
-            }
-            
             return false;
         }
-        
-        // ===== REGRA 2: Usuário NOITE (18:00-06:00) =====
-        if (horarioNormalizado.contains("18:00-06:00")) {
-            // Pode ver cardápio NOITE (jantar) de todos os dias
-            // NÃO pode ver cardápio TARDE
-            
-            if (cardapioNormalizado.equals("TARDE")) {
-                return false; // NOITE não pode ver TARDE
-            }
-            
-            if (cardapioNormalizado.equals("NOITE")) {
-                // Pode ver apenas do dia atual em diante
-                return !isDataNoPassado(dataCardapio);
-            }
-            
-            return false;
+
+        return !horarioNormalizado.equals(HORARIO_5X2);
+    }
+
+    /**
+     * Helper para obter dias de trabalho baseado no horário e plantão (Fixos).
+     */
+    public static int[] obterDiasTrabalho(String horario, String plantao) {
+        if (horario == null) return null;
+
+        String horarioNormalizado = normalizarHorario(horario);
+        if (horarioNormalizado == null) return null;
+
+        if (horarioNormalizado.equals(HORARIO_5X2)) return getDias5X2Padrao();
+
+        if (plantao != null) {
+            String plantaoNormalizado = normalizarPlantao(plantao);
+            if ("A".equals(plantaoNormalizado)) return getDiasPlantaoA();
+            if ("B".equals(plantaoNormalizado)) return getDiasPlantaoB();
         }
-        
-        // ===== REGRA 3: Usuário 5X2 (07:00-17:00) =====
-        if (horarioNormalizado.contains("07:00-17:00")) {
-            // NÃO pode ver cardápio NOITE (só trabalha até 17h)
-            if (cardapioNormalizado.equals("NOITE")) {
-                return false;
-            }
-            
-            // Pode ver cardápio TARDE apenas:
-            // - Dos dias que trabalha (segunda-sexta)
-            // - Dentro de 7 dias à frente
-            if (cardapioNormalizado.equals("TARDE")) {
-                return podeVer5X2(dataCardapio, diasTrabalho);
-            }
-            
-            return false;
-        }
-        
-        return false;
+        return null;
+    }
+
+    public static String normalizarTopico(String input) {
+        if (input == null) return "geral";
+        String normalized = Normalizer.normalize(input, Normalizer.Form.NFD);
+        return normalized.replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
+                .toLowerCase()
+                .replace(" ", "_")
+                .replaceAll("[^a-z0-9_-]", "");
+    }
+
+    public static String calcularPlantaoNaData(String dataRef, String plantaoRef, String dataAlvo) {
+        return PlantaoUtil.calcularPlantaoNaData(dataRef, plantaoRef, dataAlvo);
+    }
+
+    public static boolean eDiaDoPlantao(String pUser, String pHoje) {
+        if (pUser == null || pHoje == null) return false;
+        String u = normalizarPlantao(pUser);
+        String h = normalizarPlantao(pHoje);
+        return u != null && u.equals(h);
     }
     
     /**
-     * Verifica se um usuário 5X2 pode ver um cardápio em uma data específica
+     * Normaliza horário para um dos 3 formatos padrão
+     * Aceita formatos antigos e converte para o novo padrão
      * 
-     * @param dataCardapio String da data (yyyy-MM-dd)
-     * @param diasTrabalho Array de dias da semana (0=domingo, 6=sábado)
-     * @return true se pode ver, false caso contrário
+     * @param horario Horário em qualquer formato
+     * @return Horário normalizado ou null se inválido
      */
-    private static boolean podeVer5X2(String dataCardapio, int[] diasTrabalho) {
-        // Se não tem dias de trabalho definidos, não pode ver
-        if (diasTrabalho == null || diasTrabalho.length == 0) {
-            return false;
+    private static String normalizarHorario(String horario) {
+        if (horario == null || horario.trim().isEmpty()) return null;
+
+        String h = horario.trim();
+
+        // Formato já correto
+        if (h.equals(HORARIO_5X2) || h.equals(HORARIO_MANHA) || h.equals(HORARIO_NOITE)) {
+            return h;
         }
-        
-        // Data no passado? Não pode ver
-        if (isDataNoPassado(dataCardapio)) {
-            return false;
+
+        // Nomes de turno
+        if (h.equalsIgnoreCase("5X2") || h.equalsIgnoreCase("5x2")) return HORARIO_5X2;
+        if (h.equalsIgnoreCase("MANHA") || h.equalsIgnoreCase("MANHÃ")) return HORARIO_MANHA;
+        if (h.equalsIgnoreCase("NOITE")) return HORARIO_NOITE;
+
+        // Formatos antigos ou variações
+        if (h.equals("07-17") || h.equals("7-17")) {
+            return HORARIO_5X2;
         }
-        
-        // Data muito longe? (mais de 7 dias) Não pode ver
-        if (isDataMuitoLonge(dataCardapio, 7)) {
-            return false;
+        if (h.equals("06-18") || h.equals("6-18") || h.contains("Manhã")) {
+            return HORARIO_MANHA;
         }
-        
-        // Verifica se trabalha nesse dia da semana
-        int diaSemanaCardapio = getDiaSemana(dataCardapio);
-        for (int dia : diasTrabalho) {
-            if (dia == diaSemanaCardapio) {
-                return true; // Trabalha nesse dia
-            }
+        if (h.equals("18-06") || h.equals("18-6") || h.contains("Noite")) {
+            return HORARIO_NOITE;
         }
-        
-        return false; // Não trabalha nesse dia
+
+        // Formatos parciais
+        if (h.matches("0?6:?00?-1?8:?00?")) return HORARIO_MANHA;
+        if (h.matches("0?7:?00?-1?7:?00?")) return HORARIO_5X2;
+        if (h.matches("1?8:?00?-0?6:?00?")) return HORARIO_NOITE;
+
+        // Horário não reconhecido
+        return null;
     }
     
     /**
-     * Verifica se uma data está no passado (comparado com hoje)
+     * Normaliza plantão para apenas "A" ou "B"
      * 
-     * @param dataCardapio String da data (yyyy-MM-dd)
-     * @return true se está no passado, false caso contrário
+     * @param plantao Plantão em qualquer formato
+     * @return "A", "B" ou null se inválido
      */
-    private static boolean isDataNoPassado(String dataCardapio) {
+    private static String normalizarPlantao(String plantao) {
+        if (plantao == null || plantao.trim().isEmpty()) return null;
+
+        String p = plantao.trim().toUpperCase();
+
+        // Remove prefixos comuns
+        p = p.replace("PLANTÃO", "").replace("PLANTAO", "").trim();
+
+        if (p.equals("A")) return "A";
+        if (p.equals("B")) return "B";
+
+        return null;
+    }
+
+    public static boolean isDataNoPassado(String data) {
         try {
             SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
-            Date data = sdf.parse(dataCardapio);
-            Date hoje = sdf.parse(sdf.format(new Date()));
-            
-            return data.before(hoje);
-        } catch (Exception e) {
-            return false;
-        }
+            Date d = sdf.parse(data);
+            Calendar c = Calendar.getInstance();
+            c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
+            return d.before(c.getTime());
+        } catch (Exception e) { return false; }
     }
-    
-    /**
-     * Verifica se uma data está muito longe no futuro
-     * 
-     * @param dataCardapio String da data (yyyy-MM-dd)
-     * @param diasMaximos Número máximo de dias no futuro permitido
-     * @return true se está muito longe, false caso contrário
-     */
-    private static boolean isDataMuitoLonge(String dataCardapio, int diasMaximos) {
+
+    public static boolean isDataMuitoLonge(String data, int dias) {
         try {
             SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
-            Date data = sdf.parse(dataCardapio);
-            Date hoje = sdf.parse(sdf.format(new Date()));
-            
-            Calendar cal = Calendar.getInstance();
-            cal.setTime(hoje);
-            cal.add(Calendar.DAY_OF_MONTH, diasMaximos);
-            Date limite = cal.getTime();
-            
-            return data.after(limite);
-        } catch (Exception e) {
-            return false;
-        }
+            Date d = sdf.parse(data);
+            Calendar c = Calendar.getInstance();
+            c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0);
+            c.add(Calendar.DAY_OF_MONTH, dias);
+            return d.after(c.getTime());
+        } catch (Exception e) { return false; }
     }
-    
-    /**
-     * Obtém o dia da semana de uma data
-     * 
-     * @param dataCardapio String da data (yyyy-MM-dd)
-     * @return Dia da semana (0=domingo, 6=sábado) ou -1 se inválido
-     */
-    private static int getDiaSemana(String dataCardapio) {
+
+    private static int getDiaSemana(String data) {
         try {
             SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
-            Date data = sdf.parse(dataCardapio);
-            
-            Calendar cal = Calendar.getInstance();
-            cal.setTime(data);
-            
-            // Calendar usa 1=domingo, 2=segunda... 7=sábado
-            // Convertemos para 0=domingo, 1=segunda... 6=sábado
-            return cal.get(Calendar.DAY_OF_WEEK) - 1;
-        } catch (Exception e) {
-            return -1;
-        }
+            Date d = sdf.parse(data);
+            Calendar c = Calendar.getInstance();
+            c.setTime(d);
+            return c.get(Calendar.DAY_OF_WEEK) - 1;
+        } catch (Exception e) { return -1; }
     }
-    
-    /**
-     * Obtém dias da semana em formato mais legível para 5X2
-     * Padrão: Segunda a Sexta (seg=1, ter=2, qua=3, qui=4, sex=5)
-     * 
-     * @return Array com dias da semana para 5X2
-     */
-    public static int[] getDias5X2Padrao() {
-        return new int[]{1, 2, 3, 4, 5}; // Segunda a Sexta
+
+    public static int[] getDias5X2Padrao() { return new int[]{1, 2, 3, 4, 5}; }
+    public static int[] getDiasPlantaoA() { return new int[]{1, 3, 5}; }
+    public static int[] getDiasPlantaoB() { return new int[]{2, 4, 6}; }
+
+    public static String getDataHoje() { return new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date()); }
+    public static String getDataFutura(int d) {
+        Calendar c = Calendar.getInstance(); c.add(Calendar.DAY_OF_MONTH, d);
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(c.getTime());
     }
-    
-    /**
-     * Obtém dias de trabalho para Plantão A
-     * Padrão: Segunda, Quarta, Sexta (1, 3, 5)
-     * 
-     * @return Array com dias de trabalho do Plantão A
-     */
-    public static int[] getDiasPlantaoA() {
-        return new int[]{1, 3, 5}; // Segunda, Quarta, Sexta
-    }
-    
-    /**
-     * Obtém dias de trabalho para Plantão B
-     * Padrão: Terça, Quinta, Sábado (2, 4, 6)
-     * 
-     * @return Array com dias de trabalho do Plantão B
-     */
-    public static int[] getDiasPlantaoB() {
-        return new int[]{2, 4, 6}; // Terça, Quinta, Sábado
-    }
-    
-    /**
-     * Obtém dias da semana em formato mais legível para "dia sim, dia não"
-     * 
-     * @param dataInicio String da primeira data de trabalho (yyyy-MM-dd)
-     * @param numeroDias Número de dias a calcular (ex: 7 para próxima semana)
-     * @return Array com dias alternados
-     */
-    public static int[] getDiasSimDiaNao(String dataInicio, int numeroDias) {
-        int[] dias = new int[numeroDias];
+    public static String getDescricaoRegras(String h) {
+        if (h == null) return "";
         
-        try {
-            SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
-            Date data = sdf.parse(dataInicio);
-            
-            Calendar cal = Calendar.getInstance();
-            cal.setTime(data);
-            
-            for (int i = 0; i < numeroDias; i += 2) {
-                int diaSemana = cal.get(Calendar.DAY_OF_WEEK) - 1;
-                dias[i] = diaSemana;
-                cal.add(Calendar.DAY_OF_MONTH, 2);
-            }
-        } catch (Exception e) {
-            // Retornar array vazio em caso de erro
-        }
+        String horarioNormalizado = normalizarHorario(h);
+        if (horarioNormalizado == null) return "Horário não reconhecido.";
         
-        return dias;
-    }
-    
-    /**
-     * Retorna descrição legível das regras de visibilidade
-     * 
-     * @param turnoUsuario String do turno (MANHA, NOITE, 5X2)
-     * @return Descrição das regras
-     */
-    public static String getDescricaoRegras(String turnoUsuario) {
-        if (turnoUsuario == null) {
-            return "";
-        }
-        
-        String turnoNormalizado = turnoUsuario.trim().toUpperCase();
-        
-        if (turnoNormalizado.equals("MANHA")) {
-            return "Vê almoço (TARDE) de todos os dias\n" +
-                   "Não vê jantar (NOITE)";
-        } else if (turnoNormalizado.equals("NOITE")) {
-            return "Vê jantar (NOITE) de todos os dias\n" +
-                   "Não vê almoço (TARDE)";
-        } else if (turnoNormalizado.equals("5X2")) {
-            return "Vê almoço (TARDE) apenas dos dias que trabalha\n" +
-                   "Máximo 7 dias à frente\n" +
-                   "Não vê jantar (NOITE)";
-        }
+        if (horarioNormalizado.equals(HORARIO_MANHA))
+            return "Você vê cardápio TARDE (Almoço) nos dias de plantão. Cardápio NOITE não disponível para este turno.";
+        if (horarioNormalizado.equals(HORARIO_NOITE))
+            return "Você vê cardápio NOITE (Jantar) nos dias de plantão. Cardápio TARDE não disponível para este turno.";
+        if (horarioNormalizado.equals(HORARIO_5X2))
+            return "Você vê cardápio TARDE (Almoço) nos dias que trabalha (Segunda a Sexta, até 7 dias de antecedência).";
         
         return "";
     }
     
     /**
-     * Obtém a data de hoje em formato yyyy-MM-dd
-     * 
-     * @return String com a data de hoje
+     * Gera um array de 1 (trabalha) e 0 (folga) para os próximos {@code dias} dias
+     * em escala 12x36 (sim-dia-não), assumindo que o dia de início é dia de trabalho.
+     *
+     * @param dataInicio Data inicial no formato "yyyy-MM-dd"
+     * @param dias       Quantidade de dias a gerar
+     * @return Array de tamanho {@code dias} com 1 = trabalha, 0 = folga
      */
-    public static String getDataHoje() {
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
-        return sdf.format(new Date());
-    }
-    
-    /**
-     * Obtém uma data futura
-     * 
-     * @param diasAdicionar Número de dias a adicionar
-     * @return String com a data futura
-     */
-    public static String getDataFutura(int diasAdicionar) {
-        Calendar cal = Calendar.getInstance();
-        cal.add(Calendar.DAY_OF_MONTH, diasAdicionar);
-        
-        SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
-        return sdf.format(cal.getTime());
+    public static int[] getDiasSimDiaNao(String dataInicio, int dias) {
+        int[] resultado = new int[dias];
+        for (int i = 0; i < dias; i++) {
+            resultado[i] = (i % 2 == 0) ? 1 : 0;
+        }
+        return resultado;
     }
 }

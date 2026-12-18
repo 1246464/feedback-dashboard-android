@@ -1,15 +1,20 @@
 package com.example.visualizadorapp;
 
 import android.os.Bundle;
+import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.lifecycle.ViewModelProvider;
 
-import com.example.visualizadorapp.viewmodel.GestaoPreparoViewModel;
+import com.example.visualizadorapp.utils.FiltroVisibilidadeCardapio;
+import com.example.visualizadorapp.utils.PermissaoAcesso;
+import com.example.visualizadorapp.model.Cargo;
+import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.FirebaseConstants;
+import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
@@ -25,7 +30,6 @@ import java.util.Map;
 public class VisaoSemanalActivity extends AppCompatActivity {
     
     private DatabaseReference database;
-    private GestaoPreparoViewModel tarefaViewModel;
     
     private LinearLayout containerDiasSemana;
     private TextView txtResumoTarefas, txtResumoIngredientes, txtResumoStatus;
@@ -34,18 +38,24 @@ public class VisaoSemanalActivity extends AppCompatActivity {
     private String[] datasProximos7Dias = new String[7];
     private Map<String, Integer> contagemIngredientes = new HashMap<>();
     private int totalCardapios = 0;
+
+    private String horarioUsuario, plantaoUsuario, dataRef, plantaoRef;
+    private boolean gestor, usuarioComum;
+    private String empresaIdAtual = EmpresaContext.EMPRESA_PADRAO_ID;
     
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_visao_semanal);
         
-        database = FirebaseDatabase.getInstance("https://insights-cardapio-default-rtdb.firebaseio.com/").getReference();
-        tarefaViewModel = new ViewModelProvider(this).get(GestaoPreparoViewModel.class);
+        database = FirebaseDatabase.getInstance().getReference();
         
         inicializarComponentes();
         calcularDatasProximos7Dias();
-        carregarDadosDaSemana();
+        EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
+            empresaIdAtual = EmpresaContext.normalizarEmpresaId(empresaId);
+            carregarPerfilEConfiguracoes();
+        });
     }
     
     private void inicializarComponentes() {
@@ -67,154 +77,107 @@ public class VisaoSemanalActivity extends AppCompatActivity {
             calendar.add(Calendar.DAY_OF_MONTH, 1);
         }
     }
+
+    private void carregarPerfilEConfiguracoes() {
+        String uid = FirebaseAuth.getInstance().getUid();
+        if (uid == null) return;
+
+        database.child("usuarios").child(uid).addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot userSnap) {
+                String cargo = userSnap.child("cargo").getValue(String.class);
+                if (!PermissaoAcesso.permitido(userSnap, PermissaoAcesso.CARDAPIOS, cargo)) return;
+                gestor = "admin".equalsIgnoreCase(userSnap.child("tipo").getValue(String.class))
+                        || Cargo.fromString(cargo).isAdmin();
+                usuarioComum = !gestor && Boolean.FALSE.equals(userSnap.child("funcionario").getValue(Boolean.class));
+                horarioUsuario = userSnap.child("horario").getValue(String.class);
+                plantaoUsuario = userSnap.child("plantao").getValue(String.class);
+
+                // PADRÃO: plantaoReferencia (sem underline)
+                empresaNode(FirebaseConstants.NODE_CONFIGURACOES).child("plantaoReferencia").addListenerForSingleValueEvent(new ValueEventListener() {
+                    @Override
+                    public void onDataChange(@NonNull DataSnapshot configSnap) {
+                        dataRef = configSnap.child("data").getValue(String.class);
+                        plantaoRef = configSnap.child("plantao").getValue(String.class);
+                        carregarDadosDaSemana();
+                    }
+                    @Override public void onCancelled(@NonNull DatabaseError e) { carregarDadosDaSemana(); }
+                });
+            }
+            @Override public void onCancelled(@NonNull DatabaseError e) {}
+        });
+    }
     
     private void carregarDadosDaSemana() {
         final int[] diasCarregados = {0};
+        containerDiasSemana.removeAllViews();
+        totalCardapios = 0;
+        contagemIngredientes.clear();
         
         for (int i = 0; i < 7; i++) {
             final int diaIndex = i;
-            
-            database.child("cardapios").child(datasProximos7Dias[i])
+            empresaNode(FirebaseConstants.NODE_CARDAPIOS).child(datasProximos7Dias[i])
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
                         if (snapshot.exists()) {
-                            totalCardapios++;
-                            exibirDiaNaLista(diaIndex, snapshot);
-                            contabilizarIngredientes(snapshot);
+                            boolean tarde = snapshot.hasChild("tarde") && (gestor || usuarioComum
+                                    || FiltroVisibilidadeCardapio.podeVerCardapio(horarioUsuario, "TARDE",
+                                    datasProximos7Dias[diaIndex], plantaoUsuario, dataRef, plantaoRef));
+                            boolean noite = snapshot.hasChild("noite") && (gestor || (!usuarioComum
+                                    && FiltroVisibilidadeCardapio.podeVerCardapio(horarioUsuario, "NOITE",
+                                    datasProximos7Dias[diaIndex], plantaoUsuario, dataRef, plantaoRef)));
+                            if (tarde || noite) {
+                                totalCardapios++;
+                                if (tarde) exibirCardapio(diaIndex, "Almoço", snapshot.child("tarde"));
+                                if (noite) exibirCardapio(diaIndex, "Jantar", snapshot.child("noite"));
+                            } else {
+                                exibirDiaVazio(diaIndex, "Folga / Turno Diferente");
+                            }
                         } else {
-                            exibirDiaVazio(diaIndex);
+                            exibirDiaVazio(diaIndex, "Não cadastrado");
                         }
-                        
                         diasCarregados[0]++;
-                        if (diasCarregados[0] == 7) {
-                            atualizarResumos();
-                        }
+                        if (diasCarregados[0] == 7) atualizarResumos();
                     }
-                    
-                    @Override
-                    public void onCancelled(@NonNull DatabaseError error) {
+                    @Override public void onCancelled(@NonNull DatabaseError error) {
                         diasCarregados[0]++;
-                        exibirDiaVazio(diaIndex);
-                        if (diasCarregados[0] == 7) {
-                            atualizarResumos();
-                        }
+                        if (diasCarregados[0] == 7) atualizarResumos();
                     }
                 });
         }
     }
     
-    private void exibirDiaNaLista(int diaIndex, DataSnapshot snapshot) {
-        LinearLayout diaView = (LinearLayout) getLayoutInflater()
-            .inflate(R.layout.item_dia_semana, containerDiasSemana, false);
+    private void exibirCardapio(int diaIndex, String refeicao, DataSnapshot snapshot) {
+        View diaView = getLayoutInflater().inflate(R.layout.item_dia_semana, containerDiasSemana, false);
+        ((TextView) diaView.findViewById(R.id.txtDiaSemana)).setText(getNomeDiaCompleto(diaIndex) + " • " + refeicao);
         
-        TextView txtDia = diaView.findViewById(R.id.txtDiaSemana);
-        TextView txtData = diaView.findViewById(R.id.txtDataDia);
-        TextView txtCardapio = diaView.findViewById(R.id.txtCardapioDia);
-        
-        // Configurar dia
-        String nomeDia = getNomeDiaCompleto(diaIndex);
-        txtDia.setText(nomeDia);
-        
-        // Configurar data
-        SimpleDateFormat sdfExibir = new SimpleDateFormat("dd/MM/yyyy", Locale.getDefault());
-        SimpleDateFormat sdfParse = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
-        try {
-            Calendar cal = Calendar.getInstance();
-            cal.setTime(sdfParse.parse(datasProximos7Dias[diaIndex]));
-            txtData.setText(sdfExibir.format(cal.getTime()));
-        } catch (Exception e) {
-            txtData.setText(datasProximos7Dias[diaIndex]);
-        }
-        
-        // Configurar cardápio
         String prato = snapshot.child("pratoPrincipal").getValue(String.class);
         String guarnicao = snapshot.child("guarnicao").getValue(String.class);
-        String acomp = snapshot.child("acompanhamento").getValue(String.class);
-        String salada = snapshot.child("salada").getValue(String.class);
-        String sobremesa = snapshot.child("sobremesa").getValue(String.class);
         
-        StringBuilder cardapio = new StringBuilder();
-        cardapio.append("🍽️ ").append(prato != null ? prato : "-").append("\n");
-        cardapio.append("🥘 ").append(guarnicao != null ? guarnicao : "-").append("\n");
-        cardapio.append("🥗 ").append(acomp != null ? acomp : "-").append("\n");
-        cardapio.append("🥬 ").append(salada != null ? salada : "-").append("\n");
-        cardapio.append("🍰 ").append(sobremesa != null ? sobremesa : "-");
-        
-        txtCardapio.setText(cardapio.toString());
-        
-        // Adicionar à lista
+        ((TextView) diaView.findViewById(R.id.txtCardapioDia)).setText("🍽️ " + (prato != null ? prato : "-") + "\n🥘 " + (guarnicao != null ? guarnicao : "-"));
         containerDiasSemana.addView(diaView);
+        contabilizarIngredientes(snapshot);
     }
     
-    private void exibirDiaVazio(int diaIndex) {
-        LinearLayout diaView = (LinearLayout) getLayoutInflater()
-            .inflate(R.layout.item_dia_semana, containerDiasSemana, false);
-        
-        TextView txtDia = diaView.findViewById(R.id.txtDiaSemana);
-        TextView txtData = diaView.findViewById(R.id.txtDataDia);
-        TextView txtCardapio = diaView.findViewById(R.id.txtCardapioDia);
-        
-        String nomeDia = getNomeDiaCompleto(diaIndex);
-        txtDia.setText(nomeDia);
-        
-        SimpleDateFormat sdfExibir = new SimpleDateFormat("dd/MM/yyyy", Locale.getDefault());
-        SimpleDateFormat sdfParse = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault());
-        try {
-            Calendar cal = Calendar.getInstance();
-            cal.setTime(sdfParse.parse(datasProximos7Dias[diaIndex]));
-            txtData.setText(sdfExibir.format(cal.getTime()));
-        } catch (Exception e) {
-            txtData.setText(datasProximos7Dias[diaIndex]);
-        }
-        
-        txtCardapio.setText("📋 Nenhum cardápio cadastrado");
-        txtCardapio.setTextColor(getResources().getColor(android.R.color.darker_gray));
-        
+    private void exibirDiaVazio(int diaIndex, String motivo) {
+        View diaView = getLayoutInflater().inflate(R.layout.item_dia_semana, containerDiasSemana, false);
+        ((TextView) diaView.findViewById(R.id.txtDiaSemana)).setText(getNomeDiaCompleto(diaIndex));
+        TextView txt = diaView.findViewById(R.id.txtCardapioDia);
+        txt.setText("🚫 " + motivo);
+        txt.setTextColor(getResources().getColor(android.R.color.darker_gray));
         diaView.setAlpha(0.6f);
         containerDiasSemana.addView(diaView);
     }
     
     private void contabilizarIngredientes(DataSnapshot snapshot) {
-        String[] ingredientes = {
-            snapshot.child("pratoPrincipal").getValue(String.class),
-            snapshot.child("guarnicao").getValue(String.class),
-            snapshot.child("acompanhamento").getValue(String.class),
-            snapshot.child("salada").getValue(String.class),
-            snapshot.child("sobremesa").getValue(String.class)
-        };
-        
-        for (String ingrediente : ingredientes) {
-            if (ingrediente != null && !ingrediente.trim().isEmpty()) {
-                contagemIngredientes.put(ingrediente, 
-                    contagemIngredientes.getOrDefault(ingrediente, 0) + 1);
-            }
-        }
+        String p = snapshot.child("pratoPrincipal").getValue(String.class);
+        if (p != null && !p.isEmpty()) contagemIngredientes.put(p, 1);
     }
     
     private void atualizarResumos() {
-        // Resumo de cardápios
-        txtResumoStatus.setText(totalCardapios + " de 7 dias planejados");
-        
-        // Resumo de ingredientes únicos
-        int ingredientesUnicos = contagemIngredientes.size();
-        txtResumoIngredientes.setText(ingredientesUnicos + " ingredientes únicos necessários");
-        
-        // Resumo de tarefas (estimativa: 6 tarefas por cardápio)
-        int tarefasEstimadas = totalCardapios * 6;
-        txtResumoTarefas.setText("~" + tarefasEstimadas + " tarefas serão geradas");
-        
-        // Status geral
-        if (totalCardapios == 7) {
-            txtResumoStatus.setTextColor(getResources().getColor(android.R.color.holo_green_dark));
-txtResumoStatus.append(" ✓");
-        } else if (totalCardapios >= 3) {
-            txtResumoStatus.setTextColor(getResources().getColor(android.R.color.holo_orange_dark));
-            txtResumoStatus.append(" ⚠");
-        } else {
-            txtResumoStatus.setTextColor(getResources().getColor(android.R.color.holo_red_dark));
-            txtResumoStatus.append(" ✗");
-        }
+        txtResumoStatus.setText(totalCardapios + " dias visíveis");
+        txtResumoIngredientes.setText(contagemIngredientes.size() + " itens principais");
     }
     
     private String getNomeDiaCompleto(int index) {
@@ -223,5 +186,11 @@ txtResumoStatus.append(" ✓");
         SimpleDateFormat sdf = new SimpleDateFormat("EEEE", new Locale("pt", "BR"));
         String dia = sdf.format(calendar.getTime());
         return dia.substring(0, 1).toUpperCase() + dia.substring(1);
+    }
+
+    private DatabaseReference empresaNode(String node) {
+        return database.child(FirebaseConstants.NODE_EMPRESAS)
+                .child(EmpresaContext.normalizarEmpresaId(empresaIdAtual))
+                .child(node);
     }
 }

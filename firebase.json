@@ -1,0 +1,23 @@
+{
+    "functions": {"source": "functions"},
+    "database":  {
+                     "rules":  "database.rules.json"
+                 },
+    "hosting":  {
+                    "public":  "site-menugestor",
+                    "ignore":  [
+                                   "firebase.json",
+                                   "**/.*",
+                                   "**/node_modules/**",
+                                   "**/*.log",
+                                   "dev-server.js"
+                               ],
+                    "target":  "menugestor"
+                },
+    "emulators":  {
+                      "database":  {
+                                       "host":  "127.0.0.1",
+                                       "port":  9105
+                                   }
+                  }
+}

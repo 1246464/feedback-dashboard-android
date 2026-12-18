@@ -1,7 +1,5 @@
 package com.example.visualizadorapp.utils;
 
-import android.text.TextUtils;
-
 /**
  * Validador de Telefone Brasileiro
  * Valida números com 11 dígitos (2 DDD + 9 dígitos do número)
@@ -15,15 +13,15 @@ public class ValidadorTelefone {
      * @return true se o telefone é válido
      */
     public static boolean isValido(String telefone) {
-        if (TextUtils.isEmpty(telefone)) {
+        if (telefone == null || telefone.isEmpty()) {
             return false;
         }
 
         // Remove tudo que não é número
         String apenasNumeros = removerFormatacao(telefone);
 
-        // Telefone brasileiro deve ter 11 dígitos (DDD + número)
-        if (apenasNumeros.length() != 11) {
+        // Telefone brasileiro deve ter 10 dígitos para fixo ou 11 para celular.
+        if (apenasNumeros.length() != 10 && apenasNumeros.length() != 11) {
             return false;
         }
 
@@ -41,6 +39,14 @@ public class ValidadorTelefone {
         // Verifica se o primeiro dígito do número é 9 (celular) ou 2-5 (fixo)
         int primeiroDigitoNumero = Integer.parseInt(String.valueOf(apenasNumeros.charAt(2)));
         if (primeiroDigitoNumero < 2) {
+            return false;
+        }
+
+        if (primeiroDigitoNumero == 9) {
+            return apenasNumeros.length() == 11;
+        }
+
+        if (primeiroDigitoNumero >= 6 && primeiroDigitoNumero <= 8) {
             return false;
         }
 
@@ -67,7 +73,7 @@ public class ValidadorTelefone {
     public static String formatar(String telefone) {
         telefone = removerFormatacao(telefone);
 
-        if (telefone.length() != 11) {
+        if (telefone.length() != 10 && telefone.length() != 11) {
             return telefone;
         }
 
@@ -78,6 +84,9 @@ public class ValidadorTelefone {
                    telefone.substring(7);
         } else {
             // Fixo
+            if (telefone.length() == 11) {
+                telefone = telefone.substring(0, 10);
+            }
             return "(" + telefone.substring(0, 2) + ") " +
                    telefone.substring(2, 6) + "-" +
                    telefone.substring(6);

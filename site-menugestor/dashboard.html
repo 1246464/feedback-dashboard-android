@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Painel administrativo MenuGestor para empresas, unidades, usuários, cardápios e integrações.">
+  <title>MenuGestor - Painel Administrativo</title>
+  <meta name="theme-color" content="#173A5E">
+  <link rel="icon" type="image/svg+xml" href="./assets/menugestor-mark.svg">
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="./dashboard.css?v=estoque-gavetas">
+</head>
+<body>
+  <aside class="sidebar" aria-label="Menu do painel">
+    <a class="brand" href="./index.html" aria-label="MenuGestor">
+      <img class="brand-symbol" src="./assets/menugestor-mark.svg" width="38" height="38" alt="" aria-hidden="true">
+      <span>Menu<strong>Gestor</strong></span>
+    </a>
+
+    <nav class="side-nav" id="sideNav">
+      <a href="#dashboard" data-page="dashboard" data-icon="⌂">Dashboard</a>
+      <a href="#analises" data-page="analises" data-icon="◩">Análises</a>
+      <a href="#cardapios" data-page="cardapios" data-icon="▤">Cardápios</a>
+      <a href="#producao" data-page="producao" data-icon="▧">Produção</a>
+      <a href="#produtos" data-page="produtos" data-icon="□">Estoque</a>
+      <a href="#pedidos" data-page="pedidos" data-icon="▣">Pedidos</a>
+      <a href="#entregas" data-page="entregas" data-icon="⇄">Entregas</a>
+      <a href="#notas" data-page="notas" data-icon="▥">Notas fiscais</a>
+      <a href="#percapita" data-page="percapita" data-icon="◫">Per capita</a>
+      <a href="#destinos" data-page="destinos" data-icon="⇄">Destinos</a>
+      <a href="#solicitacoes" data-page="solicitacoes" data-icon="+">Solicitações</a>
+      <a href="#censo" data-page="censo" data-icon="▦">Censo alimentar</a>
+      <a href="#qualidade" data-page="qualidade" data-icon="✓">Qualidade</a>
+      <a href="#financeiro" data-page="financeiro" data-icon="$">Financeiro</a>
+      <a href="#clientes" data-page="clientes" data-icon="◎">Clientes</a>
+      <a href="#relatorios" data-page="relatorios" data-icon="▥">Relatórios</a>
+      <a href="#usuarios" data-page="usuarios" data-icon="◌">Usuários</a>
+      <a href="#unidades" data-page="unidades" data-icon="▦">Unidades</a>
+      <a href="#configuracoes" data-page="configuracoes" data-icon="⚙">Configurações</a>
+      <a href="#integracoes" data-page="integracoes" data-icon="↔">Integrações</a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <span>Plano Profissional</span>
+      <strong id="sidebarPlanDate">Renova em 12/08/2026</strong>
+      <button type="button" data-page-link="financeiro">Gerenciar plano</button>
+    </div>
+  </aside>
+
+  <div class="app-shell">
+    <header class="app-header">
+      <button id="mobileMenu" class="icon-button" type="button" aria-label="Abrir menu"><i data-lucide="menu"></i></button>
+      <div class="header-context">
+        <strong id="headerCompany">Empresa Principal</strong>
+        <span id="headerSource">Modo demonstração</span>
+      </div>
+      <div class="header-actions">
+        <form id="dashboardLogin" class="auth-form">
+          <input id="dashboardEmail" type="email" placeholder="E-mail" aria-label="E-mail">
+          <input id="dashboardPassword" type="password" placeholder="Senha" aria-label="Senha">
+          <button type="submit">Entrar</button>
+        </form>
+        <a class="mobile-login-link" href="./acesso.html" aria-label="Entrar na conta"><i data-lucide="log-in"></i><span>Entrar</span></a>
+        <button class="notification-button" type="button" aria-label="Notificações" aria-haspopup="dialog" id="headerNotifications"><i data-lucide="bell"></i><span id="headerAlertCount" class="hidden"></span></button>
+        <button class="help-button" type="button" aria-label="Ajuda" aria-haspopup="dialog" id="headerHelp"><i data-lucide="circle-help"></i><span>Ajuda</span></button>
+        <div class="admin-chip">
+          <span id="adminAvatar">AD</span>
+          <div>
+            <strong id="adminName">Administrador</strong>
+            <small>Administrador geral</small>
+          </div>
+        </div>
+        <button id="dashboardLogout" class="logout-button hidden" type="button">Sair</button>
+      </div>
+    </header>
+
+    <main id="dashboardRoot" class="dashboard-main" tabindex="-1"></main>
+  </div>
+
+  <dialog id="headerDialog" class="header-dialog" aria-labelledby="headerDialogTitle">
+    <div class="header-dialog-top">
+      <h2 id="headerDialogTitle"></h2>
+      <form method="dialog"><button type="submit">Fechar</button></form>
+    </div>
+    <div id="headerDialogContent"></div>
+  </dialog>
+
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
+  <script src="./config.js"></script>
+  <script src="./operational-planning.js?v=20260923"></script>
+  <script src="./realtime-sync.js?v=20261013"></script>
+  <script src="./access-policy.js?v=20261022"></script>
+  <script src="./dashboard.js?v=estoque-gavetas"></script>
+</body>
+</html>

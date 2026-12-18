@@ -1,0 +1,89 @@
+const { describe, test } = require("node:test");
+const assert = require("node:assert/strict");
+const { buildCensusRecords, reconcileCensus } = require("../scripts/lib/censo-planilha");
+
+const source = {
+  id: "ps_central", nome: "PS Central", empresaId: "empresa_a", unidadeId: "unidade_a",
+  unidadeNome: "Unidade A", setorId: "ps", setorNome: "PS Central", pessoaTipo: "PACIENTE"
+};
+
+describe("normalização do censo vindo de planilha", () => {
+  test("gera uma linha por pessoa e refeição marcada", () => {
+    const values = [
+      ["Leito", "Nome completo", "ID", "Dieta", "Almoço", "Jantar"],
+      ["101", "Paciente de Teste", "P-1", "Geral", "X", "X"]
+    ];
+    const records = buildCensusRecords(values, source, { date: "2026-08-31", syncTime: 1000 });
+    assert.equal(records.length, 2);
+    assert.deepEqual(records.map((item) => item.refeicao), ["Almoço", "Jantar"]);
+    assert.ok(records.every((item) => item.status === "PENDENTE"));
+  });
+
+  test("não copia colunas não autorizadas nem assinatura", () => {
+    const values = [
+      ["Leito", "Nome", "Dieta", "Almoço", "Diagnóstico", "Assinatura"],
+      ["102", "Paciente Seguro", "HAS", "S", "texto clínico", "imagem-assinatura"]
+    ];
+    const [record] = buildCensusRecords(values, source, { date: "2026-08-31", syncTime: 1000 });
+    assert.equal(record.nomeExibicao, "Paciente Seguro");
+    assert.equal(record.diagnostico, undefined);
+    assert.equal(record.assinatura, undefined);
+  });
+
+  test("marca jejum ou dieta suspensa sem colocar na fila pendente", () => {
+    const values = [
+      ["Leito", "Nome", "Dieta", "Almoço"],
+      ["103", "Paciente Suspenso", "Jejum", "X"]
+    ];
+    const [record] = buildCensusRecords(values, source, { date: "2026-08-31", syncTime: 1000 });
+    assert.equal(record.status, "SUSPENSO");
+  });
+
+  test("mantém identificador estável entre sincronizações", () => {
+    const values = [["Leito", "Nome", "Dieta", "Almoço"], ["104", "Paciente Estável", "Geral", "X"]];
+    const first = buildCensusRecords(values, source, { date: "2026-08-31", syncTime: 1000 })[0];
+    const second = buildCensusRecords(values, source, { date: "2026-08-31", syncTime: 2000 })[0];
+    assert.equal(first.id, second.id);
+  });
+
+  test("preserva serviço registrado e marca ausência posterior como alta", () => {
+    const existing = {
+      servido: { id: "servido", origem: "GOOGLE_SHEETS", status: "SERVIDO", servidoPor: "copeira", servidoEm: 1500 },
+      ausente: { id: "ausente", origem: "GOOGLE_SHEETS", status: "PENDENTE", nomeExibicao: "Alta" }
+    };
+    const result = reconcileCensus(existing, [{ id: "servido", origem: "GOOGLE_SHEETS", status: "PENDENTE" }], 2000);
+    assert.equal(result.servido.status, "SERVIDO");
+    assert.equal(result.servido.servidoPor, "copeira");
+    assert.equal(result.ausente.status, "ALTA");
+  });
+
+  test("preserva auditoria de servido e não servido na próxima sincronização", () => {
+    const incoming = buildCensusRecords([
+      ["Leito", "Nome", "Dieta", "Almoço"],
+      ["8", "Pessoa teste", "Geral", "X"]
+    ], source, { date: "2026-08-28", syncTime: 1000 });
+    const served = {
+      ...incoming[0],
+      status: "SERVIDO",
+      atualizadoPor: "copeira_1",
+      atualizadoEm: 1100,
+      servidoPor: "copeira_1",
+      servidoPorNome: "Equipe A",
+      servidoEm: 1100
+    };
+    const nextServed = reconcileCensus({ [served.id]: served }, incoming, 1200)[served.id];
+    assert.equal(nextServed.servidoPorNome, "Equipe A");
+
+    const notServed = {
+      ...incoming[0],
+      status: "NAO_SERVIDO",
+      atualizadoPor: "copeira_2",
+      atualizadoEm: 1300,
+      motivoNaoServido: "Paciente em exame",
+      naoServidoPorNome: "Equipe B"
+    };
+    const nextNotServed = reconcileCensus({ [notServed.id]: notServed }, incoming, 1400)[notServed.id];
+    assert.equal(nextNotServed.motivoNaoServido, "Paciente em exame");
+    assert.equal(nextNotServed.naoServidoPorNome, "Equipe B");
+  });
+});

@@ -13,10 +13,12 @@ import androidx.cardview.widget.CardView;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.example.visualizadorapp.model.CardapioTurno;
+import com.example.visualizadorapp.model.Ingrediente;
+import com.example.visualizadorapp.model.PassagemTurno;
 import com.example.visualizadorapp.repository.CardapioTurnoRepository;
 import com.example.visualizadorapp.repository.FuncionarioRepository;
-import com.example.visualizadorapp.util.NotificationHelper;
 import com.example.visualizadorapp.viewmodel.CardapiosViewModel;
+import com.example.visualizadorapp.viewmodel.CardapiosViewModelFactory;
 import com.example.visualizadorapp.viewmodel.GestaoPreparoViewModel;
 import com.example.visualizadorapp.viewmodel.IngredienteViewModel;
 import com.example.visualizadorapp.viewmodel.MudancaCardapioViewModel;
@@ -48,6 +50,7 @@ public class DashboardPreparoActivity extends AppCompatActivity {
     // Botões de ação
     private Button btnIrTarefas, btnIrIngredientes, btnIrPassagens, btnIrMudancas, btnVerCardapio;
     private Button btnVoltar;
+    private CardView cardCardapio;
     
     private String dataHoje;
     
@@ -70,6 +73,7 @@ public class DashboardPreparoActivity extends AppCompatActivity {
         cardIngredientes = findViewById(R.id.cardDashIngredientes);
         cardPassagens = findViewById(R.id.cardDashPassagens);
         cardMudancas = findViewById(R.id.cardDashMudancas);
+        cardCardapio = findViewById(R.id.cardDashCardapio);
         
         // Contadores de tarefas
         txtTarefasPendentes = findViewById(R.id.txtDashTarefasPendentes);
@@ -96,6 +100,7 @@ public class DashboardPreparoActivity extends AppCompatActivity {
         btnIrIngredientes = findViewById(R.id.btnDashIrIngredientes);
         btnIrPassagens = findViewById(R.id.btnDashIrPassagens);
         btnIrMudancas = findViewById(R.id.btnDashIrMudancas);
+        btnVerCardapio = findViewById(R.id.btnDashVerCardapio);
         btnVoltar = findViewById(R.id.btnDashVoltar);
     }
     
@@ -131,6 +136,8 @@ public class DashboardPreparoActivity extends AppCompatActivity {
             startActivity(new Intent(this, HistoricoMudancasActivity.class));
         });
         
+        btnVerCardapio.setOnClickListener(v -> exibirCardapioFiltrado());
+
         btnVoltar.setOnClickListener(v -> finish());
         
         // Clicks nos cards também navegam
@@ -138,6 +145,7 @@ public class DashboardPreparoActivity extends AppCompatActivity {
         cardIngredientes.setOnClickListener(v -> btnIrIngredientes.performClick());
         cardPassagens.setOnClickListener(v -> btnIrPassagens.performClick());
         cardMudancas.setOnClickListener(v -> btnIrMudancas.performClick());
+        cardCardapio.setOnClickListener(v -> btnVerCardapio.performClick());
     }
     
     private void carregarDados() {
@@ -176,7 +184,7 @@ public class DashboardPreparoActivity extends AppCompatActivity {
                 int total = ingredientes.size();
                 int faltando = 0;
                 
-                for (var ing : ingredientes) {
+                for (Ingrediente ing : ingredientes) {
                     if ("FALTANDO".equals(ing.getStatus()) || "PARCIAL".equals(ing.getStatus())) {
                         faltando++;
                     }
@@ -202,7 +210,7 @@ public class DashboardPreparoActivity extends AppCompatActivity {
                 int total = passagens.size();
                 int novas = 0;
                 
-                for (var passagem : passagens) {
+                for (PassagemTurno passagem : passagens) {
                     if (!passagem.isLida()) {
                         novas++;
                     }
@@ -239,6 +247,11 @@ public class DashboardPreparoActivity extends AppCompatActivity {
     private void exibirCardapioFiltrado() {
         Toast.makeText(this, "Carregando cardápios...", Toast.LENGTH_SHORT).show();
         
+        // Remover observers anteriores para evitar acumulação
+        cardapiosViewModel.getCardapiosVisiveis().removeObservers(this);
+        cardapiosViewModel.getDescricaoRegras().removeObservers(this);
+        cardapiosViewModel.getErro().removeObservers(this);
+
         cardapiosViewModel.carregarCardapiosParaUsuario();
         
         cardapiosViewModel.getCardapiosVisiveis().observe(this, cardapios -> {
@@ -247,8 +260,6 @@ public class DashboardPreparoActivity extends AppCompatActivity {
                 return;
             }
             
-            NotificationHelper.notificarNovoCardapio(this, 
-                "✅ Cardápio disponível para seu horário e plantão!");
             
             StringBuilder resumo = new StringBuilder();
             resumo.append("📋 CARDÁPIOS VISÍVEIS PARA SEU TURNO\n\n");

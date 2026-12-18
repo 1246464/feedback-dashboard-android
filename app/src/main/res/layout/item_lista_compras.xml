@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:theme="@style/ThemeOverlay.ToolContent"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:background="@android:color/white"
-    android:padding="12dp"
-    android:layout_marginBottom="8dp"
-    android:elevation="1dp">
+    android:background="@drawable/manager_card_background"
+    android:padding="14dp"
+    android:layout_marginBottom="9dp"
+    android:elevation="2dp">
 
     <CheckBox
         android:id="@+id/checkItemCompra"
@@ -29,6 +30,20 @@
         android:visibility="gone" />
 
     <TextView
+        android:id="@+id/txtOrigemItemCompra"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Origem"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        android:layout_marginStart="32dp"
+        android:layout_marginTop="2dp"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="3dp"
+        android:textColor="#FFFFFF"
+        android:background="#173A5E" />
+
+    <TextView
         android:id="@+id/txtDetalhesItemCompra"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -37,5 +52,27 @@
         android:layout_marginStart="32dp"
         android:layout_marginTop="2dp"
         android:textColor="#666666" />
+
+    <TextView
+        android:id="@+id/txtStatusItemCompra"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Pendente"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:layout_marginStart="32dp"
+        android:layout_marginTop="6dp"
+        android:textColor="#FF9800" />
+
+    <Button
+        android:id="@+id/btnReceberItemCompra"
+        android:layout_width="wrap_content"
+        android:layout_height="36dp"
+        android:text="Recebido"
+        android:textSize="12sp"
+        android:layout_marginStart="32dp"
+        android:layout_marginTop="6dp"
+        android:backgroundTint="#4CAF50"
+        android:textColor="#FFFFFF" />
 
 </LinearLayout>

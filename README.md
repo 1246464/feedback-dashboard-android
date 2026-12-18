@@ -217,7 +217,9 @@ Esses arquivos já estão listados no `.gitignore` e não serão incluídos no r
 
 ## 📚 Documentação Adicional
 
-Para mais informações sobre o desenvolvimento e uso do sistema:
+Para informações gerais e consolidadas sobre o projeto, use o arquivo principal [DOCUMENTACAO_GERAL.md](DOCUMENTACAO_GERAL.md).
+
+Outros arquivos de apoio continuam disponíveis na raiz do projeto para referência específica.
 
 ### Guias de Uso:
 - [GUIA_DE_USO.md](GUIA_DE_USO.md) - Guia completo de uso geral do aplicativo
