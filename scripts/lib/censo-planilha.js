@@ -117,7 +117,7 @@ function buildCensusRecords(values, source, options = {}) {
     const personType = String(source.pessoaTipo || "PACIENTE").toUpperCase();
     const meals = resolveMeals(row, indexes, source);
 
-    const legacyIdentity = !source.tipo || source.tipo === "google_sheets";
+    const legacyIdentity = !source.tipo || (source.tipo === "google_sheets" && !source.usarIdentidadeDaPessoa);
     const identity = sourceId || (legacyIdentity ? bed || offset + headerRow + 2 : `pessoa:${normalize(name)}:${normalize(bed)}`);
     meals.forEach(([meal, , defaultTime]) => {
       const sourceKey = `${source.nome || source.setorId}:${identity}:${meal}`;
@@ -140,7 +140,7 @@ function buildCensusRecords(values, source, options = {}) {
         dieta: diet.slice(0, 80),
         observacaoOperacional: suspendedDiet(diet) ? "Dieta suspensa na origem" : "",
         status: suspendedDiet(diet) ? "SUSPENSO" : "PENDENTE",
-        origem: legacyIdentity ? "GOOGLE_SHEETS" : source.tipo.toUpperCase(),
+        origem: !source.tipo ? "GOOGLE_SHEETS" : source.tipo.toUpperCase(),
         chaveOrigem: sourceKey,
         fonteId: source.id || slug(source.nome || source.setorId),
         sincronizadoEm: syncTime

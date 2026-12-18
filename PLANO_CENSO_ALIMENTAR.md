@@ -141,3 +141,60 @@ Após o piloto, a integração pode alimentar automaticamente a previsão de pro
 cálculos de per capita. Essa soma deve considerar apenas registros elegíveis e pendentes
 ou servidos, mantendo refeições extras como uma origem separada para evitar contagem em
 dobro.
+
+## Configurar pelo painel
+
+O PR que implementa o assistente web usa Google Sheets para fontes reais. As opções de
+Excel, CSV e Microsoft 365 continuam disponíveis no importador pelo terminal.
+
+1. Em **Integrações → Censo alimentar**, abra **Cadastrar e testar fonte**.
+   Informe o link do Google Sheets e o intervalo de uma aba, por exemplo
+   `'PS CENTRAL'!A2:L14`. Use uma fonte por tabela, inclusive quando pacientes e
+   acompanhantes estiverem em blocos separados da mesma aba. A linha do cabeçalho é
+   contada a partir do início do intervalo.
+2. Em **Censo alimentar → Mapear planilha**, selecione a fonte, unidade, setor, tipo
+   de pessoa e data. Indique pelo menos nome, leito e dieta. Um ID estável é
+   recomendado para conciliar novas importações. Escolha colunas de marcação das
+   refeições ou refeições fixas. As marcações determinam a inclusão da refeição
+   e a dieta exibida vem da coluna de dieta base.
+3. Confira todos os registros da prévia e confirme a publicação. O painel grava no
+   mesmo caminho do Realtime Database consultado pelo aplicativo. Se voltar ao
+   mapeamento, alterar a fonte ou deixar a prévia expirar, gere outra antes de publicar.
+   A prévia vale por dez minutos e o último mapeamento publicado é reaproveitado.
+
+### Teste sem Firebase
+
+Execute `npm ci` e `node site-menugestor/dev-server.js`, sem definir
+`CENSO_DATABASE_URL`. No mesmo computador, abra
+`http://localhost:5500/dashboard.html?demo=1#integracoes`. Cadastre a fonte fictícia,
+selecione Maternidade ou outro setor e mapeie **Pessoa**, **Leito**, **Dieta**, **ID** e
+**Almoço**. O exemplo gera três registros no almoço, incluindo um suspenso por jejum.
+Os cadastros fictícios ficam na memória do servidor e são reiniciados ao fechá-lo.
+Nenhum dado é publicado no Firebase nesse modo.
+
+### Ativação com Google Sheets privado
+
+Rode o servidor Node da empresa com as seguintes variáveis:
+
+- `GOOGLE_APPLICATION_CREDENTIALS` aponta para o arquivo seguro da conta de serviço.
+  Habilite as APIs do Firebase Auth, Realtime Database e Google Sheets para o projeto
+  e compartilhe apenas as planilhas autorizadas com a conta de serviço como leitora.
+- `CENSO_DATABASE_URL` contém a URL do Realtime Database do projeto.
+- `CENSO_PLANILHAS_AUTORIZADAS` contém um objeto JSON com os IDs de planilhas
+  autorizadas para cada empresa, por exemplo `{"empresa-piloto":["ID_DA_PLANILHA"]}`.
+  Isso delimita as fontes mesmo quando uma conta de serviço lê arquivos de várias empresas.
+
+Use um único processo Node para a interface de publicação, pois as prévias temporárias
+ficam na memória. O terminal e as rotinas agendadas anteriores continuam configurados
+separadamente. Para acessar o serviço de produção a partir do Firebase Hosting,
+publique o servidor Node atrás de HTTPS, informe a URL do serviço em `backendUrl`
+no `site-menugestor/config.js` e configure `CENSO_PAINEL_ORIGIN` com a origem HTTPS
+exata do painel. O serviço escuta em `127.0.0.1:5500` por padrão e aceita
+`CENSO_PAINEL_HOST` e `PORT` para o ambiente de hospedagem. Essa implantação
+usa o Firebase para autenticação e banco, sem Cloud Functions. O Firebase Hosting
+por si só serve os arquivos do painel e precisa do endereço do serviço Node.
+
+Somente gestores ativos com permissão de gerenciar o censo podem publicar por esse
+fluxo. Se faltar acesso à planilha, a fonte fica **Aguardando autorização**. Após a
+liberação, use **Testar novamente**. Para mudar o destino de uma fonte já publicada,
+cadastre outra fonte com o intervalo adequado.

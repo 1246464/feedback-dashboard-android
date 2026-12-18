@@ -43,12 +43,13 @@ async function databaseRequest(token, databaseUrl, relativePath, method, headers
   });
 }
 
-async function saveCensus(request, censusPath, allRecords, syncTime, sourceIds) {
+async function saveCensus(request, censusPath, allRecords, syncTime, sourceIds, validateExisting = () => {}) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await request(censusPath, "GET", { "X-Firebase-ETag": "true" });
     const etag = current.headers.get("etag");
     if (!current.ok || !etag) throw new Error(`Firebase GET: HTTP ${current.status}, sem versão confirmada.`);
     const existing = await current.json() || {};
+    validateExisting(existing);
     if (Object.values(existing).some((record) => sourceIds.has(record.fonteId) && record.sincronizadoEm > syncTime)) {
       throw new Error("Uma sincronização mais recente já foi publicada para estas fontes.");
     }
@@ -204,4 +205,4 @@ function run() {
 }
 
 if (require.main === module) run();
-module.exports = { run, saveCensus, recordsForSource };
+module.exports = { run, saveCensus, recordsForSource, accessToken };
