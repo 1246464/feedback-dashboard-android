@@ -1,0 +1,34 @@
+<resources>
+    <string name="censo_piloto_titulo">Censo alimentar (piloto)</string>
+    <string name="censo_piloto_contexto">Piloto · Maternidade · Almoço</string>
+    <string name="censo_piloto_aviso">Dados fictícios. O histórico é guardado neste celular.</string>
+    <string name="censo_piloto_total">2\nno censo</string>
+    <string name="censo_piloto_leito">Quarto 201 · Leito 201-1</string>
+    <string name="censo_piloto_paciente">Paciente fictício</string>
+    <string name="censo_piloto_acompanhante">Acompanhante fictício</string>
+    <string name="censo_piloto_geral">Geral</string>
+    <string name="censo_piloto_almoco">Almoço</string>
+    <string name="censo_piloto_operador">Equipe do piloto</string>
+    <string name="censo_piloto_agora">Dieta atual: %1$s</string>
+    <string name="censo_piloto_pendentes">%1$d\npendentes</string>
+    <string name="censo_piloto_entregas">%1$d\nentregas</string>
+    <plurals name="censo_piloto_contagem">
+        <item quantity="one">%d entrega</item>
+        <item quantity="other">%d entregas</item>
+    </plurals>
+    <string name="censo_piloto_sem_historico">Nenhum registro neste histórico.</string>
+    <string name="censo_piloto_entregar">Registrar entrega</string>
+    <string name="censo_piloto_trocar">Trocar dieta</string>
+    <string name="censo_piloto_nao_entregar">Registrar não entregue</string>
+    <string name="censo_piloto_confirmar_entrega">%1$s · %2$s · Almoço\nDieta: %3$s</string>
+    <string name="censo_piloto_confirmar">Confirmar</string>
+    <string name="censo_piloto_motivo">Motivo de não entregar</string>
+    <string name="censo_piloto_nova_dieta">Nova dieta</string>
+    <string name="censo_piloto_validacao">Informe de 1 a %1$d caracteres.</string>
+    <string name="censo_piloto_erro">Não foi possível guardar o histórico neste celular.</string>
+    <string name="censo_piloto_salvo">Registro salvo no piloto.</string>
+    <string name="censo_piloto_evento">%1$s · %2$s\n%3$s · %4$s</string>
+    <string name="censo_piloto_evento_entrega">Entrega registrada</string>
+    <string name="censo_piloto_evento_dieta">Dieta alterada</string>
+    <string name="censo_piloto_evento_nao_entregue">Não entregue</string>
+</resources>

@@ -44,7 +44,7 @@ let selectedRows = {
   percapita: "percapita_0",
   destinos: "central",
   solicitacoes: "solicitacao_1",
-  censo: "censo_demo_1",
+  censo: "censo_demo_3",
   fichasTecnicas: "ficha_frango_mostarda",
   desperdicios: "desperdicio_0",
   apuracoesCusto: "custo_0",
@@ -395,8 +395,8 @@ function buildDemoData() {
     censusRecords: [
       { id: "censo_demo_1", empresaId: "demo_empresa", unidadeId: "matriz", unidadeNome: "Matriz", data: d0, setorId: "ps_central", setorNome: "PS Central", leito: "102-1", pessoaTipo: "PACIENTE", nomeExibicao: "Paciente 102-1", refeicao: "Almoço", horarioPrevisto: "11:30", plantao: "07:00-19:00", dieta: "Geral", status: "PENDENTE", origem: "GOOGLE_SHEETS", fonteId: "ps_central", sincronizadoEm: Date.now() - 4 * 60000 },
       { id: "censo_demo_2", empresaId: "demo_empresa", unidadeId: "matriz", unidadeNome: "Matriz", data: d0, setorId: "ps_central", setorNome: "PS Central", leito: "103-2", pessoaTipo: "PACIENTE", nomeExibicao: "Paciente 103-2", refeicao: "Almoço", horarioPrevisto: "11:30", plantao: "07:00-19:00", dieta: "HAS/DM", status: "SERVIDO", origem: "GOOGLE_SHEETS", fonteId: "ps_central", sincronizadoEm: Date.now() - 4 * 60000, servidoPorNome: "Copeira Plantão A", servidoEm: Date.now() - 18 * 60000 },
-      { id: "censo_demo_3", empresaId: "demo_empresa", unidadeId: "matriz", unidadeNome: "Matriz", data: d0, setorId: "maternidade", setorNome: "Maternidade", leito: "201-1", pessoaTipo: "PACIENTE", nomeExibicao: "Paciente 201-1", refeicao: "Almoço", horarioPrevisto: "11:30", plantao: "07:00-19:00", dieta: "Geral", status: "PENDENTE", origem: "GOOGLE_SHEETS", fonteId: "maternidade", sincronizadoEm: Date.now() - 6 * 60000 },
-      { id: "censo_demo_4", empresaId: "demo_empresa", unidadeId: "matriz", unidadeNome: "Matriz", data: d0, setorId: "maternidade", setorNome: "Maternidade", leito: "201-1", pessoaTipo: "ACOMPANHANTE", nomeExibicao: "Acompanhante 201-1", refeicao: "Almoço", horarioPrevisto: "11:30", plantao: "07:00-19:00", dieta: "Geral", status: "PENDENTE", origem: "GOOGLE_SHEETS", fonteId: "maternidade_acompanhantes", sincronizadoEm: Date.now() - 6 * 60000 },
+      { id: "censo_demo_3", empresaId: "demo_empresa", unidadeId: "matriz", unidadeNome: "Matriz", data: d0, setorId: "maternidade", setorNome: "Maternidade", leito: "201-1", pessoaTipo: "PACIENTE", nomeExibicao: "Paciente fictício", pilotoEntregas: true, refeicao: "Almoço", horarioPrevisto: "11:30", plantao: "07:00-19:00", dieta: "Geral", status: "PENDENTE", origem: "GOOGLE_SHEETS", fonteId: "maternidade", sincronizadoEm: Date.now() - 6 * 60000 },
+      { id: "censo_demo_4", empresaId: "demo_empresa", unidadeId: "matriz", unidadeNome: "Matriz", data: d0, setorId: "maternidade", setorNome: "Maternidade", leito: "201-1", pessoaTipo: "ACOMPANHANTE", nomeExibicao: "Acompanhante fictício", pilotoEntregas: true, refeicao: "Almoço", horarioPrevisto: "11:30", plantao: "07:00-19:00", dieta: "Geral", status: "PENDENTE", origem: "GOOGLE_SHEETS", fonteId: "maternidade_acompanhantes", sincronizadoEm: Date.now() - 6 * 60000 },
       { id: "censo_demo_5", empresaId: "demo_empresa", unidadeId: "centro", unidadeNome: "Filial Centro", data: d0, setorId: "internacao", setorNome: "Internação", leito: "206-2", pessoaTipo: "PACIENTE", nomeExibicao: "Paciente 206-2", refeicao: "Jantar", horarioPrevisto: "18:00", plantao: "13:00-22:00", dieta: "Pastosa", status: "SUSPENSO", origem: "GOOGLE_SHEETS", fonteId: "internacao", sincronizadoEm: Date.now() - 8 * 60000 }
     ],
     menus: [
@@ -3565,7 +3565,7 @@ function censusStatusChip(status) {
 
 function filteredCensusRecords() {
   const filters = dashboardFilters.censo;
-  return (currentData.censusRecords || []).filter((item) => {
+  return (currentData.censusRecords || []).map(censusPilotRecord).filter((item) => {
     if (filters.data && item.data !== filters.data) return false;
     if (filters.unidade !== "todas" && item.unidadeId !== filters.unidade) return false;
     if (filters.setor !== "todos" && item.setorId !== filters.setor) return false;
@@ -3573,6 +3573,94 @@ function filteredCensusRecords() {
     if (filters.status !== "todos" && item.status !== filters.status) return false;
     return true;
   });
+}
+
+const censusPilotStorageKey = "menugestor.censo-piloto.v1";
+
+function censusPilotEvents(id) {
+  try {
+    return JSON.parse(localStorage.getItem(censusPilotStorageKey) || "{}")[id] || [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function censusPilotRecord(item) {
+  if (!isDemoMode() || !item.pilotoEntregas) return item;
+  const events = censusPilotEvents(item.id);
+  const latestDiet = events.findLast((event) => event.tipo === "DIETA");
+  const latestService = events.findLast((event) => event.tipo === "ENTREGA" || event.tipo === "NAO_ENTREGUE");
+  return {
+    ...item,
+    dieta: latestDiet?.dieta || item.dieta,
+    status: latestService ? (latestService.tipo === "ENTREGA" ? "SERVIDO" : "NAO_SERVIDO") : item.status,
+    eventosPiloto: events
+  };
+}
+
+function censusPilotHistory(item) {
+  const count = item.eventosPiloto.filter((event) => event.tipo === "ENTREGA").length;
+  const history = [...item.eventosPiloto].reverse().map((event) => {
+    const label = { ENTREGA: "Entrega registrada", DIETA: "Dieta alterada", NAO_ENTREGUE: "Não entregue" }[event.tipo];
+    return `<li><strong>${label}</strong> · ${escapeHtml(event.dieta)}
+      <br><small>${escapeHtml(mealRequestTimestamp(event.em))} · ${escapeHtml(event.por)}</small>
+      ${event.motivo ? `<br><span>${escapeHtml(event.motivo)}</span>` : ""}</li>`;
+  }).join("");
+  const actions = [
+    ["ENTREGA", "Registrar entrega", "primary-button"],
+    ["DIETA", "Trocar dieta", "secondary-button"],
+    ["NAO_ENTREGUE", "Registrar não entregue", "secondary-button"]
+  ];
+  return `<section aria-label="Histórico do piloto">
+    <p class="census-note">Piloto com dados fictícios · ${count} ${count === 1 ? "entrega" : "entregas"}</p>
+    ${history ? `<ol>${history}</ol>` : '<p class="muted">Nenhum registro neste histórico.</p>'}
+    <div class="census-detail-actions">
+      ${actions.map(([type, label, style]) => `<button class="${style}" type="button" data-census-pilot="${type}" data-census-id="${escapeHtml(item.id)}">${label}</button>`).join("")}
+    </div>
+  </section>`;
+}
+
+async function updateCensusPilot(id, type) {
+  if (!isDemoMode()) return;
+  const original = currentData.censusRecords.find((item) => item.id === id && item.pilotoEntregas);
+  if (!original || !["ENTREGA", "DIETA", "NAO_ENTREGUE"].includes(type)) return;
+  try {
+    const item = censusPilotRecord(original);
+    let diet = item.dieta;
+    let reason = "";
+    if (type === "DIETA") {
+      const answer = window.prompt("Nova dieta", diet);
+      if (answer === null) return;
+      diet = answer.trim();
+      if (!diet || diet.length > 80) return showToast("Informe uma dieta de até 80 caracteres.");
+      if (diet === item.dieta) return;
+    } else if (type === "NAO_ENTREGUE") {
+      const answer = window.prompt("Motivo de não entregar a refeição");
+      if (answer === null) return;
+      reason = answer.trim();
+      if (!reason || reason.length > 160) return showToast("Informe um motivo de até 160 caracteres.");
+    } else if (!window.confirm(`Registrar entrega para ${item.nomeExibicao} · leito ${item.leito} · ${item.refeicao} · dieta ${diet}?`)) {
+      return;
+    }
+
+    const save = () => {
+      if (censusPilotRecord(original).dieta !== item.dieta) {
+        showToast("A dieta mudou. Revise a dieta atual e confirme novamente.");
+        return;
+      }
+      const stored = JSON.parse(localStorage.getItem(censusPilotStorageKey) || "{}");
+      stored[id] = [...(stored[id] || []), {
+        tipo: type, dieta: diet, motivo: reason, em: Date.now(), por: "Equipe do piloto"
+      }];
+      localStorage.setItem(censusPilotStorageKey, JSON.stringify(stored));
+      showToast(type === "DIETA" ? "Dieta alterada no piloto." : "Atendimento registrado no piloto.");
+    };
+    if (navigator.locks) await navigator.locks.request(censusPilotStorageKey, save);
+    else save();
+    render();
+  } catch (error) {
+    showToast("Não foi possível guardar o histórico do piloto neste navegador.");
+  }
 }
 
 function censusDetail(item) {
@@ -3591,9 +3679,9 @@ function censusDetail(item) {
     </dl>
     ${item.observacaoOperacional ? `<p class="census-note">${escapeHtml(item.observacaoOperacional)}</p>` : ""}
     ${item.motivoNaoServido || item.motivo ? `<p class="census-note"><strong>Motivo:</strong> ${escapeHtml(item.motivoNaoServido || item.motivo)}</p>` : ""}
-    <div class="census-detail-actions">
+    ${item.eventosPiloto ? censusPilotHistory(item) : `<div class="census-detail-actions">
       ${canServe ? `<button class="primary-button" type="button" data-census-status="SERVIDO" data-census-id="${escapeHtml(item.id)}"><i data-lucide="circle-check"></i>Registrar servido</button><button class="secondary-button" type="button" data-census-status="NAO_SERVIDO" data-census-id="${escapeHtml(item.id)}">Não servido</button>` : ""}
-    </div>
+    </div>`}
   </aside>`;
 }
 
@@ -8027,6 +8115,17 @@ document.addEventListener("click", async (event) => {
       await updateMealRequestStatus(mealRequestStatusButton.dataset.mealRequestStatus);
     } finally {
       mealRequestStatusButton.disabled = false;
+    }
+    return;
+  }
+
+  const censusPilotButton = event.target.closest("[data-census-pilot][data-census-id]");
+  if (censusPilotButton) {
+    censusPilotButton.disabled = true;
+    try {
+      await updateCensusPilot(censusPilotButton.dataset.censusId, censusPilotButton.dataset.censusPilot);
+    } finally {
+      censusPilotButton.disabled = false;
     }
     return;
   }
