@@ -5,7 +5,7 @@ const path = require("node:path");
 const http = require("node:http");
 const vm = require("node:vm");
 const { JSDOM } = require("jsdom");
-const { createCensusApi, demoStore } = require("../scripts/lib/censo-painel");
+const { createCensusApi, demoStore, sheetsAccounts } = require("../scripts/lib/censo-painel");
 const { fixture } = require("./realtime-browser-server.cjs");
 
 async function start(t, store = demoStore()) {
@@ -122,4 +122,34 @@ test("gestor abre Integrações, mapeia no Censo, revisa e publica pelo painel",
   }
   assert.match(doc.querySelector("#dashboardRoot").textContent, /Paciente fictício A/);
   assert.equal(doc.querySelector("[data-census-preview-form]"), null);
+});
+
+test("conta dedicada libera novas planilhas e permanece restrita à empresa vinculada", () => {
+  const firebase = { client_email: "firebase@projeto.test" };
+  const read = (file) => ({ type: "service_account", client_email: `${file}@projeto.test`, private_key: "ficticia" });
+  const accounts = sheetsAccounts({
+    CENSO_CONTAS_PLANILHAS: '{"empresa_a":"conta-a","empresa_b":"conta-b"}',
+    CENSO_PLANILHAS_AUTORIZADAS: '{"legado":["planilha-registrada"]}'
+  }, firebase, read);
+  assert.deepEqual(accounts.identity("empresa_a"), { status: "configurada", email: "conta-a@projeto.test" });
+  assert.equal(accounts.credentials("empresa_a", "novo-link").client_email, "conta-a@projeto.test");
+  assert.equal(accounts.credentials("empresa_b", "novo-link").client_email, "conta-b@projeto.test");
+  assert.deepEqual(accounts.identity("outra"), { status: "pendente" });
+  assert.throws(() => accounts.credentials("outra", "novo-link"), { status: 403 });
+  assert.equal(accounts.credentials("legado", "planilha-registrada"), firebase);
+  assert.throws(() => accounts.credentials("legado", "novo-link"), { status: 403 });
+  assert.throws(() => sheetsAccounts({
+    CENSO_CONTAS_PLANILHAS: '{"empresa_a":"compartilhada","empresa_b":"compartilhada"}'
+  }, firebase, read), /conta de leitura diferente/);
+  assert.throws(() => sheetsAccounts({
+    CENSO_CONTAS_PLANILHAS: '{"empresa_a":"firebase"}'
+  }, firebase, read), /conta de leitura diferente/);
+});
+
+test("a API de fontes expõe somente o endereço da conta de leitura", async (t) => {
+  const store = demoStore();
+  store.sheetsIdentity = () => ({ status: "configurada", email: "censo@empresa.test" });
+  const { send } = await start(t, store);
+  const result = await send("sources");
+  assert.deepEqual(result.body.sheetsIdentity, { status: "configurada", email: "censo@empresa.test" });
 });

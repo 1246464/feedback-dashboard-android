@@ -44,6 +44,7 @@ import java.util.Set;
 
 /** Fluxo protegido de solicitação, aprovação e atendimento de refeições extras. */
 public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
+    public static final String EXTRA_PEDIDO = "pedido_refeicao";
 
     private final List<DataSnapshot> visibleRequests = new ArrayList<>();
     private final Set<String> knownRequestIds = new HashSet<>();
@@ -210,6 +211,16 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
                 knownRequestIds.addAll(nextKnown);
                 firstQueueLoad = false;
                 renderQueue(countPending, countReady, countServed);
+                String pedido = getIntent().getStringExtra(EXTRA_PEDIDO);
+                if (pedido != null) {
+                    getIntent().removeExtra(EXTRA_PEDIDO);
+                    for (DataSnapshot request : visibleRequests) {
+                        if (pedido.equals(request.getKey())) {
+                            showRequestActions(request);
+                            break;
+                        }
+                    }
+                }
             }
 
             @Override

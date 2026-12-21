@@ -20,6 +20,14 @@ public final class CensoHorarioUtil {
         return Arrays.asList("Todas", "Café da manhã", "Almoço", "Lanche", "Jantar", "Ceia");
     }
 
+    public static boolean extraDisponivel(String dia, String dataServico, String status,
+                                          String plantao, String plantaoPedido, boolean todosPlantoes) {
+        boolean liberada = "APROVADA".equals(status) || "EM_PREPARO".equals(status);
+        return dia.equals(dataServico) && liberada &&
+                (todosPlantoes || plantao.equalsIgnoreCase(plantaoPedido)
+                        || "Não informado".equalsIgnoreCase(plantaoPedido));
+    }
+
     public static int indiceRefeicaoAtual(int hora) {
         return opcoesRefeicao().indexOf(refeicaoAtual(hora));
     }

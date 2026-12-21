@@ -10,12 +10,14 @@ function base64url(value) {
   return Buffer.from(value).toString("base64url");
 }
 
-async function accessToken(credentials) {
+const SHEETS_READ_SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
+
+async function accessToken(credentials, scope = `${SHEETS_READ_SCOPE} https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/userinfo.email`) {
   const now = Math.floor(Date.now() / 1000);
   const header = base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
   const claims = base64url(JSON.stringify({
     iss: credentials.client_email,
-    scope: "https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/firebase.database https://www.googleapis.com/auth/userinfo.email",
+    scope,
     aud: credentials.token_uri || "https://oauth2.googleapis.com/token",
     iat: now,
     exp: now + 3600
@@ -205,4 +207,4 @@ function run() {
 }
 
 if (require.main === module) run();
-module.exports = { run, saveCensus, recordsForSource, accessToken };
+module.exports = { run, saveCensus, recordsForSource, accessToken, SHEETS_READ_SCOPE };

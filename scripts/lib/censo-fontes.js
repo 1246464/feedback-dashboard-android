@@ -72,7 +72,14 @@ const providers = {
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(30_000)
     });
-    if (!response.ok) throw new Error(`Google Sheets retornou HTTP ${response.status}.`);
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      const apiDisabled = body?.error?.details?.some((detail) => detail.reason === "SERVICE_DISABLED")
+        || body?.error?.errors?.some((detail) => detail.reason === "accessNotConfigured");
+      throw Object.assign(new Error(`Google Sheets retornou HTTP ${response.status}.`), {
+        providerStatus: response.status, apiDisabled
+      });
+    }
     return (await response.json()).values || [];
   },
   async excel_url(source, { request, env }) {
@@ -161,6 +168,8 @@ async function readSourceRows(source, context) {
     const message = error instanceof AuthorizationPending ? error.message : error.code || error.message;
     const wrapped = new Error(`Fonte ${source.id}: ${message}`);
     wrapped.code = error.code;
+    wrapped.providerStatus = error.providerStatus;
+    wrapped.apiDisabled = error.apiDisabled;
     throw wrapped;
   }
 }

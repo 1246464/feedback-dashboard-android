@@ -3685,17 +3685,67 @@ function censusDetail(item) {
   </aside>`;
 }
 
+const censusExtraStatuses = {
+  PENDENTE_APROVACAO: "Extra aguardando aprovação",
+  APROVADA: "Extra aprovada",
+  EM_PREPARO: "Extra em preparo",
+  SERVIDA: "Extra servida"
+};
+
+function censusMealExtras() {
+  const permissions = MenuGestorAccess;
+  const manage = isDemoMode() || ["solicitacoesRefeicaoGerenciar", "solicitacoesRefeicaoAprovar"].some((key) => permissions.allowed(currentAccessProfile, key));
+  const attend = permissions.allowed(currentAccessProfile, "solicitacoesRefeicaoAtender");
+  if (!manage && !attend) return [];
+  const plantao = currentAccessProfile?.plantao || currentAccessProfile?.horario || "Não informado";
+  return (currentData.mealRequests || []).filter((item) =>
+    Object.hasOwn(censusExtraStatuses, item.status) &&
+    (manage || (item.status !== "PENDENTE_APROVACAO" &&
+      (slugify(item.plantao) === slugify(plantao) || item.plantao === "Não informado"))) &&
+    item.dataServico === dashboardFilters.censo.data
+  );
+}
+
+function filteredCensusExtras(records) {
+  const filters = dashboardFilters.censo;
+  return records.filter((item) =>
+    (filters.unidade === "todas" || filters.unidade === item.unidadeId) &&
+    (filters.setor === "todos" || filters.setor === item.setorId) &&
+    (filters.refeicao === "todas" || filters.refeicao === item.refeicao) &&
+    (filters.status === "todos" || filters.status === item.status)
+  );
+}
+
+function renderCensusExtras(records) {
+  if (!records.length) return "";
+  const rows = records.map((item) => `<tr>
+    <td><strong>${escapeHtml(item.beneficiarioNome)}</strong>
+      ${item.acompanhante ? `<small>${escapeHtml(item.acompanhanteNome || "Acompanhante")}</small>` : ""}</td>
+    <td>${escapeHtml(item.unidadeNome || "Unidade")}<small>${escapeHtml([item.setorNome, item.local].filter(Boolean).join(" · "))}</small></td>
+    <td>${escapeHtml(item.refeicao)}</td><td>${escapeHtml(item.dieta)}</td>
+    <td>${escapeHtml(Number(item.quantidadeRefeicoes) || 1)}</td><td>${mealRequestStatusChip(item.status)}</td>
+    <td><button class="secondary-button" type="button" data-action="abrir-extra-censo" data-id="${escapeHtml(item.id)}" aria-label="Abrir solicitação ${escapeHtml(item.protocolo || item.id)}">Abrir pedido</button></td>
+  </tr>`);
+  return `<section class="panel census-list-panel">
+    <div class="panel-head"><div><h2>Pedidos de refeição extra</h2><span>Acompanhe a aprovação e o atendimento de cada pedido.</span></div></div>
+    ${table(["Pessoa", "Destino", "Refeição", "Dieta", "Qtd.", "Status", "Pedido"], rows)}
+  </section>`;
+}
+
 function renderCensus() {
   const records = filteredCensusRecords();
   const allForDate = (currentData.censusRecords || []).filter((item) => item.data === dashboardFilters.censo.data);
   const selected = records.find((item) => item.id === selectedRows.censo) || records[0];
   if (selected) selectedRows.censo = selected.id;
-  const sectors = Array.from(new Map((currentData.censusRecords || []).map((item) => [item.setorId, item.setorNome])).entries());
+  const extrasForDate = censusMealExtras();
+  const extras = filteredCensusExtras(extrasForDate);
+  const sectors = [...new Map([...allForDate, ...extrasForDate].filter((item) => item.setorId).map((item) => [item.setorId, item.setorNome || "Setor"])).entries()];
   const pending = records.filter((item) => item.status === "PENDENTE").length;
   const served = records.filter((item) => item.status === "SERVIDO").length;
   const patients = records.filter((item) => item.pessoaTipo !== "ACOMPANHANTE").length;
   const companions = records.filter((item) => item.pessoaTipo === "ACOMPANHANTE").length;
-  const activeExtras = (currentData.mealRequests || []).filter((item) => item.dataServico === dashboardFilters.censo.data && ["APROVADA", "EM_PREPARO"].includes(item.status)).reduce((total, item) => total + Number(item.quantidadeRefeicoes || 1), 0);
+  const activeExtras = extras.filter((item) => ["APROVADA", "EM_PREPARO"].includes(item.status))
+    .reduce((total, item) => total + (Number(item.quantidadeRefeicoes) || 1), 0);
   const lastSync = Math.max(0, ...allForDate.map((item) => Number(item.sincronizadoEm || 0)));
   return `
     ${pageHead("censo", (canConfigureCensus() ? '<button class="primary-button" type="button" data-action="mapear-censo">Mapear planilha</button>' : "") + '<button class="secondary-button" type="button" data-action="configurar-censo"><i data-lucide="settings"></i>Integração</button><button class="primary-button" type="button" data-action="atualizar-censo"><i data-lucide="refresh-cw"></i>Atualizar dados</button>')}
@@ -3705,13 +3755,13 @@ function renderCensus() {
       <label>Unidade<select data-filter-page="censo" data-filter-key="unidade"><option value="todas">Todas</option>${currentData.units.map((unit) => `<option value="${escapeHtml(unit.id)}" ${dashboardFilters.censo.unidade === unit.id ? "selected" : ""}>${escapeHtml(unit.nome)}</option>`).join("")}</select></label>
       <label>Setor<select data-filter-page="censo" data-filter-key="setor"><option value="todos">Todos</option>${sectors.map(([id, name]) => `<option value="${escapeHtml(id)}" ${dashboardFilters.censo.setor === id ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label>
       <label>Refeição<select data-filter-page="censo" data-filter-key="refeicao"><option value="todas">Todas</option>${["Café da manhã", "Almoço", "Lanche", "Jantar", "Ceia"].map((meal) => `<option value="${meal}" ${dashboardFilters.censo.refeicao === meal ? "selected" : ""}>${meal}</option>`).join("")}</select></label>
-      <label>Status<select data-filter-page="censo" data-filter-key="status"><option value="todos">Todos</option>${Object.entries(censusStatuses).map(([id, label]) => `<option value="${id}" ${dashboardFilters.censo.status === id ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+      <label>Status<select data-filter-page="censo" data-filter-key="status"><option value="todos">Todos</option>${Object.entries({ ...censusStatuses, ...censusExtraStatuses }).map(([id, label]) => `<option value="${id}" ${dashboardFilters.censo.status === id ? "selected" : ""}>${label}</option>`).join("")}</select></label>
     </section>
     ${kpiGrid([
       ["◌", patients, "pacientes", `${companions} acompanhante(s)`],
       ["◷", pending, "aguardando serviço", `${records.length} refeições filtradas`],
       ["✓", served, "servidas", records.length ? `${Math.round(served / records.length * 100)}% da fila` : "sem registros"],
-      ["+", activeExtras, "refeições extras", "solicitações aprovadas fora do censo"]
+      ["+", activeExtras, "extras liberadas", "aprovadas ou em preparo"]
     ])}
     <section class="dashboard-grid census-workspace">
       <div class="panel census-list-panel">
@@ -3719,7 +3769,8 @@ function renderCensus() {
         ${records.length ? table(["Pessoa", "Leito", "Setor", "Refeição", "Dieta", "Plantão", "Status"], records.map((item) => `<tr class="${selected?.id === item.id ? "selected" : ""}" data-row-type="censo" data-row-id="${escapeHtml(item.id)}"><td><strong>${escapeHtml(item.nomeExibicao)}</strong><small>${item.pessoaTipo === "ACOMPANHANTE" ? "Acompanhante" : "Paciente"}</small></td><td>${escapeHtml(item.leito || "-")}</td><td>${escapeHtml(item.setorNome)}</td><td>${escapeHtml(item.refeicao)}<small>${escapeHtml(item.horarioPrevisto || "")}</small></td><td>${escapeHtml(item.dieta)}</td><td>${escapeHtml(item.plantao || "-")}</td><td>${censusStatusChip(item.status)}</td></tr>`)) : '<div class="operational-empty"><strong>Nenhum registro neste filtro</strong><span>Confira a data ou execute a sincronização das planilhas.</span></div>'}
       </div>
       ${censusDetail(selected)}
-    </section>`;
+    </section>
+    ${renderCensusExtras(extras)}`;
 }
 
 function renderDestinos() {
@@ -7753,18 +7804,23 @@ async function updateMealRequestStatus(nextStatus) {
   }
   if (nextStatus === "EM_PREPARO") Object.assign(updates, { atendidoPor: currentAuthUser()?.uid || "demo_admin", atendidoPorNome: currentAdminLabel(), atendimentoEm: now });
   if (nextStatus === "SERVIDA") Object.assign(updates, { servidoPor: currentAuthUser()?.uid || "demo_admin", servidoPorNome: currentAdminLabel(), servidoEm: now });
-  Object.assign(request, updates);
   if (!isDemoMode()) {
     const base = firebase.database().ref(`solicitacoesRefeicaoEmpresas/${currentEmpresaId}/${request.id}`);
-    await base.update(updates);
-    await base.child("historico").push().set({ status: nextStatus, responsavelUid: currentAuthUser()?.uid || "admin_web", responsavelNome: currentAdminLabel(), criadoEm: now });
+    const history = base.child("historico").push();
+    await base.update({
+      ...updates,
+      [`historico/${history.key}`]: {
+        status: nextStatus, responsavelUid: updates.atualizadoPor, responsavelNome: currentAdminLabel(), criadoEm: now
+      }
+    });
   }
+  Object.assign(request, updates);
   await logUserAudit("SOLICITACAO_REFEICAO_STATUS", { id: request.id, name: request.protocolo }, `Status operacional alterado para ${meta.label}`);
   render();
   showToast(`Solicitação marcada como ${meta.label.toLowerCase()}.`);
 }
 
-async function handleAction(action) {
+async function handleAction(action, actionButton) {
   if (!action) return;
   if (!pageAllowed(currentPage) && !['dashboard-refresh','recarregar-dados'].includes(action)) {
     return showToast("Seu perfil não tem permissão para esta ação.");
@@ -7804,6 +7860,16 @@ async function handleAction(action) {
     return userAuth ? loadFirebaseData(userAuth) : showToast("Faça login novamente para carregar os dados.");
   }
   if (action === "atualizar-censo") return refreshCensusDate(dashboardFilters.censo.data);
+  if (action === "abrir-extra-censo") {
+    const item = censusMealExtras().find((record) => record.id === actionButton?.dataset.id);
+    if (!item) return;
+    selectedRows.solicitacoes = item.id;
+    dashboardFilters.solicitacoes = { unidade: "todas", status: "todos", refeicao: "todas", busca: "" };
+    currentPage = "solicitacoes";
+    window.location.hash = currentPage;
+    render();
+    return;
+  }
   if (action === "fonte-censo") return openCensusIntegration();
   if (action === "mapear-censo") return openCensusMapping();
   if (action === "configurar-censo") {
@@ -8126,6 +8192,8 @@ document.addEventListener("click", async (event) => {
     mealRequestStatusButton.disabled = true;
     try {
       await updateMealRequestStatus(mealRequestStatusButton.dataset.mealRequestStatus);
+    } catch (error) {
+      showToast(error?.message || "Não foi possível confirmar o status do pedido.");
     } finally {
       mealRequestStatusButton.disabled = false;
     }
@@ -8208,7 +8276,7 @@ document.addEventListener("click", async (event) => {
         "nova-solicitacao-refeicao",
         "configurar-solicitacoes",
       ].includes(rawAction)) {
-        await handleAction(rawAction);
+        await handleAction(rawAction, actionButton);
       } else if (rawAction === "novo-usuario") {
         await createUserFromPrompt();
       } else if (rawAction.startsWith("novo-") && isDemoMode()) {
@@ -8223,7 +8291,7 @@ document.addEventListener("click", async (event) => {
         window.location.hash = currentPage;
         render();
       } else {
-        await handleAction(rawAction);
+        await handleAction(rawAction, actionButton);
       }
     } catch (error) {
       showToast(error?.message || "Não foi possível concluir esta ação.");

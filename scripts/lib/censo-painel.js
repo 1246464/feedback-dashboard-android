@@ -5,7 +5,7 @@ const { getAuth } = require("firebase-admin/auth");
 const { getDatabase } = require("firebase-admin/database");
 const access = require("../../site-menugestor/access-policy");
 const { normalize, DEFAULT_ALIASES, MEALS, reconcileCensus } = require("./censo-planilha");
-const { saveCensus, recordsForSource, accessToken } = require("../sincronizar-censo");
+const { saveCensus, recordsForSource, accessToken, SHEETS_READ_SCOPE } = require("../sincronizar-censo");
 
 const demoRows = [
   ["Leito", "Pessoa", "ID", "Dieta", "Almoço", "Jantar", "Coluna ignorada"],
@@ -88,12 +88,56 @@ function mappedRows(rows, source, body, scope, company, now) {
   return { records, mapping: { ...scope, columns: body.columns, defaultMeals } };
 }
 
+function sheetsAccounts(env, firebaseCredentials, load = (file) => JSON.parse(readFileSync(file, "utf8"))) {
+  const configured = JSON.parse(env.CENSO_CONTAS_PLANILHAS || "{}");
+  const legacy = JSON.parse(env.CENSO_PLANILHAS_AUTORIZADAS || "{}");
+  if (!configured || typeof configured !== "object" || Array.isArray(configured)) {
+    throw new Error("CENSO_CONTAS_PLANILHAS deve associar empresas a arquivos de credenciais.");
+  }
+
+  const accounts = new Map();
+  const emails = new Set([firebaseCredentials.client_email.toLowerCase()]);
+  for (const [company, file] of Object.entries(configured)) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(company) || typeof file !== "string" || !file.trim()) {
+      throw new Error("Confira a empresa e o caminho em CENSO_CONTAS_PLANILHAS.");
+    }
+    const account = load(file);
+    if (account.type !== "service_account" || !account.private_key || !account.client_email) {
+      throw new Error(`A credencial de planilhas da empresa ${company} precisa ser uma conta de serviço.`);
+    }
+    const email = account.client_email.toLowerCase();
+    if (emails.has(email)) throw new Error("Use uma conta de leitura diferente para cada empresa e para o Firebase.");
+    emails.add(email);
+    accounts.set(company, account);
+  }
+
+  function legacyList(company) {
+    return Object.hasOwn(legacy, company) && Array.isArray(legacy[company]) ? legacy[company] : [];
+  }
+  return {
+    identity(company) {
+      const email = accounts.get(company)?.client_email;
+      if (email) return { status: "configurada", email };
+      if (legacyList(company).length) return { status: "legado", email: firebaseCredentials.client_email };
+      return { status: "pendente" };
+    },
+    credentials(company, spreadsheetId) {
+      const account = accounts.get(company);
+      if (account) return account;
+      if (legacyList(company).includes(spreadsheetId)) return firebaseCredentials;
+      if (legacyList(company).length) fail("Aguardando autorização. A lista antiga ainda não inclui esta planilha.", 403);
+      fail("Aguardando autorização. A conta de integração da empresa ainda precisa ser ativada.", 403);
+    }
+  };
+}
+
 function demoStore() {
   const sources = new Map();
   const days = new Map();
   return {
     identify: async () => ({ company: "demo_empresa", uid: "demo", demo: true, units: demoUnits }),
     list: async () => [...sources.values()],
+    sheetsIdentity: () => ({ status: "demo" }),
     published: async (_, date) => Object.values(days.get(date) || {}),
     get: async (_, id) => sources.get(id),
     set: async (_, source) => { sources.set(source.id, source); },
@@ -114,7 +158,7 @@ function firebaseStore(env) {
   const credentials = JSON.parse(readFileSync(env.GOOGLE_APPLICATION_CREDENTIALS, "utf8"));
   const app = initializeApp({ credential: cert(credentials), databaseURL: databaseUrl.origin }, "censo-painel");
   const db = getDatabase(app);
-  const approvedSheets = JSON.parse(env.CENSO_PLANILHAS_AUTORIZADAS || "{}");
+  const sheets = sheetsAccounts(env, credentials);
   const settings = (company) => db.ref(`integracoesCensoPainel/${company}`);
   const get = async (ref) => (await ref.get()).val();
   return {
@@ -141,18 +185,17 @@ function firebaseStore(env) {
       return { company: profile.empresaId, uid: user.uid, demo: false, units };
     },
     async list(ctx) { return Object.values(await get(settings(ctx.company)) || {}); },
+    sheetsIdentity(ctx) { return sheets.identity(ctx.company); },
     async get(ctx, id) { return get(settings(ctx.company).child(id)); },
     async set(ctx, source) { await settings(ctx.company).child(source.id).set(source); },
     async readRows(source, ctx) {
-      const allowed = Object.hasOwn(approvedSheets, ctx.company) ? approvedSheets[ctx.company] : null;
-      if (!Array.isArray(allowed) || !allowed.includes(source.spreadsheetId)) {
-        fail("Aguardando autorização. Solicite à TI a liberação desta planilha para a empresa.", 403);
-      }
-      const googleToken = () => accessToken(credentials);
+      const reader = sheets.credentials(ctx.company, source.spreadsheetId);
+      const googleToken = () => accessToken(reader, SHEETS_READ_SCOPE);
       try {
         return await readSourceRows(source, { googleToken, request: fetch });
       } catch (error) {
-        if (/HTTP (401|403|404)\b/.test(error.message)) fail("Aguardando autorização. Confira o link e o acesso de leitura da conta de serviço.", 403);
+        if (error.apiDisabled) fail("A API do Google Sheets precisa ser ativada no projeto da conta de leitura.", 422);
+        if ([401, 403, 404].includes(error.providerStatus)) fail("Aguardando autorização. Compartilhe a planilha ou a pasta como Leitor com a conta de integração exibida no painel.", 403);
         fail("A leitura falhou. Confira o nome da aba, o intervalo e a configuração da conta de serviço.", 422);
       }
     },
@@ -218,7 +261,9 @@ function createCensusApi(store, { allowedOrigin } = {}) {
     if (req.method === "OPTIONS") return send(200, {});
     try {
       const ctx = await store.identify(req);
-      if (req.method === "GET" && action === "sources") return send(200, { sources: await store.list(ctx), units: ctx.units });
+      if (req.method === "GET" && action === "sources") {
+        return send(200, { sources: await store.list(ctx), units: ctx.units, sheetsIdentity: store.sheetsIdentity(ctx) });
+      }
       if (req.method === "GET" && action === "demo-published" && ctx.demo) {
         const date = new URL(req.url, "http://localhost").searchParams.get("data");
         return send(200, { records: await store.published(ctx, date) });
@@ -313,4 +358,4 @@ function createCensusApi(store, { allowedOrigin } = {}) {
   };
 }
 
-module.exports = { createCensusApi, demoStore, firebaseStore };
+module.exports = { createCensusApi, demoStore, firebaseStore, sheetsAccounts };

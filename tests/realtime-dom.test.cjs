@@ -142,3 +142,36 @@ test('piloto do censo mantém a dieta de cada entrega e separa paciente de acomp
     h.dom.window.close();
   }
 });
+
+test('censo separa extras pendentes da fila e abre o pedido para aprovação', async () => {
+  const h = await open();
+  try {
+    const { window } = h.dom;
+    window.eval(`currentEmpresaId = "demo_empresa"; currentData = buildDemoData();
+      currentPage = "censo";
+      dashboardFilters.censo.unidade = "matriz";
+      dashboardFilters.censo.refeicao = "Almoço";
+      render()`);
+    const dashboard = h.document.querySelector('#dashboardRoot');
+    assert.match(dashboard.textContent, /Pedidos de refeição extra/);
+    assert.match(dashboard.textContent, /Paciente demonstração[\s\S]*Aguardando aprovação/);
+    assert.doesNotMatch(dashboard.textContent, /Paciente observação/);
+    const snapshot = () => JSON.parse(window.eval('JSON.stringify(filteredCensusExtras(censusMealExtras()).map(item => item.status))'));
+    assert.deepEqual(snapshot(), ['PENDENTE_APROVACAO', 'APROVADA', 'SERVIDA']);
+
+    window.confirm = () => true;
+    h.document.querySelector('[data-action="abrir-extra-censo"][data-id="solicitacao_1"]').click();
+    assert.match(dashboard.querySelector('.meal-request-detail').textContent, /SR-2608-001/);
+    h.document.querySelector('[data-meal-request-status="APROVADA"]').click();
+    await new Promise((resolve) => setImmediate(resolve));
+    window.eval('currentPage = "censo"; render()');
+    assert.deepEqual(snapshot(), ['APROVADA', 'APROVADA', 'SERVIDA']);
+
+    window.eval(`currentData = buildDemoData(); currentEmpresaId = "empresa_real";
+      currentAccessProfile = {ativo:true,cargo:"Copeira",unidadeId:"matriz",plantao:"Plantão B"};`);
+    assert.deepEqual(snapshot(), ['APROVADA']);
+    assert.deepEqual(h.errors, []);
+  } finally {
+    h.dom.window.close();
+  }
+});

@@ -1,6 +1,7 @@
 package com.example.visualizadorapp;
 
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.text.InputType;
@@ -45,6 +46,11 @@ import java.util.Map;
 public class CensoAlimentarActivity extends AppCompatActivity {
 
     private final List<DataSnapshot> records = new ArrayList<>();
+    private final List<DataSnapshot> extras = new ArrayList<>();
+    private Query censusQuery;
+    private Query extrasQuery;
+    private ValueEventListener censusListener;
+    private ValueEventListener extrasListener;
     private DatabaseReference root;
     private DatabaseReference dateRef;
     private String uid;
@@ -55,6 +61,10 @@ public class CensoAlimentarActivity extends AppCompatActivity {
     private String plantao;
     private String selectedMeal = "Todas";
     private boolean canAttend;
+    private boolean canSeeExtras;
+    private boolean allExtraShifts;
+    private String censusDate;
+    private String censusLoadError;
 
     private TextView context;
     private TextView total;
@@ -64,6 +74,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
     private ProgressBar progress;
     private Spinner mealSpinner;
     private LinearLayout list;
+    private LinearLayout extrasList;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -91,6 +102,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
         progress = findViewById(R.id.progressCensus);
         mealSpinner = findViewById(R.id.spinnerCensusMeal);
         list = findViewById(R.id.censusList);
+        extrasList = findViewById(R.id.censusExtrasList);
     }
 
     private void configureMealFilter() {
@@ -114,6 +126,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
+                        if (isFinishing() || isDestroyed()) return;
                         if (!snapshot.exists() || !active(snapshot)) {
                             showFatal("Sua conta não está ativa para consultar o censo.");
                             return;
@@ -127,6 +140,12 @@ public class CensoAlimentarActivity extends AppCompatActivity {
                                 PermissaoAcesso.CENSO_ALIMENTAR_ATENDER, cargo)
                                 || PermissaoAcesso.permitido(snapshot,
                                 PermissaoAcesso.CENSO_ALIMENTAR_GERENCIAR, cargo);
+                        boolean canManageExtras = PermissaoAcesso.permitido(snapshot,
+                                PermissaoAcesso.SOLICITACOES_REFEICAO_GERENCIAR, cargo);
+                        canSeeExtras = canManageExtras || PermissaoAcesso.permitido(snapshot,
+                                PermissaoAcesso.SOLICITACOES_REFEICAO_ATENDER, cargo);
+                        allExtraShifts = canManageExtras || PermissaoAcesso.permitido(snapshot,
+                                PermissaoAcesso.SOLICITACOES_REFEICAO_APROVAR, cargo);
                         empresaId = EmpresaContext.normalizarEmpresaId(
                                 text(snapshot, FirebaseConstants.FIELD_EMPRESA_ID));
                         unidadeId = first(text(snapshot, FirebaseConstants.FIELD_UNIDADE_ID),
@@ -140,11 +159,12 @@ public class CensoAlimentarActivity extends AppCompatActivity {
                             showFatal("Vincule a conta a uma empresa e unidade para abrir o censo.");
                             return;
                         }
-                        String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
-                        context.setText(unidadeNome + " · " + plantao + " · " + formatDate(today));
+                        censusDate = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+                        context.setText(unidadeNome + " · " + plantao + " · " + formatDate(censusDate));
                         dateRef = root.child(FirebaseConstants.NODE_CENSOS_ALIMENTARES_EMPRESAS)
-                                .child(empresaId).child(today);
+                                .child(empresaId).child(censusDate);
                         listenCensus();
+                        if (canSeeExtras) listenExtras();
                     }
 
                     @Override public void onCancelled(@NonNull DatabaseError error) {
@@ -154,19 +174,90 @@ public class CensoAlimentarActivity extends AppCompatActivity {
     }
 
     private void listenCensus() {
-        Query query = dateRef.orderByChild("unidadeId").equalTo(unidadeId);
-        query.addValueEventListener(new ValueEventListener() {
+        censusQuery = dateRef.orderByChild("unidadeId").equalTo(unidadeId);
+        censusListener = censusQuery.addValueEventListener(new ValueEventListener() {
             @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
                 records.clear();
+                censusLoadError = null;
                 for (DataSnapshot child : snapshot.getChildren()) records.add(child);
                 progress.setVisibility(View.GONE);
                 render();
             }
 
             @Override public void onCancelled(@NonNull DatabaseError error) {
-                showFatal("O censo desta unidade está indisponível ou sem permissão.");
+                records.clear();
+                censusLoadError = "O censo desta unidade está indisponível ou sem permissão.";
+                progress.setVisibility(View.GONE);
+                render();
             }
         });
+    }
+
+    private void listenExtras() {
+        extrasQuery = root.child(FirebaseConstants.NODE_SOLICITACOES_REFEICAO_EMPRESAS)
+                .child(empresaId).orderByChild("unidadeId").equalTo(unidadeId);
+        extrasListener = extrasQuery.addValueEventListener(new ValueEventListener() {
+            @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
+                extras.clear();
+                for (DataSnapshot request : snapshot.getChildren()) {
+                    if (CensoHorarioUtil.extraDisponivel(censusDate, text(request, "dataServico"),
+                            text(request, "status"), plantao, text(request, "plantao"), allExtraShifts)) {
+                        extras.add(request);
+                    }
+                }
+                render();
+            }
+
+            @Override public void onCancelled(@NonNull DatabaseError error) {
+                extras.clear();
+                render();
+            }
+        });
+    }
+
+    @Override protected void onDestroy() {
+        if (censusListener != null) censusQuery.removeEventListener(censusListener);
+        if (extrasListener != null) extrasQuery.removeEventListener(extrasListener);
+        super.onDestroy();
+    }
+
+    private int renderExtras() {
+        extrasList.removeAllViews();
+        int count = 0;
+        for (DataSnapshot request : extras) {
+            if (!mealMatches(request)) continue;
+            if (count++ == 0) {
+                TextView title = textView(getString(R.string.censo_extras_titulo), 15, Color.rgb(21, 32, 43), true);
+                title.setPadding(0, 0, 0, dp(8));
+                extrasList.addView(title);
+            }
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(14), dp(12), dp(14), dp(12));
+            card.setBackgroundResource(R.drawable.manager_card_background);
+            String status = "APROVADA".equals(text(request, "status"))
+                    ? getString(R.string.censo_extra_aprovada) : getString(R.string.censo_extra_em_preparo);
+            String nome = first(text(request, "beneficiarioNome"), getString(R.string.censo_extra_beneficiario));
+            String details = getString(R.string.censo_extra_detalhe,
+                    text(request, "refeicao"), text(request, "dieta"), text(request, "local"), status);
+            card.addView(textView(nome, 15, Color.rgb(21, 32, 43), true));
+            card.addView(textView(details, 13, Color.rgb(82, 97, 112), false));
+            Object quantidade = request.child("quantidadeRefeicoes").getValue();
+            if (quantidade instanceof Number) {
+                int meals = ((Number) quantidade).intValue();
+                card.addView(textView(getResources().getQuantityString(R.plurals.censo_extra_quantidade, meals, meals),
+                        13, Color.rgb(82, 97, 112), false));
+            }
+            Button open = actionButton(getString(R.string.censo_extra_abrir), false);
+            open.setOnClickListener(view -> startActivity(new Intent(this, SolicitacoesRefeicaoActivity.class)
+                    .putExtra(SolicitacoesRefeicaoActivity.EXTRA_PEDIDO, request.getKey())));
+            card.addView(open);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.setMargins(0, 0, 0, dp(10));
+            extrasList.addView(card, params);
+        }
+        return count;
     }
 
     private void render() {
@@ -186,9 +277,10 @@ public class CensoAlimentarActivity extends AppCompatActivity {
         total.setText(visible + "\nno censo");
         pending.setText(pendingCount + "\npendentes");
         served.setText(servedCount + "\nservidos");
-        empty.setVisibility(visible == 0 && progress.getVisibility() != View.VISIBLE
+        int extrasVisible = renderExtras();
+        empty.setVisibility(visible == 0 && extrasVisible == 0 && progress.getVisibility() != View.VISIBLE
                 ? View.VISIBLE : View.GONE);
-        empty.setText(records.isEmpty()
+        empty.setText(censusLoadError != null ? censusLoadError : records.isEmpty()
                 ? "O censo de hoje ainda não foi sincronizado para esta unidade."
                 : "Nenhuma pessoa encontrada em " + selectedMeal.toLowerCase(Locale.ROOT) + ".");
     }
@@ -334,6 +426,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
     private void showFatal(String message) {
         progress.setVisibility(View.GONE);
         list.removeAllViews();
+        extrasList.removeAllViews();
         empty.setText(message);
         empty.setVisibility(View.VISIBLE);
     }
