@@ -18,10 +18,12 @@ async function censusPanelRequest(action, data) {
     headers: { ...(data ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: data ? JSON.stringify(data) : undefined,
     signal: AbortSignal.timeout(35_000)
+  }).catch(() => {
+    throw new Error("O serviço do censo não respondeu. Tente novamente ou peça ao administrador para verificar a conexão do painel.");
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) {
-    throw new Error(result?.message || "O serviço do censo está indisponível. Confira a configuração do servidor.");
+    throw new Error(result?.message || "O painel ainda não está conectado ao serviço do censo. Peça ao administrador para verificar a instalação.");
   }
   return result;
 }
@@ -63,9 +65,20 @@ async function censusPanelForm(body, form, task) {
   }
 }
 
-function renderCensusIntegration(body, sources, edit = null) {
+function censusSheetsAccess(identity) {
+  if (!identity?.email) {
+    return '<p>Conta de integração ainda não ativada. Você já pode cadastrar o link e testar novamente após a ativação.</p>';
+  }
+  const help = identity.status === "legado"
+    ? "Esta conta ainda usa a lista de planilhas da instalação anterior."
+    : "Compartilhe as planilhas ou a pasta da empresa com esta conta como Leitor. Depois, cadastre cada link aqui.";
+  return `<p><strong>Conta de leitura do MenuGestor</strong><br><code>${escapeHtml(identity.email)}</code><br>${help}</p>`;
+}
+
+function renderCensusIntegration(body, sources, identity, edit = null) {
   const demo = isDemoMode();
   body.innerHTML = `
+    ${demo ? "" : censusSheetsAccess(identity)}
     <ul class="census-source-list">
       ${sources.map((source) => `<li>
         <strong>${escapeHtml(source.nome)}</strong> · ${escapeHtml(source.status)}
@@ -92,7 +105,7 @@ function renderCensusIntegration(body, sources, edit = null) {
   const test = (data) => censusPanelForm(body, form, async () => {
     const { source } = await censusPanelRequest("test", data);
     if (!body.isConnected) return;
-    renderCensusIntegration(body, [...sources.filter((item) => item.id !== source.id), source]);
+    renderCensusIntegration(body, [...sources.filter((item) => item.id !== source.id), source], identity);
     censusPanelError(body, source.message);
   });
   form.addEventListener("submit", (event) => {
@@ -102,7 +115,7 @@ function renderCensusIntegration(body, sources, edit = null) {
     test(demo ? { ...data, tipo: "demo", headerRow: 1 } : { ...data, tipo: "google_sheets" });
   });
   body.querySelectorAll("[data-census-edit]").forEach((button) =>
-    button.addEventListener("click", () => renderCensusIntegration(body, sources, sources.find((source) => source.id === button.dataset.censusEdit))));
+    button.addEventListener("click", () => renderCensusIntegration(body, sources, identity, sources.find((source) => source.id === button.dataset.censusEdit))));
   body.querySelectorAll("[data-census-retest]").forEach((button) =>
     button.addEventListener("click", () => test({ id: button.dataset.censusRetest })));
   body.querySelector("[data-census-next]")?.addEventListener("click", () => {
@@ -118,8 +131,8 @@ async function openCensusIntegration() {
   if (!canConfigureCensus()) return;
   const body = censusPanelModal("Fonte do censo alimentar");
   try {
-    const { sources } = await censusPanelRequest("sources");
-    if (body.isConnected) renderCensusIntegration(body, sources);
+    const { sources, sheetsIdentity } = await censusPanelRequest("sources");
+    if (body.isConnected) renderCensusIntegration(body, sources, sheetsIdentity);
   } catch (error) {
     if (body.isConnected) censusPanelError(body, error.message);
   }

@@ -176,13 +176,20 @@ Nenhum dado é publicado no Firebase nesse modo.
 
 Rode o servidor Node da empresa com as seguintes variáveis:
 
-- `GOOGLE_APPLICATION_CREDENTIALS` aponta para o arquivo seguro da conta de serviço.
-  Habilite as APIs do Firebase Auth, Realtime Database e Google Sheets para o projeto
-  e compartilhe apenas as planilhas autorizadas com a conta de serviço como leitora.
+- `GOOGLE_APPLICATION_CREDENTIALS` aponta para a credencial do serviço com acesso
+  ao Firebase Auth e Realtime Database.
 - `CENSO_DATABASE_URL` contém a URL do Realtime Database do projeto.
-- `CENSO_PLANILHAS_AUTORIZADAS` contém um objeto JSON com os IDs de planilhas
-  autorizadas para cada empresa, por exemplo `{"empresa-piloto":["ID_DA_PLANILHA"]}`.
-  Isso delimita as fontes mesmo quando uma conta de serviço lê arquivos de várias empresas.
+- `CENSO_CONTAS_PLANILHAS` associa cada empresa a uma credencial de leitura
+  dedicada, por exemplo `{"empresa-piloto":"C:/segredos/censo-empresa-piloto.json"}`.
+  Habilite a API do Google Sheets no projeto dessa conta. Use uma identidade
+  diferente por empresa e guarde as chaves no servidor.
+
+Essa configuração é feita uma vez por empresa. O gestor vê o endereço da conta
+em **Integrações → Censo alimentar**. A empresa pode dar acesso de **Leitor** à
+pasta de planilhas, se a política do Google Workspace permitir. A partir daí, o
+gestor cadastra e testa novos links pelo painel. A conta só lê o que o Google
+autorizar. Instalações que ainda usam `CENSO_PLANILHAS_AUTORIZADAS` continuam
+operando com a lista antiga até receberem uma conta dedicada.
 
 Use um único processo Node para a interface de publicação, pois as prévias temporárias
 ficam na memória. O terminal e as rotinas agendadas anteriores continuam configurados
@@ -198,6 +205,18 @@ Somente gestores ativos com permissão de gerenciar o censo podem publicar por e
 fluxo. Se faltar acesso à planilha, a fonte fica **Aguardando autorização**. Após a
 liberação, use **Testar novamente**. Para mudar o destino de uma fonte já publicada,
 cadastre outra fonte com o intervalo adequado.
+
+## Pedidos de refeição extra no censo
+
+Em **Usuários**, conceda **Criar refeição extra** ao perfil que deve solicitar.
+O pedido aparece em **Censo alimentar → Pedidos de refeição extra** no painel,
+com a unidade, o destino, a refeição, a quantidade e o status. Gestores e perfis
+de aprovação acompanham pendências. Ao aprovar, o mesmo pedido entra na fila
+da copeira, de acordo com a unidade, o dia e o plantão. Ações de preparo e
+atendimento usam o pedido original no módulo **Solicitações**. Isso mantém um
+único histórico e evita que a importação de planilhas duplique pedidos.
+Quando a empresa dispensa aprovação na configuração de Solicitações, a regra de
+liberação direta existente continua valendo.
 
 ## Piloto de distribuição com dados fictícios
 

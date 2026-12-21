@@ -1,0 +1,12 @@
+<resources>
+    <string name="censo_extras_titulo">Pedidos de refeição extra</string>
+    <string name="censo_extra_aprovada">Aprovada</string>
+    <string name="censo_extra_em_preparo">Em preparo</string>
+    <string name="censo_extra_beneficiario">Beneficiário</string>
+    <string name="censo_extra_detalhe">%1$s · %2$s · %3$s\n%4$s</string>
+    <string name="censo_extra_abrir">Abrir pedido</string>
+    <plurals name="censo_extra_quantidade">
+        <item quantity="one">%d refeição</item>
+        <item quantity="other">%d refeições</item>
+    </plurals>
+</resources>

@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import {
   assertFails,
@@ -348,10 +349,16 @@ describe("solicitações de refeições", () => {
     const doctor = db("medico_a", "medico@a.test");
     await assertSucceeds(get(query(ref(doctor, `solicitacoesRefeicaoEmpresas/${empresaA}`), orderByChild("unidadeId"), equalTo("unidade_a"))));
     await assertFails(get(ref(doctor, `solicitacoesRefeicaoEmpresas/${empresaA}`)));
-    await assertSucceeds(update(ref(doctor, `solicitacoesRefeicaoEmpresas/${empresaA}/req_pendente`), {
+    const pending = ref(doctor, `solicitacoesRefeicaoEmpresas/${empresaA}/req_pendente`);
+    const history = push(ref(doctor, `solicitacoesRefeicaoEmpresas/${empresaA}/req_pendente/historico`));
+    await assertSucceeds(update(pending, {
       status: "APROVADA", atualizadoPor: "medico_a", atualizadoEm: 2000,
-      aprovadoPor: "medico_a", aprovadoPorNome: "Médico A", aprovadoEm: 2000
+      aprovadoPor: "medico_a", aprovadoPorNome: "Médico A", aprovadoEm: 2000,
+      [`historico/${history.key}`]: {
+        status: "APROVADA", responsavelUid: "medico_a", responsavelNome: "Médico A", criadoEm: 2000
+      }
     }));
+    assert.equal((await assertSucceeds(get(history))).val().status, "APROVADA");
   });
 
   test("não permite atribuir uma decisão a outro funcionário", async () => {
