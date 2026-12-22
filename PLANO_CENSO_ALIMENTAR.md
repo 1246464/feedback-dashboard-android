@@ -211,7 +211,9 @@ A identidade de execução deve ter acesso de leitura ao Firebase Auth
 e acesso de leitura e escrita no Realtime Database.
 
 Crie o segredo do Google Sheets uma vez no projeto. Para testar somente CSV e
-Excel, informe `{}` no prompt. Para habilitar fontes privadas, o valor é um
+Excel, informe `{}` no prompt. Se a configuração do Google Sheets for inválida,
+o painel continua aceitando arquivos e registra o problema da conta de leitura
+no log da Function. Para habilitar fontes privadas, o valor é um
 objeto JSON que associa cada ID de empresa à credencial da sua conta de leitura
 do Google. Compartilhe a pasta ou a planilha como Leitor com essa conta. Guarde
 o arquivo de credenciais fora do Git.
