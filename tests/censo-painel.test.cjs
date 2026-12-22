@@ -7,10 +7,19 @@ const vm = require("node:vm");
 const { JSDOM } = require("jsdom");
 const { createCensusApi, demoStore, sheetsAccounts, readGoogleSheet } = require("../scripts/lib/censo-painel");
 const { fixture } = require("./realtime-browser-server.cjs");
+const { firebasePreviewStore } = require("../scripts/lib/censo-preview-store");
 
-async function start(t, store = demoStore()) {
+async function start(t, store = demoStore(), assumeExpress = false) {
   const api = createCensusApi(store);
-  const server = http.createServer((req, res) => api(req, res, req.url.split("?")[0].split("/").pop()));
+  const server = http.createServer(async (req, res) => {
+    if (assumeExpress && req.method === "POST") {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      req.rawBody = Buffer.concat(chunks);
+      req.body = JSON.parse(req.rawBody);
+    }
+    return api(req, res, req.url.split("?")[0].split("/").pop());
+  });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const url = `http://127.0.0.1:${server.address().port}`;
@@ -228,4 +237,34 @@ test("o conector do painel lê um Google Sheets fictício por link e preserva o 
   assert.equal((await send("test", { id: source.id })).body.source.status, "Pronta");
   const { body: preview } = await send("preview", { ...mapping, id: source.id });
   assert.equal(preview.items[0].dieta, "Pastosa");
+});
+
+test("confirma o arquivo revisado após trocar a instância sem guardar dados da planilha", async (t) => {
+  const entries = new Map();
+  function ref(key) {
+    return {
+      child: (segment) => ref(`${key}/${segment}`),
+      async transaction(update) {
+        const current = entries.get(key) || null;
+        const value = update(structuredClone(current));
+        if (value !== undefined) entries.set(key, value);
+        return { committed: value !== undefined, snapshot: { val: () => structuredClone(value) } };
+      }
+    };
+  }
+  const store = demoStore();
+  store.previewStore = firebasePreviewStore({ ref });
+  const first = await start(t, store, true);
+  const second = await start(t, store, true);
+  const arquivo = Buffer.from("Leito;Pessoa;ID;Dieta;Almoço\n101-1;Pessoa fictícia;A1;Geral;X").toString("base64");
+  const altered = Buffer.from("Leito;Pessoa;ID;Dieta;Almoço\n101-1;Pessoa fictícia;A1;Pastosa;X").toString("base64");
+  const { body: { source } } = await first.send("test", { nome: "CSV fictício", tipo: "csv_arquivo", headerRow: 1, arquivo });
+  const { body: preview } = await first.send("preview", { ...mapping, id: source.id, arquivo });
+  assert.equal(preview.reenviarArquivo, true);
+  assert.doesNotMatch(JSON.stringify([...entries.values()]), /Pessoa fictícia|101-1|arquivo/);
+  assert.equal((await second.send("publish", { token: preview.token, arquivo: altered })).status, 409);
+  const result = await second.send("publish", { token: preview.token, arquivo });
+  assert.equal(result.status, 200);
+  assert.equal(result.body.records[0].dieta, "Geral");
+  assert.equal((await first.send("publish", { token: preview.token, arquivo })).status, 409);
 });

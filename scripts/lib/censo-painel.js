@@ -1,13 +1,14 @@
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const { readFileSync } = require("node:fs");
 const { initializeApp, cert } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
-const { getDatabase } = require("firebase-admin/database");
+const { getDatabaseWithUrl } = require("firebase-admin/database");
 const access = require("../../site-menugestor/access-policy");
 const { normalize, DEFAULT_ALIASES, MEALS, reconcileCensus } = require("./censo-planilha");
 const { readSourceRows } = require("./censo-fontes");
 const { isFileSource, uploadedRows, MAX_REQUEST } = require("./censo-upload");
-const { saveCensus, recordsForSource, accessToken, SHEETS_READ_SCOPE } = require("../sincronizar-censo");
+const { firebasePreviewStore } = require("./censo-preview-store");
+const { saveCensus, recordsForSource, accessToken, SHEETS_READ_SCOPE, reconcileForPublication } = require("../sincronizar-censo");
 
 const demoRows = [
   ["Leito", "Pessoa", "ID", "Dieta", "Almoço", "Jantar", "Coluna ignorada"],
@@ -100,21 +101,21 @@ function mappedRows(rows, source, body, scope, company, now) {
   return { records, mapping: { ...scope, columns: body.columns, defaultMeals } };
 }
 
-function sheetsAccounts(env, firebaseCredentials, load = (file) => JSON.parse(readFileSync(file, "utf8"))) {
-  const configured = JSON.parse(env.CENSO_CONTAS_PLANILHAS || "{}");
-  const legacy = JSON.parse(env.CENSO_PLANILHAS_AUTORIZADAS || "{}");
+function sheetsAccounts(env, firebaseCredentials, load = (file) => JSON.parse(readFileSync(file, "utf8")), hostedAccounts) {
+  const configured = hostedAccounts ?? JSON.parse(env.CENSO_CONTAS_PLANILHAS || "{}");
+  const legacy = firebaseCredentials ? JSON.parse(env.CENSO_PLANILHAS_AUTORIZADAS || "{}") : {};
   if (!configured || typeof configured !== "object" || Array.isArray(configured)) {
     throw new Error("CENSO_CONTAS_PLANILHAS deve associar empresas a arquivos de credenciais.");
   }
 
   const accounts = new Map();
-  const emails = new Set([firebaseCredentials.client_email.toLowerCase()]);
-  for (const [company, file] of Object.entries(configured)) {
-    if (!/^[a-zA-Z0-9_-]+$/.test(company) || typeof file !== "string" || !file.trim()) {
-      throw new Error("Confira a empresa e o caminho em CENSO_CONTAS_PLANILHAS.");
+  const emails = new Set(firebaseCredentials ? [firebaseCredentials.client_email.toLowerCase()] : []);
+  for (const [company, value] of Object.entries(configured)) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(company) || (!hostedAccounts && (typeof value !== "string" || !value.trim()))) {
+      throw new Error("Confira a associação entre empresas e credenciais de planilhas.");
     }
-    const account = load(file);
-    if (account.type !== "service_account" || !account.private_key || !account.client_email) {
+    const account = hostedAccounts ? value : load(value);
+    if (account?.type !== "service_account" || !account.private_key || typeof account.client_email !== "string" || !account.client_email.trim()) {
       throw new Error(`A credencial de planilhas da empresa ${company} precisa ser uma conta de serviço.`);
     }
     const email = account.client_email.toLowerCase();
@@ -172,19 +173,20 @@ async function readGoogleSheet(source, reader, { request = fetch, token = access
   }
 }
 
-function firebaseStore(env) {
-  const databaseUrl = new URL(env.CENSO_DATABASE_URL);
+function firebaseStore(env, { runtimeApp, hostedAccounts } = {}) {
+  const databaseUrl = new URL(env.CENSO_DATABASE_URL || runtimeApp?.options.databaseURL);
   if (databaseUrl.protocol !== "https:" || !/\.(firebaseio\.com|firebasedatabase\.app)$/.test(databaseUrl.hostname)
       || databaseUrl.username || databaseUrl.password || databaseUrl.pathname !== "/" || databaseUrl.search || databaseUrl.hash) {
     throw new Error("Configure CENSO_DATABASE_URL com a URL HTTPS do Realtime Database.");
   }
-  const credentials = JSON.parse(readFileSync(env.GOOGLE_APPLICATION_CREDENTIALS, "utf8"));
-  const app = initializeApp({ credential: cert(credentials), databaseURL: databaseUrl.origin }, "censo-painel");
-  const db = getDatabase(app);
-  const sheets = sheetsAccounts(env, credentials);
+  const credentials = runtimeApp ? null : JSON.parse(readFileSync(env.GOOGLE_APPLICATION_CREDENTIALS, "utf8"));
+  const app = runtimeApp || initializeApp({ credential: cert(credentials), databaseURL: databaseUrl.origin }, "censo-painel");
+  const db = getDatabaseWithUrl(databaseUrl.origin, app);
+  const sheets = sheetsAccounts(env, credentials, undefined, hostedAccounts);
   const settings = (company) => db.ref(`integracoesCensoPainel/${company}`);
   const get = async (ref) => (await ref.get()).val();
   return {
+    previewStore: runtimeApp ? firebasePreviewStore(db) : null,
     async identify(req) {
       const token = /^Bearer (\S+)$/.exec(req.headers.authorization || "")?.[1];
       if (!token) fail("Entre no painel para gerenciar o censo.", 401);
@@ -215,20 +217,31 @@ function firebaseStore(env) {
       return readGoogleSheet(source, sheets.credentials(ctx.company, source.spreadsheetId));
     },
     async publish(ctx, { source, mapping, records, now }) {
-      const token = await accessToken(credentials);
-      const request = (relative, method, headers, body) => fetch(`${databaseUrl.origin}/${relative}.json`, {
-        method, headers: { ...headers, authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000), redirect: "error"
-      });
       const day = `censosAlimentaresEmpresas/${ctx.company}/${mapping.data}`;
-      await saveCensus(request, day, records, now, new Set([source.id]), (existing) => {
+      const sourceIds = new Set([source.id]);
+      const validateExisting = (existing) => {
         if (Object.values(existing).some((record) => record.fonteId === source.id && record.unidadeId !== mapping.unidadeId)) {
           fail("Esta fonte já tem registros de outra unidade nesta data.", 409);
         }
         if (records.some((record) => existing[record.id] && existing[record.id].fonteId !== source.id)) {
           fail("A prévia coincide com um registro de outra fonte.", 409);
         }
-      });
+      };
+      if (runtimeApp) {
+        const result = await db.ref(day).transaction((existing) => {
+          const next = reconcileForPublication(existing || {}, records, now, sourceIds, validateExisting);
+          // The legacy importer leaves absent audit fields as undefined, which RTDB rejects.
+          return JSON.parse(JSON.stringify(next));
+        }, undefined, false);
+        if (!result.committed) fail("O Firebase não confirmou a publicação. Tente novamente.", 409);
+      } else {
+        const token = await accessToken(credentials);
+        const request = (relative, method, headers, body) => fetch(`${databaseUrl.origin}/${relative}.json`, {
+          method, headers: { ...headers, authorization: `Bearer ${token}`, "content-type": "application/json" },
+          body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000), redirect: "error"
+        });
+        await saveCensus(request, day, records, now, sourceIds, validateExisting);
+      }
       try {
         const logId = `censo_painel_${randomUUID()}`;
         await db.ref(`empresas/${ctx.company}/logsIntegracoes/${logId}`).set({
@@ -248,6 +261,10 @@ async function payload(req, limit) {
   const parts = [];
   let size = 0;
   if (Number(req.headers["content-length"]) > limit) fail("Formulário muito grande. Envie arquivos de até 2 MB.", 413);
+  if (Buffer.isBuffer(req.rawBody)) {
+    if (req.rawBody.length > limit) fail("Formulário muito grande. Envie arquivos de até 2 MB.", 413);
+    return req.body;
+  }
   for await (const part of req.iterator({ destroyOnReturn: false })) {
     size += part.length;
     if (size > limit) fail("Formulário muito grande. Envie arquivos de até 2 MB.", 413);
@@ -260,8 +277,13 @@ async function payload(req, limit) {
   }
 }
 
+function recordsDigest(records) {
+  return createHash("sha256").update(JSON.stringify(records)).digest("hex");
+}
+
 function createCensusApi(store, { allowedOrigin } = {}) {
   const previews = new Map();
+  const persisted = store.previewStore;
   const publishing = new Set();
   const rowsFor = (source, ctx, body) => isFileSource(source.tipo)
     ? uploadedRows(source, body.arquivo)
@@ -289,7 +311,8 @@ function createCensusApi(store, { allowedOrigin } = {}) {
       }
       if (req.method !== "POST") fail("Operação indisponível.", 405);
       if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) fail("Envie o formulário em JSON.", 415);
-      const body = await payload(req, ["test", "preview"].includes(action) ? MAX_REQUEST : 16_384);
+      const acceptsFile = ["test", "preview"].includes(action) || (persisted && action === "publish");
+      const body = await payload(req, acceptsFile ? MAX_REQUEST : 16_384);
       if (!body || typeof body !== "object" || Array.isArray(body)) fail("Confira os campos do formulário.");
       if (body.id != null && (typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id))) fail("Fonte inválida.");
       const cacheKey = `${ctx.company}/${ctx.uid}`;
@@ -342,27 +365,47 @@ function createCensusApi(store, { allowedOrigin } = {}) {
         const now = Date.now();
         const scope = { unidadeId, unidadeNome: ctx.units[unidadeId].nome, setorNome, setorId, pessoaTipo, data };
         const { records, mapping } = mappedRows(await rowsFor(source, ctx, body), source, body, scope, ctx.company, now);
-        for (const [key, value] of previews) if (value.expires <= now) previews.delete(key);
-        if (!previews.has(cacheKey) && previews.size >= 50) fail("Há prévias em andamento. Tente em alguns minutos.", 503);
-        const preview = { token: randomUUID(), expires: now + previewTTL, now, source, mapping, records };
-        previews.set(cacheKey, preview);
+        const preview = { token: randomUUID(), expires: now + previewTTL, now, mapping };
+        if (persisted) {
+          const saved = await persisted.save(ctx, {
+            ...preview, sourceId: source.id, version: source.version, digest: recordsDigest(records)
+          });
+          if (!saved) fail("Aguarde a publicação atual antes de gerar outra prévia.", 409);
+        } else {
+          for (const [key, value] of previews) if (value.expires <= now) previews.delete(key);
+          if (!previews.has(cacheKey) && previews.size >= 50) fail("Há prévias em andamento. Tente em alguns minutos.", 503);
+          previews.set(cacheKey, { ...preview, sourceId: source.id, version: source.version, records });
+        }
         const items = records.map(({ nomeExibicao, leito, dieta, refeicao, status }) => ({ nomeExibicao, leito, dieta, refeicao, status }));
-        return send(200, { token: preview.token, count: records.length, items, mapping });
+        return send(200, { token: preview.token, count: records.length, items, mapping,
+          reenviarArquivo: Boolean(persisted && isFileSource(source.tipo)) });
       }
       if (action === "publish") {
-        const preview = previews.get(cacheKey);
+        if (typeof body.token !== "string" || !/^[a-f0-9-]{36}$/.test(body.token)) fail("Gere uma nova prévia antes de publicar.", 409);
+        const preview = persisted ? await persisted.claim(ctx, body.token) : previews.get(cacheKey);
         if (!preview || preview.token !== body.token || preview.expires <= Date.now() || preview.saving) {
+          if (persisted && preview) await persisted.finish(ctx, preview, false);
           fail("Gere uma nova prévia antes de publicar.", 409);
         }
-        if (!Object.hasOwn(ctx.units, preview.mapping.unidadeId)) fail("A unidade deixou de estar disponível para sua conta.", 403);
-        const sourceKey = `${ctx.company}/${preview.source.id}`;
-        if (publishing.has(sourceKey)) fail("Já existe uma publicação em andamento para esta fonte.", 409);
-        publishing.add(sourceKey);
-        preview.saving = true;
+        const sourceKey = `${ctx.company}/${preview.sourceId}`;
+        let locked = false;
+        let completed = false;
         try {
-          const source = await store.get(ctx, preview.source.id);
-          if (!source || source.version !== preview.source.version) fail("A fonte mudou. Gere uma nova prévia.", 409);
-          const records = await store.publish(ctx, preview);
+          if (publishing.has(sourceKey)) fail("Já existe uma publicação em andamento para esta fonte.", 409);
+          publishing.add(sourceKey);
+          preview.saving = true;
+          locked = true;
+          if (!Object.hasOwn(ctx.units, preview.mapping.unidadeId)) fail("A unidade deixou de estar disponível para sua conta.", 403);
+          const source = await store.get(ctx, preview.sourceId);
+          if (!source || source.version !== preview.version) fail("A fonte mudou. Gere uma nova prévia.", 409);
+          let prepared = preview.records;
+          if (persisted) {
+            const { mapping, now } = preview;
+            prepared = mappedRows(await rowsFor(source, ctx, body), source, mapping, mapping, ctx.company, now).records;
+            if (recordsDigest(prepared) !== preview.digest) fail("Os dados da fonte mudaram. Gere uma nova prévia.", 409);
+          }
+          const records = await store.publish(ctx, { ...preview, source, records: prepared });
+          completed = true;
           previews.delete(cacheKey);
           let mappingSaved = true;
           try {
@@ -370,10 +413,13 @@ function createCensusApi(store, { allowedOrigin } = {}) {
           } catch {
             mappingSaved = false;
           }
-          return send(200, { count: preview.records.length, data: preview.mapping.data, records, mappingSaved });
+          return send(200, { count: prepared.length, data: preview.mapping.data, records, mappingSaved });
         } finally {
-          preview.saving = false;
-          publishing.delete(sourceKey);
+          if (locked) {
+            preview.saving = false;
+            publishing.delete(sourceKey);
+          }
+          if (persisted) await persisted.finish(ctx, preview, completed).catch(() => {});
         }
       }
       fail("Operação indisponível.", 404);

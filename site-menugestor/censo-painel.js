@@ -248,12 +248,12 @@ function renderCensusMapping(body, sources, units, selected, draft = null) {
       const preview = await censusPanelRequest("preview", request);
       if (!body.isConnected) return;
       if (file) censusFileDraft = { company: currentEmpresaId, sourceId: selected.id, file };
-      renderCensusPreview(body, preview, () => renderCensusMapping(body, sources, units, selected, draft));
+      renderCensusPreview(body, preview, () => renderCensusMapping(body, sources, units, selected, draft), file);
     });
   });
 }
 
-function renderCensusPreview(body, preview, back) {
+function renderCensusPreview(body, preview, back, file) {
   const { mapping, count } = preview;
   body.innerHTML = `
     <form data-census-preview-form>
@@ -270,7 +270,9 @@ function renderCensusPreview(body, preview, back) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     censusPanelForm(body, form, async () => {
-      const result = await censusPanelRequest("publish", { token: preview.token });
+      const request = { token: preview.token };
+      if (preview.reenviarArquivo) request.arquivo = await censusUpload(file);
+      const result = await censusPanelRequest("publish", request);
       if (!body.isConnected) return;
       closeOperationalModal();
       if (isDemoMode()) {
