@@ -5,7 +5,8 @@ const path = require("node:path");
 const http = require("node:http");
 const vm = require("node:vm");
 const { JSDOM } = require("jsdom");
-const { createCensusApi, demoStore, sheetsAccounts, readGoogleSheet } = require("../scripts/lib/censo-painel");
+const { initializeApp, deleteApp } = require("firebase-admin/app");
+const { createCensusApi, demoStore, sheetsAccounts, readGoogleSheet, firebaseStore, censusDatabaseUrl } = require("../scripts/lib/censo-painel");
 const { fixture } = require("./realtime-browser-server.cjs");
 const { firebasePreviewStore } = require("../scripts/lib/censo-preview-store");
 
@@ -267,4 +268,30 @@ test("confirma o arquivo revisado após trocar a instância sem guardar dados da
   assert.equal(result.status, 200);
   assert.equal(result.body.records[0].dieta, "Geral");
   assert.equal((await first.send("publish", { token: preview.token, arquivo })).status, 409);
+});
+
+test("o censo inicializa sem depender de um segredo Google Sheets bem-formado", async (t) => {
+  const app = initializeApp({
+    projectId: "demo-menugestor-censo",
+    databaseURL: "https://demo-menugestor-censo-default-rtdb.firebaseio.com"
+  }, "censo-google-invalido");
+  t.after(() => deleteApp(app));
+  const warnings = [];
+  const store = firebaseStore({ CENSO_CONTAS_PLANILHAS_JSON: "valor fictício inválido" }, {
+    runtimeApp: app, warn: (message) => warnings.push(message)
+  });
+  await assert.rejects(store.identify({ headers: {} }), { status: 401 });
+  assert.deepEqual(store.sheetsIdentity({ company: "teste" }), { status: "pendente" });
+  await assert.rejects(store.readRows({ spreadsheetId: "ficticio" }, { company: "teste" }), { status: 422 });
+  assert.equal(warnings.length, 1);
+  assert.doesNotMatch(warnings[0], /valor fictício inválido/);
+});
+
+test("usa o endereço conhecido apenas para o projeto de produção", () => {
+  const app = { options: { projectId: "insights-cardapio" } };
+  assert.equal(censusDatabaseUrl({}, app).origin, "https://insights-cardapio-default-rtdb.firebaseio.com");
+  assert.equal(censusDatabaseUrl({ CENSO_DATABASE_URL: "https://teste.firebaseio.com" }, app).origin, "https://teste.firebaseio.com");
+  assert.throws(() => censusDatabaseUrl({}, { options: { projectId: "projeto-desconhecido" } }), {
+    code: "CENSO_DATABASE_URL_INVALIDA"
+  });
 });

@@ -5,7 +5,7 @@ const { getMessaging } = require("firebase-admin/messaging");
 const { onCall, onRequest } = require("firebase-functions/v2/https");
 const { onValueCreated, onValueWritten } = require("firebase-functions/v2/database");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
-const { defineJsonSecret } = require("firebase-functions/params");
+const logger = require("firebase-functions/logger");
 const { createAccountService, active, key, normalize } = require("./accounts");
 const { createNotificationService, shift } = require("./notifications");
 
@@ -14,7 +14,6 @@ const db = getDatabase();
 const accounts = createAccountService(db, getAuth());
 const notifications = createNotificationService(db, getMessaging());
 
-const sheetsCredentials = defineJsonSecret("CENSO_CONTAS_PLANILHAS_JSON");
 let censusHandler;
 exports.censoApi = onRequest({
   region: "us-central1",
@@ -29,17 +28,24 @@ exports.censoApi = onRequest({
 }, (req, res) => {
   const route = /^\/api\/censo-painel\/(sources|test|preview|publish)$/.exec(req.path);
   if (!route) return res.status(404).set("Cache-Control", "no-store").json({ message: "Rota do censo indisponível." });
-  try {
-    if (!censusHandler) {
+  if (!censusHandler) {
+    let phase = "carregar pacote";
+    try {
       const { createCensusApi, firebaseStore } = require("./generated-censo/scripts/lib/censo-painel");
+      phase = "configurar Firebase";
       censusHandler = createCensusApi(firebaseStore(process.env, {
-        runtimeApp: getApp(), hostedAccounts: sheetsCredentials.value()
+        runtimeApp: getApp(), warn: (message) => logger.warn(message)
       }));
+    } catch (error) {
+      const code = ["MODULE_NOT_FOUND", "CENSO_DATABASE_URL_INVALIDA"].includes(error?.code)
+        ? error.code : "CENSO_INICIALIZACAO";
+      logger.error("Falha na inicialização do censo.", { phase, code });
+      return res.status(503).set("Cache-Control", "no-store").json({
+        message: "O serviço do censo ainda precisa ser configurado.", code
+      });
     }
-    return censusHandler(req, res, route[1]);
-  } catch {
-    return res.status(503).set("Cache-Control", "no-store").json({ message: "O serviço do censo ainda precisa ser configurado." });
   }
+  return censusHandler(req, res, route[1]);
 });
 
 exports.createManagedAccount = onCall(accounts.create);

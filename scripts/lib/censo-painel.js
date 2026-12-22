@@ -173,16 +173,41 @@ async function readGoogleSheet(source, reader, { request = fetch, token = access
   }
 }
 
-function firebaseStore(env, { runtimeApp, hostedAccounts } = {}) {
-  const databaseUrl = new URL(env.CENSO_DATABASE_URL || runtimeApp?.options.databaseURL);
-  if (databaseUrl.protocol !== "https:" || !/\.(firebaseio\.com|firebasedatabase\.app)$/.test(databaseUrl.hostname)
-      || databaseUrl.username || databaseUrl.password || databaseUrl.pathname !== "/" || databaseUrl.search || databaseUrl.hash) {
-    throw new Error("Configure CENSO_DATABASE_URL com a URL HTTPS do Realtime Database.");
+function hostedSheetsAccounts(env, warn) {
+  const secret = env.CENSO_CONTAS_PLANILHAS_JSON?.trim();
+  try {
+    const accounts = secret ? JSON.parse(secret) : {};
+    if (!accounts) throw new Error("Configuração do Google Sheets inválida.");
+    return sheetsAccounts({}, null, undefined, accounts);
+  } catch {
+    warn("Configuração do Google Sheets inválida. As fontes por arquivo continuam disponíveis.");
+    return {
+      identity: () => ({ status: "pendente" }),
+      credentials: () => fail("A configuração da conta de leitura do Google Sheets precisa ser revisada.", 422)
+    };
   }
+}
+
+function censusDatabaseUrl(env, runtimeApp) {
+  const options = runtimeApp?.options || {};
+  const knownDefault = options.projectId === "insights-cardapio"
+    ? "https://insights-cardapio-default-rtdb.firebaseio.com" : undefined;
+  const databaseUrl = URL.parse(env.CENSO_DATABASE_URL || options.databaseURL || knownDefault);
+  if (!databaseUrl || databaseUrl.protocol !== "https:" ||
+      !/\.(firebaseio\.com|firebasedatabase\.app)$/.test(databaseUrl.hostname) ||
+      databaseUrl.username || databaseUrl.password || databaseUrl.pathname !== "/" || databaseUrl.search || databaseUrl.hash) {
+    throw Object.assign(new Error("Configure CENSO_DATABASE_URL com a URL HTTPS do Realtime Database."),
+      { code: "CENSO_DATABASE_URL_INVALIDA" });
+  }
+  return databaseUrl;
+}
+
+function firebaseStore(env, { runtimeApp, warn = console.warn } = {}) {
+  const databaseUrl = censusDatabaseUrl(env, runtimeApp);
   const credentials = runtimeApp ? null : JSON.parse(readFileSync(env.GOOGLE_APPLICATION_CREDENTIALS, "utf8"));
   const app = runtimeApp || initializeApp({ credential: cert(credentials), databaseURL: databaseUrl.origin }, "censo-painel");
   const db = getDatabaseWithUrl(databaseUrl.origin, app);
-  const sheets = sheetsAccounts(env, credentials, undefined, hostedAccounts);
+  const sheets = runtimeApp ? hostedSheetsAccounts(env, warn) : sheetsAccounts(env, credentials);
   const settings = (company) => db.ref(`integracoesCensoPainel/${company}`);
   const get = async (ref) => (await ref.get()).val();
   return {
@@ -429,4 +454,4 @@ function createCensusApi(store, { allowedOrigin } = {}) {
   };
 }
 
-module.exports = { createCensusApi, demoStore, firebaseStore, sheetsAccounts, readGoogleSheet };
+module.exports = { createCensusApi, demoStore, firebaseStore, sheetsAccounts, readGoogleSheet, censusDatabaseUrl };
