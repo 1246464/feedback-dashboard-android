@@ -5,6 +5,8 @@ const { getAuth } = require("firebase-admin/auth");
 const { getDatabase } = require("firebase-admin/database");
 const access = require("../../site-menugestor/access-policy");
 const { normalize, DEFAULT_ALIASES, MEALS, reconcileCensus } = require("./censo-planilha");
+const { readSourceRows } = require("./censo-fontes");
+const { isFileSource, uploadedRows, MAX_REQUEST } = require("./censo-upload");
 const { saveCensus, recordsForSource, accessToken, SHEETS_READ_SCOPE } = require("../sincronizar-censo");
 
 const demoRows = [
@@ -27,6 +29,7 @@ function text(value, length, field) {
 
 function headersFor(rows, headerRow) {
   const headers = (rows[headerRow - 1] || []).map((value) => String(value ?? "").trim());
+  if (headers.some((header) => header.length > 160)) fail("Confira se a linha escolhida contém os títulos das colunas.");
   if (!headers.some(Boolean)) fail("O cabeçalho está vazio. Confira o intervalo e a linha informada.");
   return headers;
 }
@@ -36,6 +39,15 @@ function sourceFields(body, demo) {
   const headerRow = Number(body.headerRow);
   if (!Number.isInteger(headerRow) || headerRow < 1 || headerRow > 5000) fail("Indique a linha do cabeçalho dentro do intervalo.");
   if (demo && body.tipo === "demo") return { nome, headerRow, tipo: "demo" };
+  if (body.tipo === "csv_arquivo") {
+    const delimitador = body.delimitador || ";";
+    if (![",", ";", "\t"].includes(delimitador)) fail("Selecione um separador válido para o CSV.");
+    return { nome, headerRow, tipo: body.tipo, delimitador };
+  }
+  if (body.tipo === "excel_arquivo") {
+    const aba = body.aba ? text(body.aba, 31, "o nome da aba") : "";
+    return { nome, headerRow, tipo: body.tipo, aba };
+  }
   if (demo || body.tipo !== "google_sheets") fail("Selecione uma fonte disponível.");
   let url;
   try {
@@ -81,7 +93,7 @@ function mappedRows(rows, source, body, scope, company, now) {
   const records = recordsForSource(rows, {
     ...source, nome: source.id, empresaId: company, unidadeId, unidadeNome: scope.unidadeNome,
     setorId: scope.setorId, setorNome, pessoaTipo, columns, defaultMeals,
-    tipo: "google_sheets", usarIdentidadeDaPessoa: true
+    tipo: source.tipo === "demo" ? "google_sheets" : source.tipo, usarIdentidadeDaPessoa: true
   }, { date: data, syncTime: now });
   if (!records.length) fail("Nenhuma refeição encontrada. Confira as marcações e o intervalo.");
   if (records.length > 1000) fail("Divida a fonte em intervalos menores, com até 1000 registros por prévia.");
@@ -149,6 +161,17 @@ function demoStore() {
   };
 }
 
+async function readGoogleSheet(source, reader, { request = fetch, token = accessToken } = {}) {
+  const googleToken = () => token(reader, SHEETS_READ_SCOPE);
+  try {
+    return await readSourceRows(source, { googleToken, request });
+  } catch (error) {
+    if (error.apiDisabled) fail("A API do Google Sheets precisa ser ativada no projeto da conta de leitura.", 422);
+    if ([401, 403, 404].includes(error.providerStatus)) fail("Aguardando autorização. Compartilhe a planilha ou a pasta como Leitor com a conta de integração exibida no painel.", 403);
+    fail("A leitura falhou. Confira o nome da aba, o intervalo e a configuração da conta de serviço.", 422);
+  }
+}
+
 function firebaseStore(env) {
   const databaseUrl = new URL(env.CENSO_DATABASE_URL);
   if (databaseUrl.protocol !== "https:" || !/\.(firebaseio\.com|firebasedatabase\.app)$/.test(databaseUrl.hostname)
@@ -189,15 +212,7 @@ function firebaseStore(env) {
     async get(ctx, id) { return get(settings(ctx.company).child(id)); },
     async set(ctx, source) { await settings(ctx.company).child(source.id).set(source); },
     async readRows(source, ctx) {
-      const reader = sheets.credentials(ctx.company, source.spreadsheetId);
-      const googleToken = () => accessToken(reader, SHEETS_READ_SCOPE);
-      try {
-        return await readSourceRows(source, { googleToken, request: fetch });
-      } catch (error) {
-        if (error.apiDisabled) fail("A API do Google Sheets precisa ser ativada no projeto da conta de leitura.", 422);
-        if ([401, 403, 404].includes(error.providerStatus)) fail("Aguardando autorização. Compartilhe a planilha ou a pasta como Leitor com a conta de integração exibida no painel.", 403);
-        fail("A leitura falhou. Confira o nome da aba, o intervalo e a configuração da conta de serviço.", 422);
-      }
+      return readGoogleSheet(source, sheets.credentials(ctx.company, source.spreadsheetId));
     },
     async publish(ctx, { source, mapping, records, now }) {
       const token = await accessToken(credentials);
@@ -229,12 +244,13 @@ function firebaseStore(env) {
   };
 }
 
-async function payload(req) {
+async function payload(req, limit) {
   const parts = [];
   let size = 0;
-  for await (const part of req) {
+  if (Number(req.headers["content-length"]) > limit) fail("Formulário muito grande. Envie arquivos de até 2 MB.", 413);
+  for await (const part of req.iterator({ destroyOnReturn: false })) {
     size += part.length;
-    if (size > 16_384) fail("Formulário muito grande.", 413);
+    if (size > limit) fail("Formulário muito grande. Envie arquivos de até 2 MB.", 413);
     parts.push(part);
   }
   try {
@@ -247,6 +263,9 @@ async function payload(req) {
 function createCensusApi(store, { allowedOrigin } = {}) {
   const previews = new Map();
   const publishing = new Set();
+  const rowsFor = (source, ctx, body) => isFileSource(source.tipo)
+    ? uploadedRows(source, body.arquivo)
+    : store.readRows(source, ctx);
   return async (req, res, action) => {
     const send = (status, body) => {
       res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -270,7 +289,7 @@ function createCensusApi(store, { allowedOrigin } = {}) {
       }
       if (req.method !== "POST") fail("Operação indisponível.", 405);
       if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) fail("Envie o formulário em JSON.", 415);
-      const body = await payload(req);
+      const body = await payload(req, ["test", "preview"].includes(action) ? MAX_REQUEST : 16_384);
       if (!body || typeof body !== "object" || Array.isArray(body)) fail("Confira os campos do formulário.");
       if (body.id != null && (typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id))) fail("Fonte inválida.");
       const cacheKey = `${ctx.company}/${ctx.uid}`;
@@ -286,9 +305,15 @@ function createCensusApi(store, { allowedOrigin } = {}) {
         };
         let status = "Pronta";
         try {
-          source.headers = headersFor(await store.readRows(source, ctx), source.headerRow);
+          const headers = headersFor(await rowsFor(source, ctx, body), source.headerRow);
+          if (source.mapping && JSON.stringify(source.headers) !== JSON.stringify(headers)) {
+            delete source.mapping.columns;
+            delete source.mapping.defaultMeals;
+          }
+          source.headers = headers;
         } catch (error) {
-          source.headers = [];
+          if (isFileSource(source.tipo)) throw error;
+          if (!source.mapping) source.headers = [];
           status = error.status === 403 ? "Aguardando autorização" : "Falha no teste";
           source.message = error.status ? error.message : "Confira a conexão e a configuração da planilha.";
         }
@@ -316,7 +341,7 @@ function createCensusApi(store, { allowedOrigin } = {}) {
         }
         const now = Date.now();
         const scope = { unidadeId, unidadeNome: ctx.units[unidadeId].nome, setorNome, setorId, pessoaTipo, data };
-        const { records, mapping } = mappedRows(await store.readRows(source, ctx), source, body, scope, ctx.company, now);
+        const { records, mapping } = mappedRows(await rowsFor(source, ctx, body), source, body, scope, ctx.company, now);
         for (const [key, value] of previews) if (value.expires <= now) previews.delete(key);
         if (!previews.has(cacheKey) && previews.size >= 50) fail("Há prévias em andamento. Tente em alguns minutos.", 503);
         const preview = { token: randomUUID(), expires: now + previewTTL, now, source, mapping, records };
@@ -358,4 +383,4 @@ function createCensusApi(store, { allowedOrigin } = {}) {
   };
 }
 
-module.exports = { createCensusApi, demoStore, firebaseStore, sheetsAccounts };
+module.exports = { createCensusApi, demoStore, firebaseStore, sheetsAccounts, readGoogleSheet };

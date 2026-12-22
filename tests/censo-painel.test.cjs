@@ -5,7 +5,7 @@ const path = require("node:path");
 const http = require("node:http");
 const vm = require("node:vm");
 const { JSDOM } = require("jsdom");
-const { createCensusApi, demoStore, sheetsAccounts } = require("../scripts/lib/censo-painel");
+const { createCensusApi, demoStore, sheetsAccounts, readGoogleSheet } = require("../scripts/lib/censo-painel");
 const { fixture } = require("./realtime-browser-server.cjs");
 
 async function start(t, store = demoStore()) {
@@ -71,7 +71,7 @@ test("reteste invalida prévia e fonte sem autorização fica pendente", async (
   assert.equal((await send("publish", { token: preview.token })).status, 409);
 });
 
-test("gestor abre Integrações, mapeia no Censo, revisa e publica pelo painel", async (t) => {
+test("gestor envia CSV em Integrações, mapeia no Censo e publica após revisar", async (t) => {
   const { url } = await start(t);
   const root = path.join(__dirname, "../site-menugestor");
   const html = fs.readFileSync(path.join(root, "dashboard.html"), "utf8").replace(/<script[^>]*>[\s\S]*?<\/script>/g, "");
@@ -101,7 +101,13 @@ test("gestor abre Integrações, mapeia no Censo, revisa e publica pelo painel",
   (await find('[data-action="fonte-censo"]')).click();
   const sourceForm = await find("[data-census-source-form]");
   sourceForm.elements.nome.value = "PS fictício";
-  sourceForm.requestSubmit();
+  sourceForm.elements.tipo.value = "csv_arquivo";
+  sourceForm.elements.tipo.dispatchEvent(new window.Event("change"));
+  const file = new window.File([
+    "Leito;Pessoa;ID;Dieta;Almoço\n101-1;Paciente fictício A;F1;Pastosa;X"
+  ], "censo.csv", { type: "text/csv" });
+  Object.defineProperty(sourceForm.elements.upload, "files", { value: [file] });
+  sourceForm.dispatchEvent(new window.Event("submit", { cancelable: true }));
   (await find("[data-census-next]")).click();
   const form = await find("[data-census-mapping-form]");
   form.elements.unidadeId.value = "matriz";
@@ -152,4 +158,74 @@ test("a API de fontes expõe somente o endereço da conta de leitura", async (t)
   const { send } = await start(t, store);
   const result = await send("sources");
   assert.deepEqual(result.body.sheetsIdentity, { status: "configurada", email: "censo@empresa.test" });
+});
+
+test("Excel enviado usa a aba escolhida e guarda apenas a configuração", async (t) => {
+  const { send } = await start(t);
+  const arquivo = fs.readFileSync(path.join(__dirname, "fixtures", "censo-teste.xlsx"), "base64");
+  const rejected = await send("test", { nome: "Excel fictício", tipo: "excel_arquivo", headerRow: 2, aba: "Inexistente", arquivo });
+  assert.equal(rejected.status, 422);
+  assert.match(rejected.body.message, /nome da aba/);
+  const { body: { source } } = await send("test", { nome: "Excel fictício", tipo: "excel_arquivo", headerRow: 2, aba: "Setor Teste", arquivo });
+  assert.equal(source.tipo, "excel_arquivo");
+  assert.equal(source.headers[3], "Regime");
+  assert.doesNotMatch(JSON.stringify(source), /Pessoa A|arquivo":/);
+  const draft = {
+    ...mapping, id: source.id, columns: { nome: 0, leito: 2, dieta: 3, identificador: 1, almoco: 4 }
+  };
+  assert.equal((await send("preview", draft)).status, 400);
+  const { body: preview } = await send("preview", { ...draft, arquivo });
+  assert.equal(preview.count, 1);
+  assert.equal(preview.items[0].nomeExibicao, "Pessoa A");
+  const { body: result } = await send("publish", { token: preview.token });
+  assert.equal(result.records[0].origem, "EXCEL_ARQUIVO");
+  assert.equal(result.records[0].identificadorOrigem, "001");
+  const list = await send("sources");
+  assert.equal(list.body.sources.length, 1);
+  assert.doesNotMatch(JSON.stringify(list), /Pessoa A|arquivo":/);
+});
+
+test("reenvio com cabeçalho diferente exige rever as colunas antes de publicar", async (t) => {
+  const { send } = await start(t);
+  const arquivo = Buffer.from("Leito;Pessoa;ID;Dieta;Almoço\n101-1;Paciente fictício;A1;Geral;X").toString("base64");
+  const novo = Buffer.from("Leito;Paciente;ID;Dieta;Almoço\n101-1;Paciente fictício;A1;Geral;X").toString("base64");
+  const { body: { source } } = await send("test", { nome: "CSV fictício", tipo: "csv_arquivo", headerRow: 1, delimitador: ";", arquivo });
+  const draft = { ...mapping, id: source.id, arquivo };
+  const { body: preview } = await send("preview", draft);
+  assert.equal((await send("publish", { token: preview.token })).status, 200);
+  assert.equal((await send("preview", { ...draft, arquivo: novo })).status, 409);
+  const updated = await send("test", { id: source.id, arquivo: novo });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.source.mapping.unidadeId, "matriz");
+  assert.equal(updated.body.source.mapping.columns, undefined);
+  const invalid = await send("test", { id: source.id, arquivo: "x".repeat(2_796_208) });
+  assert.equal(invalid.status, 413);
+});
+
+test("o conector do painel lê um Google Sheets fictício por link e preserva o estado de autorização", async (t) => {
+  const store = demoStore();
+  const identify = store.identify;
+  store.identify = async () => ({ ...await identify(), demo: false });
+  let shared = false;
+  store.readRows = (source) => readGoogleSheet(source, {}, {
+    token: async () => "ficticio",
+    request: async (url, options) => {
+      assert.equal(new URL(url).hostname, "sheets.googleapis.com");
+      assert.match(url, /planilha_ficticia\/values\//);
+      assert.equal(options.headers.authorization, "Bearer ficticio");
+      return shared ? Response.json({ values: [
+        ["Leito", "Pessoa", "ID", "Dieta", "Almoço"], ["101-1", "Pessoa fictícia", "A1", "Pastosa", "X"]
+      ] }) : new Response(null, { status: 403 });
+    }
+  });
+  const { send } = await start(t, store);
+  const { body: { source } } = await send("test", {
+    nome: "Sheets fictício", tipo: "google_sheets", headerRow: 1,
+    link: "https://docs.google.com/spreadsheets/d/planilha_ficticia/edit", range: "'Censo'!A1:E20"
+  });
+  assert.equal(source.status, "Aguardando autorização");
+  shared = true;
+  assert.equal((await send("test", { id: source.id })).body.source.status, "Pronta");
+  const { body: preview } = await send("preview", { ...mapping, id: source.id });
+  assert.equal(preview.items[0].dieta, "Pastosa");
 });

@@ -539,7 +539,7 @@ function buildDemoData() {
     ],
     integrations: [
       { nome: "Firebase", desc: "Banco de dados e autenticação", status: "Conectada", sync: "Hoje, 09:41" },
-      { nome: "Censo alimentar", desc: "Excel, Microsoft 365, CSV ou Google Sheets", status: "Aguardando configuração", sync: "Sem registro" },
+      { nome: "Censo alimentar", desc: "Google Sheets por link ou arquivo CSV ou Excel", status: "Aguardando configuração", sync: "Sem registro" },
       { nome: "Stripe", desc: "Pagamentos e assinaturas", status: "Conectada", sync: "Hoje, 09:35" },
       { nome: "WhatsApp", desc: "Mensagens e notificações", status: "Conectada", sync: "Hoje, 09:30" },
       { nome: "E-mail SMTP", desc: "E-mails transacionais", status: "Conectada", sync: "Hoje, 09:28" },
@@ -5758,7 +5758,7 @@ function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
   const lastCensusSync = censusLogs.find((item) => item.status === "Sucesso");
   integrations.push({
     nome: "Censo alimentar",
-    desc: "Excel, Microsoft 365, CSV ou Google Sheets",
+    desc: "Google Sheets por link ou arquivo CSV ou Excel",
     status: latestCensusLog?.status === "Sucesso" ? "Conectada" : latestCensusLog?.status || "Aguardando configuração",
     sync: lastCensusSync?.criadoEm ? new Date(lastCensusSync.criadoEm).toLocaleString("pt-BR") : "Sem registro",
     configurada: Boolean(lastCensusSync)
@@ -8559,6 +8559,7 @@ render();
 initFirebase()
   .then(() => {
     firebase.auth().onAuthStateChanged((userAuth) => {
+      censusFileDraft = null;
       stopRealtimeData();
       closeEmployeeModal();
       closeOperationalModal();
