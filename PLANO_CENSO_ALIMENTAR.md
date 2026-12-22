@@ -144,14 +144,18 @@ dobro.
 
 ## Configurar pelo painel
 
-O PR que implementa o assistente web usa Google Sheets para fontes reais. As opções de
-Excel, CSV e Microsoft 365 continuam disponíveis no importador pelo terminal.
+O painel aceita Google Sheets por link, arquivos CSV e Excel (.xlsx).
+Microsoft 365 privado e Excel por link de download continuam disponíveis no importador
+pelo terminal.
 
 1. Em **Integrações → Censo alimentar**, abra **Cadastrar e testar fonte**.
-   Informe o link do Google Sheets e o intervalo de uma aba, por exemplo
-   `'PS CENTRAL'!A2:L14`. Use uma fonte por tabela, inclusive quando pacientes e
-   acompanhantes estiverem em blocos separados da mesma aba. A linha do cabeçalho é
-   contada a partir do início do intervalo.
+   Escolha Google Sheets por link, arquivo CSV ou arquivo Excel. No Google Sheets,
+   informe o intervalo, como `'PS CENTRAL'!A2:L14`, e conte a linha de cabeçalho
+   a partir do início dele. No Excel, informe o nome da aba ou deixe em branco para
+   usar a primeira. No CSV, escolha o separador. Os arquivos aceitam até 2 MB,
+   5.000 linhas e 80 colunas. Use uma fonte por tabela. Para blocos de uma mesma aba
+   do Google Sheets, use intervalos próprios. Para blocos de CSV ou Excel, envie
+   separadamente a tabela correspondente a cada fonte.
 2. Em **Censo alimentar → Mapear planilha**, selecione a fonte, unidade, setor, tipo
    de pessoa e data. Indique pelo menos nome, leito e dieta. Um ID estável é
    recomendado para conciliar novas importações. Escolha colunas de marcação das
@@ -161,6 +165,10 @@ Excel, CSV e Microsoft 365 continuam disponíveis no importador pelo terminal.
    mesmo caminho do Realtime Database consultado pelo aplicativo. Se voltar ao
    mapeamento, alterar a fonte ou deixar a prévia expirar, gere outra antes de publicar.
    A prévia vale por dez minutos e o último mapeamento publicado é reaproveitado.
+   O arquivo selecionado fica disponível no navegador durante a sessão. O servidor
+   lê o arquivo em memória e guarda somente a configuração da fonte e o censo confirmado.
+   Ao abrir outra sessão, selecione o arquivo ao gerar a prévia. Se o cabeçalho mudar,
+   use **Enviar arquivo novamente** em Integrações e confira o novo mapeamento.
 
 ### Teste sem Firebase
 
@@ -191,15 +199,42 @@ gestor cadastra e testa novos links pelo painel. A conta só lê o que o Google
 autorizar. Instalações que ainda usam `CENSO_PLANILHAS_AUTORIZADAS` continuam
 operando com a lista antiga até receberem uma conta dedicada.
 
-Use um único processo Node para a interface de publicação, pois as prévias temporárias
-ficam na memória. O terminal e as rotinas agendadas anteriores continuam configurados
-separadamente. Para acessar o serviço de produção a partir do Firebase Hosting,
-publique o servidor Node atrás de HTTPS, informe a URL do serviço em `backendUrl`
-no `site-menugestor/config.js` e configure `CENSO_PAINEL_ORIGIN` com a origem HTTPS
-exata do painel. O serviço escuta em `127.0.0.1:5500` por padrão e aceita
-`CENSO_PAINEL_HOST` e `PORT` para o ambiente de hospedagem. Essa implantação
-usa o Firebase para autenticação e banco, sem Cloud Functions. O Firebase Hosting
-por si só serve os arquivos do painel e precisa do endereço do serviço Node.
+### Conexão entre Node e Firebase Hosting
+
+Use um único processo Node na publicação, pois as prévias temporárias ficam na
+memória. A publicação de CSV e Excel usa a conta do Firebase para autenticação
+e banco. A conta de leitura do Google só é necessária para fontes Google Sheets.
+
+No CMD do computador que roda o Node, instale as dependências e configure o projeto:
+
+```cmd
+npm.cmd ci
+set "GOOGLE_APPLICATION_CREDENTIALS=C:\segredos\firebase-admin.json"
+set "CENSO_DATABASE_URL=https://insights-cardapio-default-rtdb.firebaseio.com"
+set "CENSO_PAINEL_ORIGIN=https://menugestor.web.app"
+set "PORT=5500"
+node site-menugestor/dev-server.js
+```
+
+Se o servidor precisar ler Google Sheets, configure também
+`CENSO_CONTAS_PLANILHAS` antes de iniciar o Node. Para testar o painel e a API
+na mesma máquina, abra `http://localhost:5500/dashboard.html#integracoes`.
+
+Para o painel publicado, exponha o Node com um endereço HTTPS, por exemplo com
+um proxy reverso ou túnel HTTPS estável configurado para encaminhar à porta 5500.
+Se o proxy estiver na mesma máquina, o Node pode continuar em `127.0.0.1`.
+Em instalações com proxy separado, configure `CENSO_PAINEL_HOST` para o
+endereço de escuta apropriado. Em `site-menugestor/config.js`, defina:
+
+```js
+backendUrl: "https://SEU-ENDERECO-DO-NODE",
+```
+
+Depois publique o painel com `firebase deploy --only hosting:menugestor --project insights-cardapio`.
+Para conferir a conexão, abra a URL do Node seguida de `/api/censo-painel/sources`.
+Sem sessão, um `401` com resposta JSON confirma que a chamada chegou ao serviço.
+Mantenha `CENSO_PAINEL_ORIGIN` igual ao endereço HTTPS do painel, sem barra final.
+Essa implantação usa o Firebase para autenticação e banco, sem Cloud Functions.
 
 Somente gestores ativos com permissão de gerenciar o censo podem publicar por esse
 fluxo. Se faltar acesso à planilha, a fonte fica **Aguardando autorização**. Após a
