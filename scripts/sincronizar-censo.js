@@ -45,17 +45,21 @@ async function databaseRequest(token, databaseUrl, relativePath, method, headers
   });
 }
 
+function reconcileForPublication(existing, records, syncTime, sourceIds, validateExisting) {
+  validateExisting(existing);
+  if (Object.values(existing).some((record) => sourceIds.has(record.fonteId) && record.sincronizadoEm > syncTime)) {
+    throw new Error("Uma sincronização mais recente já foi publicada para estas fontes.");
+  }
+  return reconcileCensus(existing, records, syncTime, sourceIds);
+}
+
 async function saveCensus(request, censusPath, allRecords, syncTime, sourceIds, validateExisting = () => {}) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await request(censusPath, "GET", { "X-Firebase-ETag": "true" });
     const etag = current.headers.get("etag");
     if (!current.ok || !etag) throw new Error(`Firebase GET: HTTP ${current.status}, sem versão confirmada.`);
     const existing = await current.json() || {};
-    validateExisting(existing);
-    if (Object.values(existing).some((record) => sourceIds.has(record.fonteId) && record.sincronizadoEm > syncTime)) {
-      throw new Error("Uma sincronização mais recente já foi publicada para estas fontes.");
-    }
-    const reconciled = reconcileCensus(existing, allRecords, syncTime, sourceIds);
+    const reconciled = reconcileForPublication(existing, allRecords, syncTime, sourceIds, validateExisting);
     const result = await request(censusPath, "PUT", { "If-Match": etag }, reconciled);
     if (result.ok) {
       await result.body?.cancel();
@@ -207,4 +211,4 @@ function run() {
 }
 
 if (require.main === module) run();
-module.exports = { run, saveCensus, recordsForSource, accessToken, SHEETS_READ_SCOPE };
+module.exports = { run, saveCensus, recordsForSource, accessToken, SHEETS_READ_SCOPE, reconcileForPublication };

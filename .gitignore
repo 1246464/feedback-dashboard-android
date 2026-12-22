@@ -37,3 +37,6 @@ config/*credenciais*.json
 /insights-cardapio-default-rtdb-export*.json
 /firebase_importar_raiz_completo_empresa_principal*.json
 /firebase_usuarios_comuns_teste_importar_em_usuarios.json
+
+/functions/generated-censo/
+/functions/.secret.local

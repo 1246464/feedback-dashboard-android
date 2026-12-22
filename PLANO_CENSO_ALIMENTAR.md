@@ -199,6 +199,45 @@ gestor cadastra e testa novos links pelo painel. A conta só lê o que o Google
 autorizar. Instalações que ainda usam `CENSO_PLANILHAS_AUTORIZADAS` continuam
 operando com a lista antiga até receberem uma conta dedicada.
 
+### Firebase Hosting com Cloud Functions (Blaze)
+
+O Hosting encaminha `/api/censo-painel/**` para `censoApi` no mesmo domínio.
+Com esse caminho, deixe `backendUrl` vazio em `site-menugestor/config.js`.
+A Function usa a identidade do próprio projeto para validar usuários e acessar
+o Realtime Database. Ela não precisa de um arquivo de chave do Firebase Admin.
+Se o projeto não informar o URL padrão da base, defina `CENSO_DATABASE_URL`
+no arquivo `functions/.env.insights-cardapio` com o URL do Realtime Database.
+A identidade de execução deve ter acesso de leitura ao Firebase Auth
+e acesso de leitura e escrita no Realtime Database.
+
+Crie o segredo do Google Sheets uma vez no projeto. Para testar somente CSV e
+Excel, informe `{}` no prompt. Para habilitar fontes privadas, o valor é um
+objeto JSON que associa cada ID de empresa à credencial da sua conta de leitura
+do Google. Compartilhe a pasta ou a planilha como Leitor com essa conta. Guarde
+o arquivo de credenciais fora do Git.
+
+```cmd
+firebase functions:secrets:set CENSO_CONTAS_PLANILHAS_JSON --project insights-cardapio
+firebase deploy --only functions:censoApi,hosting:menugestor --project insights-cardapio
+```
+
+O pré-deploy copia o importador compartilhado para o pacote da Function. No
+emulador, rode `node scripts/preparar-censo-functions.js` antes de iniciar
+Functions e use um segredo fictício no arquivo `functions/.secret.local`.
+
+A Function usa CPU fracionada, 256 MiB, zero instâncias mínimas e até uma
+instância. Ela roda sob demanda, sem tarefa agendada para o censo. A prévia
+guarda no Realtime Database apenas dados de configuração e uma impressão
+digital dos registros. Na confirmação, o serviço relê a fonte e exige uma
+nova prévia se o conteúdo mudar. O comando de deploy instala apenas a Function
+do censo e atualiza o Hosting.
+
+O Blaze é cobrado por consumo. A aplicação dos créditos depende do tipo,
+prazo e serviços cobertos na conta de faturamento. Configure alertas de
+orçamento no Console do Google Cloud. O alerta avisa sobre consumo e não
+interrompe a cobrança. Builds e imagens da Function podem consumir cotas
+do Cloud Build e do Artifact Registry.
+
 ### Conexão entre Node e Firebase Hosting
 
 Use um único processo Node na publicação, pois as prévias temporárias ficam na
