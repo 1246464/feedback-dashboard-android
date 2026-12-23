@@ -1,0 +1,15 @@
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository
+
+// Use Google's Maven Central mirror in CI to avoid throttling on hosted runners.
+gradle.beforeSettings { settings ->
+    [
+        settings.pluginManagement.repositories,
+        settings.dependencyResolutionManagement.repositories
+    ].each { repositories ->
+        repositories.withType(MavenArtifactRepository).configureEach { repository ->
+            if (repository.url.toString() == 'https://repo.maven.apache.org/maven2/') {
+                repository.url = URI.create('https://maven-central.storage-download.googleapis.com/maven2/')
+            }
+        }
+    }
+}
