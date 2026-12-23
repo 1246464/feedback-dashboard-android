@@ -64,23 +64,34 @@ async function excelRows(bytes, source) {
   }
 }
 
-const providers = {
-  async google_sheets(source, { googleToken, request }) {
-    const endpoint = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(source.spreadsheetId)}/values/${encodeURIComponent(source.range)}?majorDimension=ROWS`;
-    const token = await googleToken();
-    const response = await request(endpoint, {
-      headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(30_000)
+async function requestGoogleSheet(endpoint, { googleToken, request }) {
+  const token = await googleToken();
+  const response = await request(endpoint, {
+    headers: { authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(30_000)
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const apiDisabled = body?.error?.details?.some((detail) => detail.reason === "SERVICE_DISABLED")
+      || body?.error?.errors?.some((detail) => detail.reason === "accessNotConfigured");
+    const unsupportedDocument = /not supported for this document/i.test(body?.error?.message || "");
+    throw Object.assign(new Error(`Google Sheets retornou HTTP ${response.status}.`), {
+      providerStatus: response.status, apiDisabled, unsupportedDocument
     });
-    if (!response.ok) {
-      const body = await response.json().catch(() => null);
-      const apiDisabled = body?.error?.details?.some((detail) => detail.reason === "SERVICE_DISABLED")
-        || body?.error?.errors?.some((detail) => detail.reason === "accessNotConfigured");
-      throw Object.assign(new Error(`Google Sheets retornou HTTP ${response.status}.`), {
-        providerStatus: response.status, apiDisabled
-      });
-    }
-    return (await response.json()).values || [];
+  }
+  return response.json();
+}
+
+function googleSheetTabs(spreadsheetId, context) {
+  const endpoint = new URL(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}`);
+  endpoint.searchParams.set("fields", "sheets(properties(sheetId,title,index,sheetType,hidden,gridProperties(rowCount,columnCount)))");
+  return requestGoogleSheet(endpoint.toString(), context);
+}
+
+const providers = {
+  async google_sheets(source, context) {
+    const endpoint = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(source.spreadsheetId)}/values/${encodeURIComponent(source.range)}?majorDimension=ROWS`;
+    return (await requestGoogleSheet(endpoint, context)).values || [];
   },
   async excel_url(source, { request, env }) {
     const link = env[source.urlEnv];
@@ -170,8 +181,9 @@ async function readSourceRows(source, context) {
     wrapped.code = error.code;
     wrapped.providerStatus = error.providerStatus;
     wrapped.apiDisabled = error.apiDisabled;
+    wrapped.unsupportedDocument = error.unsupportedDocument;
     throw wrapped;
   }
 }
 
-module.exports = { readSourceRows, validateSources };
+module.exports = { readSourceRows, validateSources, googleSheetTabs };
