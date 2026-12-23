@@ -89,7 +89,7 @@ async function censusPanelForm(body, form, task) {
 
 function censusSheetsAccess(identity) {
   if (!identity?.email) {
-    return '<p>Conta de integração ainda não ativada. Você já pode cadastrar o link e testar novamente após a ativação.</p>';
+    return '<p>A leitura de links depende da ativação da conta do MenuGestor para esta empresa. Você pode enviar um arquivo Excel ou CSV enquanto aguarda.</p>';
   }
   const help = identity.status === "legado"
     ? "Esta conta ainda usa a lista de planilhas da instalação anterior."
@@ -97,7 +97,7 @@ function censusSheetsAccess(identity) {
   return `<p><strong>Conta de leitura do MenuGestor</strong><br><code>${escapeHtml(identity.email)}</code><br>${help}</p>`;
 }
 
-function renderCensusIntegration(body, sources, identity, edit = null) {
+function renderCensusIntegration(body, sources, identity, edit = null, preferredId = null) {
   const demo = isDemoMode();
   const type = edit?.tipo || (demo ? "demo" : "google_sheets");
   const types = Object.entries(censusSourceTypes).filter(([id]) => demo ? id !== "google_sheets" : id !== "demo");
@@ -116,7 +116,7 @@ function renderCensusIntegration(body, sources, identity, edit = null) {
     </ul>
     <form data-census-source-form>
       <div class="employee-form-grid">
-        <label>Nome da fonte<input name="nome" maxlength="80" value="${escapeHtml(edit?.nome || "")}"${locked ? " readonly" : ""} required></label>
+        <label>Nome da fonte<input name="nome" maxlength="80" value="${escapeHtml(edit?.nomeAuto ? "" : edit?.nome || "")}"${locked ? " readonly" : ""}></label>
         <label>Tipo de fonte<select name="tipo"${locked ? " disabled" : ""}>
           ${types.map(([id, label]) => `<option value="${id}"${id === type ? " selected" : ""}>${label}</option>`).join("")}
         </select></label>
@@ -124,7 +124,7 @@ function renderCensusIntegration(body, sources, identity, edit = null) {
       <div data-census-source-fields></div>
       <p role="status" data-census-panel-feedback></p>
       <footer><button class="primary-button" type="submit">${edit ? "Salvar e testar" : "Cadastrar e testar"}</button>
-        ${sources.some((source) => source.status === "Pronta") ? '<button class="secondary-button" type="button" data-census-next>Ir ao Censo alimentar</button>' : ""}
+        ${sources.some((source) => source.status === "Pronta") ? '<button class="secondary-button" type="button" data-census-next>Mapear colunas no Censo</button>' : ""}
       </footer>
     </form>`;
   const form = body.querySelector("[data-census-source-form]");
@@ -132,10 +132,19 @@ function renderCensusIntegration(body, sources, identity, edit = null) {
     const selectedType = form.elements.tipo.value;
     const matching = edit?.tipo === selectedType ? edit : null;
     let fields = "";
+    form.elements.nome.required = selectedType !== "google_sheets";
+    form.elements.nome.placeholder = selectedType === "google_sheets" ? "Opcional. Usa o nome da aba." : "";
     if (selectedType === "google_sheets") {
+      const link = matching ? `https://docs.google.com/spreadsheets/d/${matching.spreadsheetId}/edit${matching.gid == null ? "" : `#gid=${matching.gid}`}` : "";
       fields = `
-        <label>Link do Google Sheets<input name="link" type="url" value="${matching ? escapeHtml(`https://docs.google.com/spreadsheets/d/${matching.spreadsheetId}/edit`) : ""}" required></label>
-        <label>Aba e intervalo<input name="range" maxlength="140" value="${escapeHtml(matching?.range || "")}" placeholder="'PS CENTRAL'!A2:L14" required></label>`;
+        <label class="form-span-2">Link do Google Sheets<input name="link" type="url" value="${escapeHtml(link)}" required></label>
+        <details class="form-span-2"${matching?.status === "Falha no teste" ? " open" : ""}>
+          <summary>Opções avançadas</summary>
+          <div class="employee-form-grid">
+            <label>Aba e intervalo<input name="range" maxlength="140" value="${escapeHtml(matching?.range || "")}" placeholder="Automático pelo link"></label>
+            <label>Linha do cabeçalho<input name="headerRow" type="number" value="${escapeHtml(matching?.headerAutomatico ? "" : matching?.headerRow || "")}" min="1" max="5000" placeholder="Detectar automaticamente"></label>
+          </div>
+        </details>`;
     } else if (censusFileSource(selectedType)) {
       fields = censusFileInput(selectedType, true);
       if (!locked && selectedType === "csv_arquivo") {
@@ -146,7 +155,7 @@ function renderCensusIntegration(body, sources, identity, edit = null) {
         fields += `<label>Aba do Excel<input name="aba" maxlength="31" value="${escapeHtml(matching?.aba || "")}" placeholder="Primeira aba por padrão"></label>`;
       }
     }
-    if (!locked && selectedType !== "demo") {
+    if (!locked && censusFileSource(selectedType)) {
       fields += `<label>Linha do cabeçalho<input name="headerRow" type="number" value="${escapeHtml(matching?.headerRow || 1)}" min="1" max="5000" required></label>`;
     }
     form.querySelector("[data-census-source-fields]").innerHTML = `<div class="employee-form-grid">${fields}</div>`;
@@ -159,7 +168,7 @@ function renderCensusIntegration(body, sources, identity, edit = null) {
     const { source } = await censusPanelRequest("test", data);
     if (!body.isConnected) return;
     if (file && source.status === "Pronta") censusFileDraft = { company: currentEmpresaId, sourceId: source.id, file };
-    renderCensusIntegration(body, [...sources.filter((item) => item.id !== source.id), source], identity);
+    renderCensusIntegration(body, [...sources.filter((item) => item.id !== source.id), source], identity, null, source.id);
     censusPanelError(body, source.message);
   });
   form.addEventListener("submit", (event) => {
@@ -180,7 +189,7 @@ function renderCensusIntegration(body, sources, identity, edit = null) {
     currentPage = "censo";
     window.location.hash = "censo";
     render();
-    openCensusMapping();
+    openCensusMapping(preferredId);
   });
 }
 
@@ -292,7 +301,7 @@ function renderCensusPreview(body, preview, back, file) {
   });
 }
 
-async function openCensusMapping() {
+async function openCensusMapping(preferredId) {
   if (!canConfigureCensus()) return;
   const body = censusPanelModal("Mapear colunas do censo");
   try {
@@ -304,7 +313,7 @@ async function openCensusMapping() {
       return;
     }
     const recent = censusFileDraft?.company === currentEmpresaId && ready.find((source) => source.id === censusFileDraft.sourceId);
-    renderCensusMapping(body, ready, units, recent || ready[0]);
+    renderCensusMapping(body, ready, units, ready.find((source) => source.id === preferredId) || recent || ready[0]);
   } catch (error) {
     if (body.isConnected) censusPanelError(body, error.message);
   }

@@ -295,3 +295,50 @@ test("usa o endereço conhecido apenas para o projeto de produção", () => {
     code: "CENSO_DATABASE_URL_INVALIDA"
   });
 });
+
+test("reconhece o PS Central pelo gid e encontra o cabeçalho abaixo do título", async (t) => {
+  const store = demoStore();
+  const identify = store.identify;
+  store.identify = async () => ({ ...await identify(), demo: false });
+  let calls = 0;
+  store.readRows = (source) => readGoogleSheet(source, {}, {
+    token: async () => { calls++; return "ficticio"; },
+    request: async (url) => {
+      const endpoint = new URL(url);
+      if (endpoint.searchParams.has("fields")) {
+        return Response.json({ sheets: [
+          { properties: { sheetId: 0, title: "Maternidade", index: 0, gridProperties: { rowCount: 100, columnCount: 20 } } },
+          { properties: { sheetId: 123, title: "PS Central", index: 1, gridProperties: { rowCount: 100, columnCount: 20 } } }
+        ] });
+      }
+      assert.match(decodeURIComponent(endpoint.pathname), /'PS Central'!A1:T100$/);
+      return Response.json({ values: [
+        ["CONTROLE DE PACIENTES PS CENTRAL"],
+        ["Leito", "Nome completo do paciente", "ID", "Dieta - SNE/GTT", "Almoço"],
+        ["101-1", "Pessoa fictícia", "A1", "Pastosa", "X"]
+      ] });
+    }
+  });
+  const { send } = await start(t, store);
+  const request = { nome: "", tipo: "google_sheets", link: "https://docs.google.com/spreadsheets/d/tabela_ficticia/edit#gid=123" };
+  const response = await send("test", request);
+  assert.equal(response.status, 200);
+  const { source } = response.body;
+  assert.equal(source.status, "Pronta");
+  assert.equal(source.nome, "PS Central");
+  assert.equal(source.gid, 123);
+  assert.equal(source.headerRow, 2);
+  assert.equal(calls, 1);
+  const preview = await send("preview", { ...mapping, id: source.id });
+  assert.equal(preview.body.items[0].dieta, "Pastosa");
+  const missing = await send("test", { ...request, link: request.link.replace("123", "234") });
+  assert.equal(missing.body.source.status, "Falha no teste");
+  assert.match(missing.body.source.message, /aba do link não foi encontrada/);
+});
+
+test("explica como importar um arquivo Excel aberto pelo Google Drive", async () => {
+  await assert.rejects(readGoogleSheet({ spreadsheetId: "excel_ficticio" }, {}, {
+    token: async () => "ficticio",
+    request: async () => Response.json({ error: { message: "This operation is not supported for this document" } }, { status: 400 })
+  }), /Arquivo Excel/);
+});

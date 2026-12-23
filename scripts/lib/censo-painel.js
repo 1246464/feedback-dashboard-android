@@ -5,7 +5,7 @@ const { getAuth } = require("firebase-admin/auth");
 const { getDatabaseWithUrl } = require("firebase-admin/database");
 const access = require("../../site-menugestor/access-policy");
 const { normalize, DEFAULT_ALIASES, MEALS, reconcileCensus } = require("./censo-planilha");
-const { readSourceRows } = require("./censo-fontes");
+const { readSourceRows, googleSheetTabs } = require("./censo-fontes");
 const { isFileSource, uploadedRows, MAX_REQUEST } = require("./censo-upload");
 const { firebasePreviewStore } = require("./censo-preview-store");
 const { saveCensus, recordsForSource, accessToken, SHEETS_READ_SCOPE, reconcileForPublication } = require("../sincronizar-censo");
@@ -36,9 +36,14 @@ function headersFor(rows, headerRow) {
 }
 
 function sourceFields(body, demo) {
-  const nome = text(body.nome, 80, "o nome da fonte");
+  const sheets = body.tipo === "google_sheets";
+  const headerAutomatico = sheets && (body.headerRow === "" || body.headerRow == null);
+  const nomeAuto = sheets && !String(body.nome || "").trim();
+  const nome = nomeAuto ? "Google Sheets" : text(body.nome, 80, "o nome da fonte");
   const headerRow = Number(body.headerRow);
-  if (!Number.isInteger(headerRow) || headerRow < 1 || headerRow > 5000) fail("Indique a linha do cabeçalho dentro do intervalo.");
+  if (!headerAutomatico && (!Number.isInteger(headerRow) || headerRow < 1 || headerRow > 5000)) {
+    fail("Indique a linha do cabeçalho dentro do intervalo.");
+  }
   if (demo && body.tipo === "demo") return { nome, headerRow, tipo: "demo" };
   if (body.tipo === "csv_arquivo") {
     const delimitador = body.delimitador || ";";
@@ -58,6 +63,12 @@ function sourceFields(body, demo) {
   }
   const sheet = /^\/spreadsheets\/d\/([A-Za-z0-9_-]+)(?:\/|$)/.exec(url.pathname);
   if (url.origin !== "https://docs.google.com" || !sheet) fail("Cole o link do Google Sheets.");
+  const gid = url.searchParams.get("gid") ?? new URLSearchParams(url.hash.slice(1)).get("gid");
+  if (gid !== null && (!/^\d+$/.test(gid) || !Number.isSafeInteger(Number(gid)))) fail("Confira o link da aba no Google Sheets.");
+  const source = { nome, nomeAuto, headerAutomatico, tipo: "google_sheets", spreadsheetId: sheet[1] };
+  if (!headerAutomatico) source.headerRow = headerRow;
+  if (gid !== null) source.gid = Number(gid);
+  if (body.range == null || (typeof body.range === "string" && !body.range.trim())) return source;
   const range = text(body.range, 140, "o intervalo da aba");
   const bounds = /^.+!([A-Z]{1,2})([1-9][0-9]*):([A-Z]{1,2})([1-9][0-9]*)$/i.exec(range);
   const column = (label) => [...label.toUpperCase()].reduce((number, letter) => number * 26 + letter.charCodeAt(0) - 64, 0);
@@ -65,7 +76,7 @@ function sourceFields(body, demo) {
       || column(bounds[3]) < column(bounds[1]) || column(bounds[3]) - column(bounds[1]) >= 80) {
     fail("Informe uma aba e um intervalo com início e fim, por exemplo 'PS CENTRAL'!A2:L40.");
   }
-  return { nome, headerRow, tipo: "google_sheets", spreadsheetId: sheet[1], range };
+  return { ...source, range };
 }
 
 function mappedRows(rows, source, body, scope, company, now) {
@@ -162,14 +173,52 @@ function demoStore() {
   };
 }
 
+function detectCensusHeader(rows) {
+  const index = rows.slice(0, 30).findIndex((row) => {
+    const fields = row.map(normalize);
+    return fields.some((field) => /^(leito|quarto|sala|box)\b/.test(field)) &&
+      fields.some((field) => /^(paciente|pessoa|acompanhante|nome)\b/.test(field)) &&
+      fields.some((field) => /^(dieta|alimentacao|regime)\b/.test(field));
+  });
+  if (index < 0) fail("Não encontrei uma linha com os cabeçalhos de nome, leito e dieta. Em Opções avançadas, informe a linha do cabeçalho.", 422);
+  return index + 1;
+}
+
+function columnLabel(count) {
+  let label = "";
+  while (count > 0) {
+    count--;
+    label = String.fromCharCode(65 + (count % 26)) + label;
+    count = Math.floor(count / 26);
+  }
+  return label;
+}
+
 async function readGoogleSheet(source, reader, { request = fetch, token = accessToken } = {}) {
-  const googleToken = () => token(reader, SHEETS_READ_SCOPE);
+  let bearer;
+  const context = { googleToken: () => bearer ??= token(reader, SHEETS_READ_SCOPE), request };
   try {
-    return await readSourceRows(source, { googleToken, request });
+    if (source.range) return { rows: await readSourceRows(source, context) };
+    const result = await googleSheetTabs(source.spreadsheetId, context);
+    const tabs = (result.sheets || []).map((tab) => tab.properties)
+      .filter((tab) => tab?.gridProperties).sort((a, b) => a.index - b.index);
+    const tab = source.gid == null ? tabs.find((item) => !item.hidden) : tabs.find((item) => item.sheetId === source.gid);
+    if (!tab) fail("A aba do link não foi encontrada. Abra a aba correta e copie o link novamente.", 422);
+    const rawRows = tab.gridProperties.rowCount;
+    const rawCols = tab.gridProperties.columnCount;
+    const title = tab.title.replace(/'/g, "''");
+    const range = `'${title}'!A1:${columnLabel(Math.min(rawCols, 80))}${Math.min(rawRows, 5000)}`;
+    const rows = await readSourceRows({ ...source, range }, context);
+    if (rawRows > 5000 && rows.length >= 5000) {
+      fail("A leitura automática chegou ao limite de 5.000 linhas. Use Opções avançadas para informar o intervalo.", 422);
+    }
+    return { rows, sheetName: tab.title, sheetId: tab.sheetId };
   } catch (error) {
+    if (error.status) throw error;
     if (error.apiDisabled) fail("A API do Google Sheets precisa ser ativada no projeto da conta de leitura.", 422);
+    if (error.unsupportedDocument) fail("O Google não permite ler este arquivo como planilha nativa. Use Arquivo Excel (.xlsx) para enviar uma cópia autorizada.", 422);
     if ([401, 403, 404].includes(error.providerStatus)) fail("Aguardando autorização. Compartilhe a planilha ou a pasta como Leitor com a conta de integração exibida no painel.", 403);
-    fail("A leitura falhou. Confira o nome da aba, o intervalo e a configuração da conta de serviço.", 422);
+    fail("A leitura falhou. Confira o link, as opções da aba e a configuração da conta de serviço.", 422);
   }
 }
 
@@ -310,9 +359,10 @@ function createCensusApi(store, { allowedOrigin } = {}) {
   const previews = new Map();
   const persisted = store.previewStore;
   const publishing = new Set();
-  const rowsFor = (source, ctx, body) => isFileSource(source.tipo)
-    ? uploadedRows(source, body.arquivo)
-    : store.readRows(source, ctx);
+  async function readInput(source, ctx, body) {
+    const input = isFileSource(source.tipo) ? await uploadedRows(source, body.arquivo) : await store.readRows(source, ctx);
+    return Array.isArray(input) ? { rows: input } : input;
+  }
   return async (req, res, action) => {
     const send = (status, body) => {
       res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -353,7 +403,14 @@ function createCensusApi(store, { allowedOrigin } = {}) {
         };
         let status = "Pronta";
         try {
-          const headers = headersFor(await rowsFor(source, ctx, body), source.headerRow);
+          const { rows, sheetName, sheetId } = await readInput(source, ctx, body);
+          if (sheetName) {
+            source.sheetName = sheetName;
+            source.gid = sheetId;
+            if (source.nomeAuto) source.nome = sheetName.slice(0, 80);
+          }
+          if (source.headerAutomatico) source.headerRow = detectCensusHeader(rows);
+          const headers = headersFor(rows, source.headerRow);
           if (source.mapping && JSON.stringify(source.headers) !== JSON.stringify(headers)) {
             delete source.mapping.columns;
             delete source.mapping.defaultMeals;
@@ -365,7 +422,9 @@ function createCensusApi(store, { allowedOrigin } = {}) {
           status = error.status === 403 ? "Aguardando autorização" : "Falha no teste";
           source.message = error.status ? error.message : "Confira a conexão e a configuração da planilha.";
         }
-        if (status === "Pronta") source.message = "Cabeçalhos lidos. Selecione as colunas no Censo alimentar.";
+        if (status === "Pronta") source.message = source.sheetName
+          ? `Aba ${source.sheetName}, cabeçalho na linha ${source.headerRow}. Selecione as colunas no Censo alimentar.`
+          : "Cabeçalhos lidos. Selecione as colunas no Censo alimentar.";
         source.status = status;
         await store.set(ctx, source);
         previews.delete(cacheKey);
@@ -389,7 +448,7 @@ function createCensusApi(store, { allowedOrigin } = {}) {
         }
         const now = Date.now();
         const scope = { unidadeId, unidadeNome: ctx.units[unidadeId].nome, setorNome, setorId, pessoaTipo, data };
-        const { records, mapping } = mappedRows(await rowsFor(source, ctx, body), source, body, scope, ctx.company, now);
+        const { records, mapping } = mappedRows((await readInput(source, ctx, body)).rows, source, body, scope, ctx.company, now);
         const preview = { token: randomUUID(), expires: now + previewTTL, now, mapping };
         if (persisted) {
           const saved = await persisted.save(ctx, {
@@ -426,7 +485,7 @@ function createCensusApi(store, { allowedOrigin } = {}) {
           let prepared = preview.records;
           if (persisted) {
             const { mapping, now } = preview;
-            prepared = mappedRows(await rowsFor(source, ctx, body), source, mapping, mapping, ctx.company, now).records;
+            prepared = mappedRows((await readInput(source, ctx, body)).rows, source, mapping, mapping, ctx.company, now).records;
             if (recordsDigest(prepared) !== preview.digest) fail("Os dados da fonte mudaram. Gere uma nova prévia.", 409);
           }
           const records = await store.publish(ctx, { ...preview, source, records: prepared });
