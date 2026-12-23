@@ -128,16 +128,12 @@ public class FiltroVisibilidadeCardapioTest {
     
     @Test
     public void testCincoXDois_PoDeVerTARDE_DiaDeTrabalho() {
-        // 5X2 vê TARDE só em dias de trabalho
-        // Precisamos pegar um dia que seja segunda a sexta
-        
-        // Encontrar próxima segunda-feira
+        // 5X2 vê TARDE só em dias de trabalho (segunda a sexta)
         String proximaSegunda = encontrarProximaDiaSemanax(1); // 1 = segunda
-        
+
         int[] diasTrabalho5x2 = {1, 2, 3, 4, 5}; // seg a sex
-        
+
         boolean resultado = FiltroVisibilidadeCardapio.podeVerCardapio(
-            "5X2",
             "07:00-17:00",
             "TARDE",
             proximaSegunda,
@@ -145,18 +141,15 @@ public class FiltroVisibilidadeCardapioTest {
         );
         assertTrue("5X2 deve ver TARDE em dia de trabalho", resultado);
     }
-    
+
     @Test
     public void testCincoXDois_NaoPoDeVerTARDE_DiaQueNaoTrabalha() {
         // 5X2 não vê TARDE em domingo/sábado
-        
-        // Encontrar próximo domingo
         String proximoDomingo = encontrarProximaDiaSemanax(0); // 0 = domingo
-        
+
         int[] diasTrabalho5x2 = {1, 2, 3, 4, 5}; // seg a sex
-        
+
         boolean resultado = FiltroVisibilidadeCardapio.podeVerCardapio(
-            "5X2",
             "07:00-17:00",
             "TARDE",
             proximoDomingo,
@@ -164,16 +157,15 @@ public class FiltroVisibilidadeCardapioTest {
         );
         assertFalse("5X2 não deve ver TARDE em dia que não trabalha", resultado);
     }
-    
+
     @Test
     public void testCincoXDois_NaoPoDeVerTARDE_MuitoLonge() {
         // 5X2 não vê TARDE muito longe (além de 7 dias)
         String dataLonge = FiltroVisibilidadeCardapio.getDataFutura(8); // 8 dias
-        
+
         int[] diasTrabalho5x2 = {1, 2, 3, 4, 5};
-        
+
         boolean resultado = FiltroVisibilidadeCardapio.podeVerCardapio(
-            "5X2",
             "07:00-17:00",
             "TARDE",
             dataLonge,
@@ -181,21 +173,19 @@ public class FiltroVisibilidadeCardapioTest {
         );
         assertFalse("5X2 não deve ver TARDE muito longe (>7 dias)", resultado);
     }
-    
+
     @Test
     public void testCincoXDois_PoDeVerTARDE_Ate7Dias() {
         // 5X2 vê TARDE em dias de trabalho até 7 dias
         String data7Dias = FiltroVisibilidadeCardapio.getDataFutura(7);
-        
-        // Calcular qual dia da semana será
+
         int diaSemana = obterDiaSemana(data7Dias);
-        
-        // Se for dia de semana (seg-sex)
+
+        // Se for dia de semana (seg-sex), verifica que pode ver
         if (diaSemana >= 1 && diaSemana <= 5) {
             int[] diasTrabalho5x2 = {1, 2, 3, 4, 5};
-            
+
             boolean resultado = FiltroVisibilidadeCardapio.podeVerCardapio(
-                "5X2",
                 "07:00-17:00",
                 "TARDE",
                 data7Dias,
@@ -259,21 +249,19 @@ public class FiltroVisibilidadeCardapioTest {
     // ===== TESTES: VALIDAÇÃO DE NULOS =====
     
     @Test
-    public void testValidacao_TurnoNull() {
+    public void testValidacao_HorarioNull() {
         boolean resultado = FiltroVisibilidadeCardapio.podeVerCardapio(
             null,
-            "06:00-18:00",
             "TARDE",
             FiltroVisibilidadeCardapio.getDataHoje(),
             null
         );
-        assertFalse("Turno null deve retornar false", resultado);
+        assertFalse("Horário null deve retornar false", resultado);
     }
     
     @Test
     public void testValidacao_CardapioNull() {
         boolean resultado = FiltroVisibilidadeCardapio.podeVerCardapio(
-            "MANHA",
             "06:00-18:00",
             null,
             FiltroVisibilidadeCardapio.getDataHoje(),
@@ -285,7 +273,6 @@ public class FiltroVisibilidadeCardapioTest {
     @Test
     public void testValidacao_DataNull() {
         boolean resultado = FiltroVisibilidadeCardapio.podeVerCardapio(
-            "MANHA",
             "06:00-18:00",
             "TARDE",
             null,

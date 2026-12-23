@@ -1,0 +1,189 @@
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const readXlsx = require("read-excel-file/node").default;
+const { parse } = require("csv-parse/sync");
+
+const MAX_BYTES = 10 * 1024 * 1024;
+
+class AuthorizationPending extends Error {
+  constructor(message) {
+    super(message);
+    this.code = "AGUARDANDO_AUTORIZACAO";
+  }
+}
+
+async function downloadExcel(link, request, headers) {
+  let url = new URL(link);
+  const signal = AbortSignal.timeout(30_000);
+  for (let redirects = 0; redirects <= 5; redirects++) {
+    if (url.protocol !== "https:" || url.username || url.password) {
+      throw new Error("Use um link HTTPS de download sem credenciais no endereço.");
+    }
+    const response = await request(url, { redirect: "manual", signal, headers });
+    if ([301, 302, 303, 307, 308].includes(response.status) && response.headers.has("location")) {
+      await response.body?.cancel();
+      url = new URL(response.headers.get("location"), url);
+      headers = undefined;
+      continue;
+    }
+    if ([401, 403, 404].includes(response.status) && headers?.authorization) {
+      await response.body?.cancel();
+      throw new AuthorizationPending("Confira a permissão de leitura do arquivo e os IDs no Microsoft 365.");
+    }
+    if ([401, 403].includes(response.status)) {
+      await response.body?.cancel();
+      throw new AuthorizationPending("Confira se o link ainda permite o acesso ao arquivo.");
+    }
+    if (!response.ok || !response.body || Number(response.headers.get("content-length")) > MAX_BYTES) {
+      await response.body?.cancel();
+      throw new Error(`O download retornou HTTP ${response.status} ou excedeu 10 MB.`);
+    }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > MAX_BYTES) throw new Error("O arquivo excede 10 MB.");
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks, size);
+  }
+  throw new Error("O link tem redirecionamentos demais.");
+}
+
+async function readLocal(file, configPath) {
+  const filePath = path.resolve(path.dirname(configPath), file);
+  if ((await fs.stat(filePath)).size > MAX_BYTES) throw new Error("O arquivo excede 10 MB.");
+  return fs.readFile(filePath);
+}
+
+async function excelRows(bytes, source) {
+  try {
+    return await readXlsx(bytes, { sheet: source.aba || 1 });
+  } catch {
+    throw new Error("Confira se o arquivo é .xlsx e se o nome da aba está correto.");
+  }
+}
+
+async function requestGoogleSheet(endpoint, { googleToken, request }) {
+  const token = await googleToken();
+  const response = await request(endpoint, {
+    headers: { authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(30_000)
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const apiDisabled = body?.error?.details?.some((detail) => detail.reason === "SERVICE_DISABLED")
+      || body?.error?.errors?.some((detail) => detail.reason === "accessNotConfigured");
+    const unsupportedDocument = /not supported for this document/i.test(body?.error?.message || "");
+    throw Object.assign(new Error(`Google Sheets retornou HTTP ${response.status}.`), {
+      providerStatus: response.status, apiDisabled, unsupportedDocument
+    });
+  }
+  return response.json();
+}
+
+function googleSheetTabs(spreadsheetId, context) {
+  const endpoint = new URL(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}`);
+  endpoint.searchParams.set("fields", "sheets(properties(sheetId,title,index,sheetType,hidden,gridProperties(rowCount,columnCount)))");
+  return requestGoogleSheet(endpoint.toString(), context);
+}
+
+const providers = {
+  async google_sheets(source, context) {
+    const endpoint = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(source.spreadsheetId)}/values/${encodeURIComponent(source.range)}?majorDimension=ROWS`;
+    return (await requestGoogleSheet(endpoint, context)).values || [];
+  },
+  async excel_url(source, { request, env }) {
+    const link = env[source.urlEnv];
+    if (!link) throw new Error(`Defina a variável ${source.urlEnv} com o link de download.`);
+    let bytes;
+    try {
+      bytes = await downloadExcel(link, request);
+    } catch (error) {
+      if (error instanceof TypeError || error.name === "TimeoutError") {
+        throw new Error("Não foi possível baixar o Excel. Confira o link e o acesso à rede.");
+      }
+      throw error;
+    }
+    return excelRows(bytes, source);
+  },
+  async excel_microsoft365(source, { request, env }) {
+    const secret = env[source.clientSecretEnv];
+    if (!secret) throw new AuthorizationPending(`Defina ${source.clientSecretEnv} após autorizar o aplicativo.`);
+    const tokenUrl = `https://login.microsoftonline.com/${encodeURIComponent(source.tenantId)}/oauth2/v2.0/token`;
+    const auth = await request(tokenUrl, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(30_000),
+      body: new URLSearchParams({
+        client_id: source.clientId,
+        client_secret: secret,
+        grant_type: "client_credentials",
+        scope: "https://graph.microsoft.com/.default"
+      })
+    });
+    if ([400, 401, 403].includes(auth.status)) {
+      await auth.body?.cancel();
+      throw new AuthorizationPending("Confira as credenciais e o consentimento no Microsoft Entra ID.");
+    }
+    if (!auth.ok) throw new Error(`Microsoft Entra retornou HTTP ${auth.status}.`);
+    const { access_token: token } = await auth.json();
+    if (!token) throw new Error("O Microsoft Entra não retornou um token de acesso.");
+    const endpoint = `https://graph.microsoft.com/v1.0/drives/${encodeURIComponent(source.driveId)}/items/${encodeURIComponent(source.itemId)}/content`;
+    return excelRows(await downloadExcel(endpoint, request, { authorization: `Bearer ${token}` }), source);
+  },
+  async excel_arquivo(source, { configPath }) {
+    return excelRows(await readLocal(source.arquivo, configPath), source);
+  },
+  async csv_arquivo(source, { configPath }) {
+    const bytes = await readLocal(source.arquivo, configPath);
+    try {
+      return parse(bytes, { bom: true, delimiter: source.delimitador || ",", relax_column_count: true });
+    } catch {
+      throw new Error("Confira o formato do CSV e o delimitador configurado.");
+    }
+  }
+};
+
+const requiredFields = {
+  google_sheets: ["spreadsheetId", "range"],
+  excel_url: ["urlEnv"],
+  excel_microsoft365: ["tenantId", "clientId", "clientSecretEnv", "driveId", "itemId"],
+  excel_arquivo: ["arquivo"],
+  csv_arquivo: ["arquivo"]
+};
+
+function validateSources(sources) {
+  if (!Array.isArray(sources) || !sources.length) throw new Error("Configure pelo menos uma fonte de censo.");
+  const seen = new Set();
+  for (const source of sources) {
+    const type = source.tipo ?? "google_sheets";
+    if (!Object.hasOwn(providers, type)) throw new Error(`Tipo de fonte desconhecido: ${type}.`);
+    for (const field of ["id", "unidadeId", "setorId", ...requiredFields[type]]) {
+      if (typeof source[field] !== "string" || !source[field].trim()) {
+        throw new Error(`Preencha ${field} na fonte ${source.id || "sem ID"}.`);
+      }
+    }
+    if (seen.has(source.id)) throw new Error(`ID de fonte repetido: ${source.id}.`);
+    seen.add(source.id);
+    if (source.headerRow != null && (!Number.isInteger(Number(source.headerRow)) || Number(source.headerRow) < 1)) {
+      throw new Error(`A linha do cabeçalho da fonte ${source.id} deve ser um inteiro positivo.`);
+    }
+  }
+}
+
+async function readSourceRows(source, context) {
+  try {
+    return await providers[source.tipo ?? "google_sheets"](source, context);
+  } catch (error) {
+    const message = error instanceof AuthorizationPending ? error.message : error.code || error.message;
+    const wrapped = new Error(`Fonte ${source.id}: ${message}`);
+    wrapped.code = error.code;
+    wrapped.providerStatus = error.providerStatus;
+    wrapped.apiDisabled = error.apiDisabled;
+    wrapped.unsupportedDocument = error.unsupportedDocument;
+    throw wrapped;
+  }
+}
+
+module.exports = { readSourceRows, validateSources, googleSheetTabs };

@@ -17,6 +17,10 @@ public class GestaoPreparoViewModel extends AndroidViewModel {
         super(application);
         repository = new TarefaPreparoRepository(application);
     }
+
+    public void configurarEmpresa(String empresaId) {
+        repository.configurarEmpresa(empresaId);
+    }
     
     // Observar tarefas
     public LiveData<List<TarefaPreparo>> getTarefasPorData(String data) {

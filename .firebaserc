@@ -1,0 +1,15 @@
+{
+  "projects": {
+    "default": "insights-cardapio"
+  },
+  "targets": {
+    "insights-cardapio": {
+      "hosting": {
+        "menugestor": [
+          "menugestor"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}

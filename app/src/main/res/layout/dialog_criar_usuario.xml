@@ -50,21 +50,44 @@
             android:padding="12dp"
             android:layout_marginBottom="12dp" />
 
-        <TextView
+        <LinearLayout
+            android:id="@+id/layoutSenhaNovoUsuario"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Senha (mínimo 6 caracteres):"
-            android:textSize="12sp"
-            android:textColor="#666666" />
+            android:orientation="vertical">
 
-        <EditText
-            android:id="@+id/edtSenhaNovoUsuario"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="••••••••"
-            android:inputType="textPassword"
-            android:padding="12dp"
-            android:layout_marginBottom="12dp" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Senha inicial (mínimo 6 caracteres):"
+                android:textSize="12sp"
+                android:textColor="#666666" />
+
+            <EditText
+                android:id="@+id/edtSenhaNovoUsuario"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="••••••••"
+                android:inputType="textPassword"
+                android:padding="12dp"
+                android:layout_marginBottom="12dp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Confirmar senha:"
+                android:textSize="12sp"
+                android:textColor="#666666" />
+
+            <EditText
+                android:id="@+id/edtConfirmaSenhaNovoUsuario"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:hint="••••••••"
+                android:inputType="textPassword"
+                android:padding="12dp"
+                android:layout_marginBottom="12dp" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="match_parent"
@@ -78,6 +101,17 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:padding="12dp"
+            android:layout_marginBottom="12dp" />
+
+        <TextView
+            android:id="@+id/txtResumoAcessoFuncionario"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Acesso conforme o cargo selecionado"
+            android:textSize="12sp"
+            android:textColor="#777777"
+            android:padding="10dp"
+            android:background="#F1F1F1"
             android:layout_marginBottom="12dp" />
 
         <LinearLayout
@@ -105,33 +139,90 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Horário (opcional):"
+            android:text="CPF:"
             android:textSize="12sp"
             android:textColor="#666666" />
 
         <EditText
-            android:id="@+id/edtHorarioNovoUsuario"
+            android:id="@+id/edtCpfNovoUsuario"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Ex: 10-22 ou 5x2"
-            android:inputType="text"
+            android:hint="000.000.000-00"
+            android:inputType="number"
             android:padding="12dp"
             android:layout_marginBottom="12dp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Setor (opcional):"
+            android:text="Telefone:"
             android:textSize="12sp"
             android:textColor="#666666" />
 
         <EditText
-            android:id="@+id/edtSetorNovoUsuario"
+            android:id="@+id/edtTelefoneNovoUsuario"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Ex: SAMU, Hemade, Maternidade"
-            android:inputType="text"
-            android:padding="12dp" />
+            android:hint="(11) 99999-9999"
+            android:inputType="phone"
+            android:padding="12dp"
+            android:layout_marginBottom="12dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Turno:"
+            android:textSize="12sp"
+            android:textColor="#666666" />
+
+        <Spinner
+            android:id="@+id/spinnerTurnoNovoUsuario"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="12dp"
+            android:layout_marginBottom="12dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Horário:"
+            android:textSize="12sp"
+            android:textColor="#666666" />
+
+        <Spinner
+            android:id="@+id/spinnerHorarioNovoUsuario"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="12dp"
+            android:layout_marginBottom="12dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Setor:"
+            android:textSize="12sp"
+            android:textColor="#666666" />
+
+        <Spinner
+            android:id="@+id/spinnerSetorNovoUsuario"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="12dp"
+            android:layout_marginBottom="12dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Unidade:"
+            android:textSize="12sp"
+            android:textColor="#666666" />
+
+        <Spinner
+            android:id="@+id/spinnerUnidadeNovoUsuario"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="12dp"
+            android:layout_marginBottom="12dp" />
 
     </LinearLayout>
 </ScrollView>

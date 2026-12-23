@@ -2,7 +2,7 @@
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F5F5F5">
+    android:background="?attr/colorBackground">
 
     <ProgressBar
         android:id="@+id/progressBar"
@@ -166,77 +166,85 @@
                 android:layout_marginTop="24dp"
                 android:layout_marginBottom="24dp"/>
 
-            <TextView
-                android:id="@+id/labelAvaliacao"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="O que você achou do cardápio?"
-                android:textSize="16sp"
-                android:layout_marginTop="16dp"/>
-
-            <RadioGroup
-                android:id="@+id/radioGrupoAvaliacao"
+            <!-- NOVO CONTAINER DE AVALIAÇÃO -->
+            <LinearLayout
+                android:id="@+id/cardAvaliacao"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginTop="12dp"
-                android:layout_marginBottom="12dp"
-                android:gravity="center">
+                android:orientation="vertical">
 
-                <RadioButton
-                    android:id="@+id/radioRuim"
-                    android:layout_width="0dp"
+                <TextView
+                    android:id="@+id/labelAvaliacao"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="😞\nRuim"
-                    android:textSize="14sp"
-                    android:gravity="center_horizontal"
-                    android:padding="4dp"/>
+                    android:text="O que você achou do cardápio?"
+                    android:textSize="16sp"
+                    android:layout_marginTop="16dp"/>
 
-                <RadioButton
-                    android:id="@+id/radioRegular"
-                    android:layout_width="0dp"
+                <RadioGroup
+                    android:id="@+id/radioGrupoAvaliacao"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="😐\nRegular"
-                    android:textSize="14sp"
-                    android:gravity="center_horizontal"
-                    android:padding="4dp"/>
+                    android:orientation="horizontal"
+                    android:layout_marginTop="12dp"
+                    android:layout_marginBottom="12dp"
+                    android:gravity="center">
 
-                <RadioButton
-                    android:id="@+id/radioBom"
-                    android:layout_width="0dp"
+                    <RadioButton
+                        android:id="@+id/radioRuim"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="😞\nRuim"
+                        android:textSize="14sp"
+                        android:gravity="center_horizontal"
+                        android:padding="4dp"/>
+
+                    <RadioButton
+                        android:id="@+id/radioRegular"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="😐\nRegular"
+                        android:textSize="14sp"
+                        android:gravity="center_horizontal"
+                        android:padding="4dp"/>
+
+                    <RadioButton
+                        android:id="@+id/radioBom"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="😊\nBom"
+                        android:textSize="14sp"
+                        android:gravity="center_horizontal"
+                        android:padding="4dp"/>
+
+                    <RadioButton
+                        android:id="@+id/radioOtimo"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="😍\nÓtimo"
+                        android:textSize="14sp"
+                        android:gravity="center_horizontal"
+                        android:padding="4dp"/>
+                </RadioGroup>
+
+                <EditText
+                    android:id="@+id/edtComentario"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="😊\nBom"
-                    android:textSize="14sp"
-                    android:gravity="center_horizontal"
-                    android:padding="4dp"/>
+                    android:hint="Escreva em poucas palavras (opcional)"
+                    android:maxLines="2"
+                    android:inputType="text"/>
 
-                <RadioButton
-                    android:id="@+id/radioOtimo"
-                    android:layout_width="0dp"
+                <Button
+                    android:id="@+id/btnEnviarAvaliacao"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="😍\nÓtimo"
-                    android:textSize="14sp"
-                    android:gravity="center_horizontal"
-                    android:padding="4dp"/>
-            </RadioGroup>
-
-            <EditText
-                android:id="@+id/edtComentario"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="Escreva em poucas palavras (opcional)"
-                android:maxLines="2"
-                android:inputType="text"/>
-
-            <Button
-                android:id="@+id/btnEnviarAvaliacao"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Enviar Avaliação" />
+                    android:text="Enviar Avaliação" />
+            </LinearLayout>
 
             <Button
                 android:id="@+id/btnSugestoes"
@@ -255,6 +263,17 @@
                 android:layout_marginTop="8dp"
                 android:backgroundTint="#4CAF50"
                 android:textColor="#FFFFFF"/>
+
+            <Button
+                android:id="@+id/btnSolicitarRefeicaoExtra"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="#F05A2A"
+                android:text="Solicitar refeição extra"
+                android:textAllCaps="false"
+                android:textColor="#FFFFFF"
+                android:visibility="gone" />
 
         </LinearLayout>
     </ScrollView>

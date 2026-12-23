@@ -1,45 +1,60 @@
-<?xml version="1.0" encoding="utf-8"?>
-<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<?xml version='1.0' encoding='utf-8'?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/colorSurface">
-
+    android:background="@drawable/manager_screen_background"
+    android:theme="@style/ThemeOverlay.ToolContent">
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
-
-        <!-- Cabeçalho -->
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_margin="16dp"
-            app:cardElevation="4dp"
-            app:cardCornerRadius="12dp">
-
+            app:cardElevation="0dp"
+            app:cardCornerRadius="12dp"
+            app:cardBackgroundColor="@android:color/transparent"
+            app:strokeWidth="0dp">
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
+                android:padding="16dp"
+                android:background="@android:color/transparent"
+                android:elevation="0dp">
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="📋 Passagem de Turno"
-                    android:textSize="24sp"
-                    android:textStyle="bold"
-                    android:textColor="?attr/colorPrimary"/>
-
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+                    <Button
+                        android:id="@+id/btnToolBack"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:text="‹"
+                        android:contentDescription="Voltar"
+                        style="@style/ToolBackButton" />
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:text="Passagem de turno"
+                        android:textSize="21sp"
+                        android:textStyle="bold"
+                        android:textColor="#FFFFFF"
+                        android:gravity="start"
+                        android:layout_weight="1" />
+                </LinearLayout>
                 <TextView
                     android:id="@+id/textTurnoAtual"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="Turno Atual: MANHÃ"
-                    android:textSize="14sp"/>
-
+                    android:textSize="14sp"
+                    android:textColor="#C9D7E4" />
                 <TextView
                     android:id="@+id/textMensagensNaoLidas"
                     android:layout_width="wrap_content"
@@ -48,25 +63,23 @@
                     android:text="3 mensagens não lidas"
                     android:textSize="14sp"
                     android:textStyle="bold"
-                    android:textColor="@android:color/holo_red_dark"
-                    android:visibility="gone"/>
-
+                    android:textColor="#C9D7E4"
+                    android:visibility="gone" />
             </LinearLayout>
-
         </com.google.android.material.card.MaterialCardView>
-
-        <!-- Tabs de Filtro -->
         <com.google.android.material.tabs.TabLayout
             android:id="@+id/tabLayoutFiltros"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="16dp"
             android:layout_marginBottom="8dp"
-            app:tabMode="fixed"
+            app:tabMode="scrollable"
             app:tabGravity="fill"
-            style="@style/Widget.Material3.TabLayout"/>
-
-        <!-- Lista de Passagens -->
+            style="@style/Widget.Material3.TabLayout"
+            android:background="@drawable/manager_card_background"
+            app:tabSelectedTextColor="#173A5E"
+            app:tabTextColor="#68727E"
+            app:tabIndicatorColor="#B8740D" />
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/recyclerViewPassagens"
             android:layout_width="match_parent"
@@ -74,11 +87,40 @@
             android:layout_weight="1"
             android:clipToPadding="false"
             android:padding="8dp"
-            android:paddingBottom="80dp"/>
-
+            android:paddingBottom="80dp" />
+        <LinearLayout
+            android:id="@+id/layoutEmptyState"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:visibility="gone">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="💬"
+                android:textSize="48sp"
+                android:textColor="#E2EAF2" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Nenhuma passagem de turno"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:textColor="#E2EAF2" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Registre informações importantes para o próximo turno"
+                android:textSize="14sp"
+                android:textColor="#E2EAF2"
+                android:gravity="center"
+                android:paddingHorizontal="32dp" />
+        </LinearLayout>
     </LinearLayout>
-
-    <!-- Botão Flutuante Nova Passagem -->
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/fabNovaPassagem"
         android:layout_width="wrap_content"
@@ -87,6 +129,6 @@
         android:layout_margin="24dp"
         android:contentDescription="Nova passagem de turno"
         app:srcCompat="@android:drawable/ic_input_add"
-        app:tint="@android:color/white"/>
-
+        app:tint="#17202B"
+        app:backgroundTint="#F0B54D" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

@@ -6,6 +6,7 @@ import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 import com.example.visualizadorapp.R;
 import com.example.visualizadorapp.model.Cardapio;
@@ -47,9 +48,32 @@ public class CardapioAdapter extends RecyclerView.Adapter<CardapioAdapter.Cardap
         return cardapios.size();
     }
 
-    public void setCardapios(List<Cardapio> cardapios) {
-        this.cardapios = cardapios;
-        notifyDataSetChanged();
+    public void setCardapios(List<Cardapio> novaLista) {
+        final List<Cardapio> antiga = this.cardapios;
+        DiffUtil.DiffResult result = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return antiga.size(); }
+            @Override public int getNewListSize() { return novaLista.size(); }
+            @Override public boolean areItemsTheSame(int o, int n) {
+                String a = antiga.get(o).getData();
+                String b = novaLista.get(n).getData();
+                return a != null && a.equals(b);
+            }
+            @Override public boolean areContentsTheSame(int o, int n) {
+                Cardapio a = antiga.get(o);
+                Cardapio b = novaLista.get(n);
+                return equal(a.getPratoPrincipal(), b.getPratoPrincipal())
+                    && equal(a.getGuarnicao(),      b.getGuarnicao())
+                    && equal(a.getAcompanhamento(), b.getAcompanhamento())
+                    && equal(a.getSalada(),         b.getSalada())
+                    && equal(a.getSobremesa(),      b.getSobremesa())
+                    && a.isFavorito() == b.isFavorito();
+            }
+            private boolean equal(String x, String y) {
+                return x == null ? y == null : x.equals(y);
+            }
+        });
+        this.cardapios = novaLista;
+        result.dispatchUpdatesTo(this);
     }
 
     class CardapioViewHolder extends RecyclerView.ViewHolder {
