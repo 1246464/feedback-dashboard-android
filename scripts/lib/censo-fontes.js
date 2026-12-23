@@ -4,6 +4,7 @@ const readXlsx = require("read-excel-file/node").default;
 const { parse } = require("csv-parse/sync");
 
 const MAX_BYTES = 10 * 1024 * 1024;
+const MAX_PUBLIC_SHEET_BYTES = 2 * 1024 * 1024;
 
 class AuthorizationPending extends Error {
   constructor(message) {
@@ -86,6 +87,58 @@ function googleSheetTabs(spreadsheetId, context) {
   const endpoint = new URL(`https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}`);
   endpoint.searchParams.set("fields", "sheets(properties(sheetId,title,index,sheetType,hidden,gridProperties(rowCount,columnCount)))");
   return requestGoogleSheet(endpoint.toString(), context);
+}
+
+async function publicGoogleSheetRows({ spreadsheetId, gid }, request) {
+  let url = new URL(`https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/export?format=csv`);
+  if (gid != null) url.searchParams.set("gid", gid);
+  const signal = AbortSignal.timeout(12_000);
+  const error = (message, status = 422) => Object.assign(new Error(message), { status });
+  for (let redirects = 0; redirects <= 3; redirects++) {
+    const response = await request(url, { redirect: "manual", signal });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      await response.body?.cancel();
+      const next = URL.parse(response.headers.get("location") || "", url);
+      if (next?.origin === "https://accounts.google.com" ||
+          (next?.origin === "https://docs.google.com" && next.pathname.startsWith("/accounts/"))) return null;
+      // Google supplies a signed download URL. Never follow a user-supplied host or send credentials.
+      if (!next || next.protocol !== "https:" || next.username || next.password || next.port ||
+          !/^doc-[a-z0-9-]+-sheets\.googleusercontent\.com$/.test(next.hostname)) {
+        throw error("O Google não retornou um endereço de download válido para a aba.");
+      }
+      url = next;
+      continue;
+    }
+    const contentType = response.headers.get("content-type") || "";
+    if (!response.ok || !response.body || !/^text\/csv\b/i.test(contentType)) {
+      await response.body?.cancel();
+      if ([401, 403, 404].includes(response.status)) return null;
+      if (response.status === 400 && gid != null) throw error("A aba do link não foi encontrada. Abra a aba correta e copie o link novamente.");
+      throw error("O Google não retornou o CSV da aba. Confira se o link é de uma planilha do Google e permite download.");
+    }
+    const tooLarge = "A aba pública excede o limite de 2 MB, 5.000 linhas ou 80 colunas. Separe os dados em uma aba menor.";
+    if (Number(response.headers.get("content-length")) > MAX_PUBLIC_SHEET_BYTES) {
+      await response.body.cancel();
+      throw error(tooLarge, 413);
+    }
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > MAX_PUBLIC_SHEET_BYTES) throw error(tooLarge, 413);
+      chunks.push(chunk);
+    }
+    let rows;
+    try {
+      const csv = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size));
+      rows = parse(csv, { relax_column_count: true, to: 5001 });
+    } catch {
+      throw error("O Google retornou um CSV inválido para esta aba.");
+    }
+    if (rows.length > 5000 || rows.some((row) => row.length > 80)) throw error(tooLarge, 413);
+    return rows;
+  }
+  throw error("O download da aba teve redirecionamentos demais. Tente novamente.");
 }
 
 const providers = {
@@ -186,4 +239,4 @@ async function readSourceRows(source, context) {
   }
 }
 
-module.exports = { readSourceRows, validateSources, googleSheetTabs };
+module.exports = { readSourceRows, validateSources, googleSheetTabs, publicGoogleSheetRows };

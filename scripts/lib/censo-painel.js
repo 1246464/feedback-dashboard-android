@@ -5,7 +5,7 @@ const { getAuth } = require("firebase-admin/auth");
 const { getDatabaseWithUrl } = require("firebase-admin/database");
 const access = require("../../site-menugestor/access-policy");
 const { normalize, DEFAULT_ALIASES, MEALS, reconcileCensus } = require("./censo-planilha");
-const { readSourceRows, googleSheetTabs } = require("./censo-fontes");
+const { readSourceRows, googleSheetTabs, publicGoogleSheetRows } = require("./censo-fontes");
 const { isFileSource, uploadedRows, MAX_REQUEST } = require("./censo-upload");
 const { firebasePreviewStore } = require("./censo-preview-store");
 const { saveCensus, recordsForSource, accessToken, SHEETS_READ_SCOPE, reconcileForPublication } = require("../sincronizar-censo");
@@ -222,6 +222,20 @@ async function readGoogleSheet(source, reader, { request = fetch, token = access
   }
 }
 
+async function readLinkedSheet(source, credentials, request) {
+  if (!source.range) {
+    let rows;
+    try {
+      rows = await publicGoogleSheetRows(source, request);
+    } catch (error) {
+      if (error.status) throw error;
+      fail("Não foi possível consultar o Google Sheets. Tente novamente em instantes.", 502);
+    }
+    if (rows) return { rows, publicLink: true };
+  }
+  return readGoogleSheet(source, credentials(), { request });
+}
+
 function hostedSheetsAccounts(env, warn) {
   const secret = env.CENSO_CONTAS_PLANILHAS_JSON?.trim();
   try {
@@ -229,7 +243,7 @@ function hostedSheetsAccounts(env, warn) {
     if (!accounts) throw new Error("Configuração do Google Sheets inválida.");
     return sheetsAccounts({}, null, undefined, accounts);
   } catch {
-    warn("Configuração do Google Sheets inválida. As fontes por arquivo continuam disponíveis.");
+    warn("Configuração da conta para links privados do Google Sheets inválida.");
     return {
       identity: () => ({ status: "pendente" }),
       credentials: () => fail("A configuração da conta de leitura do Google Sheets precisa ser revisada.", 422)
@@ -251,7 +265,7 @@ function censusDatabaseUrl(env, runtimeApp) {
   return databaseUrl;
 }
 
-function firebaseStore(env, { runtimeApp, warn = console.warn } = {}) {
+function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = fetch } = {}) {
   const databaseUrl = censusDatabaseUrl(env, runtimeApp);
   const credentials = runtimeApp ? null : JSON.parse(readFileSync(env.GOOGLE_APPLICATION_CREDENTIALS, "utf8"));
   const app = runtimeApp || initializeApp({ credential: cert(credentials), databaseURL: databaseUrl.origin }, "censo-painel");
@@ -288,7 +302,7 @@ function firebaseStore(env, { runtimeApp, warn = console.warn } = {}) {
     async get(ctx, id) { return get(settings(ctx.company).child(id)); },
     async set(ctx, source) { await settings(ctx.company).child(source.id).set(source); },
     async readRows(source, ctx) {
-      return readGoogleSheet(source, sheets.credentials(ctx.company, source.spreadsheetId));
+      return readLinkedSheet(source, () => sheets.credentials(ctx.company, source.spreadsheetId), sheetsRequest);
     },
     async publish(ctx, { source, mapping, records, now }) {
       const day = `censosAlimentaresEmpresas/${ctx.company}/${mapping.data}`;
@@ -402,8 +416,12 @@ function createCensusApi(store, { allowedOrigin } = {}) {
           id: previous?.id || randomUUID(), version: randomUUID()
         };
         let status = "Pronta";
+        let publicLink;
         try {
-          const { rows, sheetName, sheetId } = await readInput(source, ctx, body);
+          const result = await readInput(source, ctx, body);
+          const { rows, sheetName, sheetId } = result;
+          publicLink = result.publicLink;
+          if (publicLink && source.nomeAuto && source.gid != null) source.nome = `Google Sheets · aba ${source.gid}`;
           if (sheetName) {
             source.sheetName = sheetName;
             source.gid = sheetId;
@@ -422,9 +440,11 @@ function createCensusApi(store, { allowedOrigin } = {}) {
           status = error.status === 403 ? "Aguardando autorização" : "Falha no teste";
           source.message = error.status ? error.message : "Confira a conexão e a configuração da planilha.";
         }
-        if (status === "Pronta") source.message = source.sheetName
-          ? `Aba ${source.sheetName}, cabeçalho na linha ${source.headerRow}. Selecione as colunas no Censo alimentar.`
-          : "Cabeçalhos lidos. Selecione as colunas no Censo alimentar.";
+        if (status === "Pronta") {
+          if (publicLink) source.message = `Link público verificado. Cabeçalho na linha ${source.headerRow}. Selecione as colunas no Censo alimentar.`;
+          else if (source.sheetName) source.message = `Aba ${source.sheetName}, cabeçalho na linha ${source.headerRow}. Selecione as colunas no Censo alimentar.`;
+          else source.message = "Cabeçalhos lidos. Selecione as colunas no Censo alimentar.";
+        }
         source.status = status;
         await store.set(ctx, source);
         previews.delete(cacheKey);

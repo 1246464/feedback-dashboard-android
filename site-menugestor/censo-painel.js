@@ -88,13 +88,14 @@ async function censusPanelForm(body, form, task) {
 }
 
 function censusSheetsAccess(identity) {
+  const publicHelp = "Links públicos do Google Sheets são lidos direto. Abra a aba desejada e copie o link dela. Cadastre cada aba como uma fonte.";
   if (!identity?.email) {
-    return '<p>A leitura de links depende da ativação da conta do MenuGestor para esta empresa. Você pode enviar um arquivo Excel ou CSV enquanto aguarda.</p>';
+    return `<p>${publicHelp} Para links privados, ative a conta de leitura da empresa.</p>`;
   }
   const help = identity.status === "legado"
     ? "Esta conta ainda usa a lista de planilhas da instalação anterior."
     : "Compartilhe as planilhas ou a pasta da empresa com esta conta como Leitor. Depois, cadastre cada link aqui.";
-  return `<p><strong>Conta de leitura do MenuGestor</strong><br><code>${escapeHtml(identity.email)}</code><br>${help}</p>`;
+  return `<p>${publicHelp}</p><p><strong>Conta de leitura do MenuGestor para links privados</strong><br><code>${escapeHtml(identity.email)}</code><br>${help}</p>`;
 }
 
 function renderCensusIntegration(body, sources, identity, edit = null, preferredId = null) {
@@ -133,7 +134,7 @@ function renderCensusIntegration(body, sources, identity, edit = null, preferred
     const matching = edit?.tipo === selectedType ? edit : null;
     let fields = "";
     form.elements.nome.required = selectedType !== "google_sheets";
-    form.elements.nome.placeholder = selectedType === "google_sheets" ? "Opcional. Usa o nome da aba." : "";
+    form.elements.nome.placeholder = selectedType === "google_sheets" ? "Opcional. Ex.: Internação" : "";
     if (selectedType === "google_sheets") {
       const link = matching ? `https://docs.google.com/spreadsheets/d/${matching.spreadsheetId}/edit${matching.gid == null ? "" : `#gid=${matching.gid}`}` : "";
       fields = `
@@ -141,7 +142,7 @@ function renderCensusIntegration(body, sources, identity, edit = null, preferred
         <details class="form-span-2"${matching?.status === "Falha no teste" ? " open" : ""}>
           <summary>Opções avançadas</summary>
           <div class="employee-form-grid">
-            <label>Aba e intervalo<input name="range" maxlength="140" value="${escapeHtml(matching?.range || "")}" placeholder="Automático pelo link"></label>
+            <label>Aba e intervalo (conta de leitura)<input name="range" maxlength="140" value="${escapeHtml(matching?.range || "")}" placeholder="Automático pelo link"></label>
             <label>Linha do cabeçalho<input name="headerRow" type="number" value="${escapeHtml(matching?.headerAutomatico ? "" : matching?.headerRow || "")}" min="1" max="5000" placeholder="Detectar automaticamente"></label>
           </div>
         </details>`;

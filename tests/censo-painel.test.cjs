@@ -278,13 +278,77 @@ test("o censo inicializa sem depender de um segredo Google Sheets bem-formado", 
   t.after(() => deleteApp(app));
   const warnings = [];
   const store = firebaseStore({ CENSO_CONTAS_PLANILHAS_JSON: "valor fictício inválido" }, {
-    runtimeApp: app, warn: (message) => warnings.push(message)
+    runtimeApp: app, warn: (message) => warnings.push(message),
+    sheetsRequest: async () => new Response(null, { status: 403 })
   });
   await assert.rejects(store.identify({ headers: {} }), { status: 401 });
   assert.deepEqual(store.sheetsIdentity({ company: "teste" }), { status: "pendente" });
   await assert.rejects(store.readRows({ spreadsheetId: "ficticio" }, { company: "teste" }), { status: 422 });
   assert.equal(warnings.length, 1);
   assert.doesNotMatch(warnings[0], /valor fictício inválido/);
+});
+
+test("cadastra e relê duas abas públicas pelo gid sem conta de leitura", async (t) => {
+  const app = initializeApp({ databaseURL: "https://demo-censo-publico.firebaseio.com" }, "censo-abas-publicas");
+  t.after(() => deleteApp(app));
+  let diet = "Geral";
+  const sheets = firebaseStore({}, { runtimeApp: app, sheetsRequest: async (url, options) => {
+    assert.equal(options.redirect, "manual");
+    assert.equal(options.headers, undefined);
+    const gid = url.searchParams.get("gid");
+    if (url.hostname === "docs.google.com") {
+      assert.equal(url.pathname, "/spreadsheets/d/planilha_ficticia/export");
+      assert.equal(url.searchParams.get("format"), "csv");
+      if (gid === "789") return Response.redirect("https://accounts.google.com/ServiceLogin", 302);
+      return Response.redirect(`https://doc-0g-1c-sheets.googleusercontent.com/export?gid=${gid}`, 307);
+    }
+    assert.equal(url.hostname, "doc-0g-1c-sheets.googleusercontent.com");
+    if (!["0", "123"].includes(gid)) return new Response(null, { status: 400 });
+    return new Response(`Setor fictício\nLeito,Pessoa,ID,Dieta,Almoço\n101-1,"Pessoa, ${gid}",A1,${gid === "0" ? diet : "Pastosa"},X`, {
+      headers: { "content-type": "text/csv; charset=utf-8" }
+    });
+  } });
+  const store = demoStore();
+  const identify = store.identify;
+  store.identify = async () => ({ ...await identify(), demo: false });
+  store.readRows = sheets.readRows;
+  const { send } = await start(t, store);
+  const create = async (gid) => (await send("test", {
+    nome: "", tipo: "google_sheets",
+    link: `https://docs.google.com/spreadsheets/d/planilha_ficticia/edit#gid=${gid}`
+  })).body.source;
+  const first = await create(0);
+  const second = await create(123);
+  assert.notEqual(first.id, second.id);
+  for (const [source, gid] of [[first, 0], [second, 123]]) {
+    assert.equal(source.status, "Pronta");
+    assert.match(source.message, /Link público verificado/);
+    assert.equal(source.headerRow, 2);
+    assert.equal(source.gid, gid);
+    assert.doesNotMatch(JSON.stringify(source), /Pessoa, /);
+  }
+  diet = "Leve";
+  const firstPreview = await send("preview", { ...mapping, id: first.id });
+  const secondPreview = await send("preview", { ...mapping, id: second.id });
+  assert.equal(firstPreview.body.items[0].dieta, "Leve");
+  assert.equal(secondPreview.body.items[0].dieta, "Pastosa");
+  assert.equal((await create(456)).status, "Falha no teste");
+  assert.equal((await create(789)).status, "Aguardando autorização");
+});
+
+test("recusa redirecionamento fora do download do Google e respostas que não são CSV", async (t) => {
+  const app = initializeApp({ databaseURL: "https://demo-censo-publico.firebaseio.com" }, "censo-redirect-publico");
+  t.after(() => deleteApp(app));
+  const ctx = { company: "teste" };
+  let calls = 0;
+  const store = firebaseStore({}, { runtimeApp: app, sheetsRequest: async (url) => {
+    calls++;
+    if (url.searchParams.get("gid") === "0") return Response.redirect("https://example.test/export", 307);
+    return new Response("<html>Resposta fictícia</html>", { headers: { "content-type": "text/html" } });
+  } });
+  await assert.rejects(store.readRows({ spreadsheetId: "ficticia", gid: 0 }, ctx), /endereço de download válido/);
+  assert.equal(calls, 1);
+  await assert.rejects(store.readRows({ spreadsheetId: "ficticia", gid: 1 }, ctx), /não retornou o CSV/);
 });
 
 test("usa o endereço conhecido apenas para o projeto de produção", () => {
