@@ -29,7 +29,7 @@ function ref(p='',field=null,equals=null){const key=JSON.stringify([p,field,equa
 function notifyFixture(){fixtureRefs.forEach(r=>r.listeners.forEach(fn=>fn(r.snapshot())));}
 window.fixtureProfile=(profile)=>{fixtureData.usuarios.teste=profile;notifyFixture();};
 window.fixtureListenerPaths=()=>[...fixtureRefs.values()].filter(r=>r.listeners.size).map(r=>r.p);
-const fixtureUser={uid:'teste',email:'teste@example.invalid',displayName:'Teste local'};
+const fixtureUser={uid:'teste',email:'teste@example.invalid',emailVerified:true,displayName:'Teste local'};
 const fixtureAuth={currentUser:fixtureUser,onAuthStateChanged(fn){queueMicrotask(()=>fn(fixtureUser));},signOut(){return Promise.resolve();}};
 window.firebase={apps:[{}],auth:()=>fixtureAuth,database:()=>({ref}),initializeApp(){}};
 document.addEventListener('DOMContentLoaded',()=>{

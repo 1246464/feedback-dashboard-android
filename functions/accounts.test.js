@@ -55,7 +55,7 @@ function fixture() {
     operationId: "5a3eae45-56d9-4104-8b76-912abf7d4db6", email: "new@example.test",
     nome: "Funcionário", senha: "example-only", unidadeId: "u1", cargo: "Cozinheiro"
   };
-  const request = (uid, data = input) => ({ auth: { uid }, data });
+  const request = (uid, data = input) => ({ auth: { uid, token: { email_verified: true } }, data });
   return { auth, request, read, write, input, events, accounts, service: createAccountService({ ref }, auth) };
 }
 

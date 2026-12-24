@@ -15,7 +15,7 @@ const reservationPath = `empresas/${company}/reservas/2026-10-22`;
 const stockPath = `empresas/${company}/ingredientes/arroz`;
 const movementPath = `empresas/${company}/movimentacoesEstoque/2026-10-22/event`;
 const paths = uid => [`usuarios/${uid}`, `empresas/${company}/usuarios/${uid}`];
-const db = uid => env.authenticatedContext(uid, { email: 'user@example.test' }).database();
+const db = uid => env.authenticatedContext(uid, { email: 'user@example.test', email_verified: true }).database();
 
 before(async () => {
   if (process.env.FIREBASE_DATABASE_EMULATOR_HOST !== '127.0.0.1:9105') throw new Error('Use the local emulator');
@@ -45,6 +45,17 @@ beforeEach(async () => {
   }));
 });
 after(async () => { await env?.cleanup(); });
+
+test('e-mail pendente bloqueia dados e operações até para o administrador', async () => {
+  for (const uid of ['owner', 'admin']) {
+    const pending = env.authenticatedContext(uid, { email: 'user@example.test', email_verified: false,
+      platformAdmin: uid === 'admin' }).database();
+    await assertFails(get(ref(pending, 'usuarios/' + uid)));
+    await assertFails(get(ref(pending, stockPath)));
+    await assertFails(set(ref(pending, 'usuarios/' + uid + '/nome'), 'Nome novo'));
+  }
+  await assertSucceeds(get(ref(db('admin'), stockPath)));
+});
 
 test('cadastro dos dois fluxos Android mantém perfil comum e grava cópia da empresa', async () => {
   for (const tipo of ['comum', 'usuario']) {
@@ -197,7 +208,7 @@ function recordStockMove(client, id, changes = {}) {
 test('duas movimentações concorrentes mantêm o saldo e os dois registros', async () => {
   await env.withSecurityRulesDisabled(ctx => update(ref(ctx.database(), stockPath), { unidade:'kg' }));
   const clientA = db('stock');
-  const clientB = env.authenticatedContext('stock', { email:'second@example.test' }).database();
+  const clientB = env.authenticatedContext('stock', { email:'second@example.test', email_verified: true }).database();
   const results = await Promise.all([
     recordStockMove(clientA,'entradaA'),
     recordStockMove(clientB,'entradaB')

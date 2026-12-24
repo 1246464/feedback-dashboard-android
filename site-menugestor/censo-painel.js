@@ -109,6 +109,15 @@ function renderCensusIntegration(body, sources, identity, edit = null, preferred
       ${sources.map((source) => `<li>
         <strong>${escapeHtml(source.nome)}</strong> · ${escapeHtml(censusSourceTypes[source.tipo] || "")} · ${escapeHtml(source.status)}
         <p>${escapeHtml(source.message)}</p>
+        ${source.status === "Aguardando autorização" && source.tipo === "google_sheets" && identity?.email ? `
+          <details>
+            <summary>Pedir acesso por e-mail</summary>
+            <form data-census-access="${escapeHtml(source.id)}">
+              <label>E-mail do responsável pela planilha<input name="email" type="email" maxlength="254" required></label>
+              <button class="secondary-button" type="submit">Enviar pedido</button>
+              <p role="status" data-censo-access-feedback></p>
+            </form>
+          </details>` : ""}
         ${censusFileSource(source.tipo)
           ? `<button class="secondary-button" type="button" data-census-edit="${escapeHtml(source.id)}">Enviar arquivo novamente</button>`
           : `<button class="secondary-button" type="button" data-census-retest="${escapeHtml(source.id)}">Testar novamente</button>
@@ -129,6 +138,25 @@ function renderCensusIntegration(body, sources, identity, edit = null, preferred
       </footer>
     </form>`;
   const form = body.querySelector("[data-census-source-form]");
+  body.querySelectorAll("[data-census-access]").forEach((requestForm) => {
+    requestForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const button = requestForm.querySelector("button");
+      const feedback = requestForm.querySelector("[data-censo-access-feedback]");
+      button.disabled = true;
+      feedback.textContent = "Enviando pedido…";
+      try {
+        const result = await censusPanelRequest("request-access", {
+          id: requestForm.dataset.censusAccess, email: requestForm.elements.email.value.trim()
+        });
+        feedback.textContent = result.message;
+      } catch (error) {
+        feedback.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  });
   const showFields = () => {
     const selectedType = form.elements.tipo.value;
     const matching = edit?.tipo === selectedType ? edit : null;

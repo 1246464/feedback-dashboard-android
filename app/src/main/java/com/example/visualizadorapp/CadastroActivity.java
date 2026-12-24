@@ -11,7 +11,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
-import com.google.firebase.auth.FirebaseAuth;
+import com.example.visualizadorapp.utils.EmailVerification;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 
@@ -26,7 +26,6 @@ public class CadastroActivity extends AppCompatActivity {
     private Spinner spinnerSetores, spinnerPlantao, spinnerPreferencia;
     private Button btnFinalizar;
 
-    private FirebaseAuth auth;
     private DatabaseReference database;
 
     @Override
@@ -36,7 +35,6 @@ public class CadastroActivity extends AppCompatActivity {
         setContentView(R.layout.activity_cadastro_melhorado);
 
         // Inicializar Firebase
-        auth = FirebaseAuth.getInstance();
         database = FirebaseDatabase.getInstance().getReference();
 
         // Ligar componentes com os IDs corretos de activity_cadastro_melhorado.xml
@@ -157,12 +155,17 @@ public class CadastroActivity extends AppCompatActivity {
                               String unidadeId, String unidadeCodigo, String unidadeNome,
                               String email, String senha, String setor, String plantao, String preferencia) {
         btnFinalizar.setText("Cadastrando...");
-        auth.createUserWithEmailAndPassword(email, senha).addOnCompleteListener(task -> {
-            if (task.isSuccessful()) {
-                String uid = auth.getCurrentUser().getUid();
+        EmailVerification.register(this, email, senha, user -> {
+            String uid = user.getUid();
+            database.child(FirebaseConstants.NODE_USUARIOS).child(uid).get().addOnSuccessListener(profile -> {
+                if (profile.exists()) {
+                    Toast.makeText(this, "Esta conta já está cadastrada. Entre com seu e-mail.", Toast.LENGTH_LONG).show();
+                    finish();
+                    return;
+                }
                 Map<String, Object> userMap = new HashMap<>();
                 userMap.put("nome", nome);
-                userMap.put("email", email);
+                userMap.put("email", user.getEmail());
                 userMap.put("setor", setor);
                 userMap.put("plantao", plantao);
                 userMap.put("preferencia", preferencia);
@@ -199,12 +202,11 @@ public class CadastroActivity extends AppCompatActivity {
                     Toast.makeText(this, "Erro ao salvar dados: " + e.getMessage(), Toast.LENGTH_LONG).show();
                     restaurarBotao();
                 });
-            } else {
-                String error = task.getException() != null ? task.getException().getMessage() : "Erro desconhecido";
-                Toast.makeText(this, "Erro: " + error, Toast.LENGTH_LONG).show();
+            }).addOnFailureListener(error -> {
+                Toast.makeText(this, "Não foi possível verificar o cadastro. Tente novamente.", Toast.LENGTH_LONG).show();
                 restaurarBotao();
-            }
-        });
+            });
+        }, this::restaurarBotao);
     }
 
     private String normalizarCodigoEmpresa(String codigo) {

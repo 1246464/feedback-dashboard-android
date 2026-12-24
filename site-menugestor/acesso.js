@@ -84,6 +84,12 @@ registerForm?.addEventListener("submit", async (event) => {
     setMessage("Criando acesso da empresa...");
     const lead = saveLead(formData);
     const credential = await createOrSignIn(ownerEmail, ownerPassword);
+    if (!credential.user.emailVerified) {
+      await credential.user.sendEmailVerification();
+      setMessage("Enviamos um link de confirmação. Abra o link e envie este formulário de novo para continuar.");
+      return;
+    }
+    await credential.user.getIdToken(true);
     await saveClientDraft(credential.user.uid, lead);
     window.location.href = "./pacotes.html";
   } catch (error) {

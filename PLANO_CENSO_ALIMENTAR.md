@@ -227,6 +227,36 @@ firebase functions:secrets:set CENSO_CONTAS_PLANILHAS_JSON --project insights-ca
 firebase deploy --only functions:censoApi,hosting:menugestor --project insights-cardapio
 ```
 
+### Confirmação de e-mail e pedido de acesso
+
+O Firebase Authentication envia o link de confirmação da conta. No painel e no
+Android, o usuário abre o link e seleciona **Já confirmei**. As regras do
+Realtime Database e as funções protegidas exigem o token atualizado, inclusive
+para administradores. Distribua o Android atualizado e publique o painel antes de
+aplicar as regras. Versões antigas do Android não oferecem a tela de confirmação.
+Confira o modelo **Verificação de endereço de e-mail** no Firebase Authentication.
+
+Para enviar pedidos de acesso a planilhas privadas, configure um domínio
+remetente no Resend e acrescente a entrada reservada `"$email"` ao segredo
+`CENSO_CONTAS_PLANILHAS_JSON`. Preserve as entradas das empresas já cadastradas.
+
+```json
+{
+  "$email": {
+    "from": "integracoes@seudominio.example",
+    "apiKey": "<chave de envio do Resend>"
+  }
+}
+```
+
+No servidor Node independente, use `CENSO_EMAIL_REMETENTE` e
+`CENSO_EMAIL_API_KEY` no ambiente. Em **Integrações**, teste a fonte privada.
+Se ela aguardar autorização, acione **Pedir acesso por e-mail** e informe o
+responsável. Ele deve compartilhar a planilha como **Leitor** com a conta
+indicada no pedido. Depois, teste novamente para confirmar que o Google liberou
+o acesso. Os links públicos e os arquivos enviados continuam disponíveis sem
+configuração do Resend.
+
 O pré-deploy copia o importador compartilhado para o pacote da Function. No
 emulador, rode `node scripts/preparar-censo-functions.js` antes de iniciar
 Functions e use um segredo fictício no arquivo `functions/.secret.local`.

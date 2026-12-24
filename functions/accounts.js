@@ -22,6 +22,9 @@ function createAccountService(db, auth) {
   async function actor(request, management = true) {
     const uid = request.auth?.uid;
     if (!key(uid)) throw new HttpsError("unauthenticated", "Entre na sua conta.");
+    if (request.auth.token?.email_verified !== true) {
+      throw new HttpsError("permission-denied", "Confirme o e-mail da sua conta.");
+    }
     const profile = await read(`usuarios/${uid}`);
     if (!active(profile) || !key(profile.empresaId)
         || (management && (!manager(profile) || !permission(profile, "usuarios", true)))) {

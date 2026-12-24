@@ -7,17 +7,33 @@ const {JSDOM, VirtualConsole} = require('jsdom');
 const {fixture} = require('./realtime-browser-server.cjs');
 const root = path.join(__dirname,'../site-menugestor');
 const pause = () => new Promise(resolve => setTimeout(resolve,180));
-async function open() {
+async function open({ verified = true } = {}) {
   const errors=[]; const console=new VirtualConsole();
   console.on('jsdomError',e=>errors.push(e.message)); console.on('error',(...args)=>errors.push(args.join(' ')));
   const html=fs.readFileSync(path.join(root,'dashboard.html'),'utf8').replace(/<script[^>]*>[\s\S]*?<\/script>/g,'');
   const dom=new JSDOM(html,{url:'https://example.invalid/dashboard.html#produtos',runScripts:'outside-only',pretendToBeVisual:true,virtualConsole:console});
   dom.window.scrollTo=()=>{}; dom.window.HTMLElement.prototype.scrollIntoView=()=>{}; dom.window.HTMLElement.prototype.scrollTo=()=>{}; dom.window.eval(fixture);
+  dom.window.firebase.auth().currentUser.emailVerified = verified;
   for(const file of ['operational-planning.js','realtime-sync.js','access-policy.js','censo-painel.js','dashboard.js']) vm.runInContext(fs.readFileSync(path.join(root,file),'utf8'), dom.getInternalVMContext(), { filename: file });
   const deadline = Date.now() + 5000;
-  while (Date.now() < deadline && !dom.window.document.querySelector('#headerSource')?.textContent.includes('atualização automática')) await pause();
+  const expected = verified ? 'atualização automática' : 'Confirmação de e-mail pendente';
+  while (Date.now() < deadline && !dom.window.document.querySelector('#headerSource')?.textContent.includes(expected)) await pause();
   return {dom,document:dom.window.document,errors};
 }
+test('painel bloqueia administrador com e-mail pendente e oferece reenvio', async () => {
+  const h = await open({ verified: false });
+  try {
+    const root = h.document.querySelector('#dashboardRoot');
+    assert.match(root.textContent, /Confirme seu e-mail/);
+    assert.ok(!h.dom.window.fixtureListenerPaths().length);
+    let sent = 0;
+    h.dom.window.firebase.auth().currentUser.sendEmailVerification = async () => { sent++; };
+    root.querySelector('[data-email-verification="send"]').click();
+    await pause();
+    assert.equal(sent, 1);
+    assert.match(root.textContent, /Link enviado/);
+  } finally { h.dom.window.close(); }
+});
 test('painel completo atualiza estoque e exclusão sem recarregar a página',async()=>{
   const h=await open(); try {
     const root=h.document.querySelector('#dashboardRoot');

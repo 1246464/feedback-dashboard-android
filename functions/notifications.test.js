@@ -48,7 +48,7 @@ test("o registro atrasado da conta anterior não sobrescreve o aparelho", async 
   const accounts = { actor: async r => ({ uid: r.auth.uid, empresaId: "acme" }) };
   const push = createNotificationService(db, {}, accounts);
   const installation = "5a3eae45-56d9-4104-8b76-912abf7d4db6";
-  const request = (uid, sequence, token) => ({ auth: { uid }, data: { installation, sequence, token } });
+  const request = (uid, sequence, token) => ({ auth: { uid, token: { email_verified: true } }, data: { installation, sequence, token } });
   await push.register(request("new", 3, "simulated-notification-token"));
   await push.register(request("old", 2, "simulated-notification-token"));
   await push.register(request("old", 4, null));

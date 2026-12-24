@@ -18,6 +18,7 @@ const demoRows = [
 ];
 const demoUnits = { matriz: { nome: "Matriz" }, centro: { nome: "Unidade Centro" } };
 const previewTTL = 10 * 60 * 1000;
+const emailAddress = /^[^\s@<>(),;:\\]+@[^\s@<>(),;:\\]+\.[^\s@<>(),;:\\]+$/;
 
 function fail(message, status = 400) {
   throw Object.assign(new Error(message), { status });
@@ -175,7 +176,7 @@ function demoStore() {
 
 function detectCensusHeader(rows) {
   const index = rows.slice(0, 30).findIndex((row) => {
-    const fields = row.map(normalize);
+    const fields = row.map((value) => normalize(value).replace(/^[^a-z0-9]+/, ""));
     return fields.some((field) => /^(leito|quarto|sala|box)\b/.test(field)) &&
       fields.some((field) => /^(paciente|pessoa|acompanhante|nome)\b/.test(field)) &&
       fields.some((field) => /^(dieta|alimentacao|regime)\b/.test(field));
@@ -241,6 +242,7 @@ function hostedSheetsAccounts(env, warn) {
   try {
     const accounts = secret ? JSON.parse(secret) : {};
     if (!accounts) throw new Error("Configuração do Google Sheets inválida.");
+    if (Object.hasOwn(accounts, "$email")) delete accounts.$email;
     return sheetsAccounts({}, null, undefined, accounts);
   } catch {
     warn("Configuração da conta para links privados do Google Sheets inválida.");
@@ -249,6 +251,41 @@ function hostedSheetsAccounts(env, warn) {
       credentials: () => fail("A configuração da conta de leitura do Google Sheets precisa ser revisada.", 422)
     };
   }
+}
+
+function accessEmailConfig(env) {
+  try {
+    const config = env.CENSO_CONTAS_PLANILHAS_JSON
+      ? JSON.parse(env.CENSO_CONTAS_PLANILHAS_JSON)?.$email
+      : { from: env.CENSO_EMAIL_REMETENTE, apiKey: env.CENSO_EMAIL_API_KEY };
+    if (typeof config?.from === "string" && emailAddress.test(config.from) &&
+        typeof config.apiKey === "string" && config.apiKey.trim()) return config;
+  } catch {
+    // Email delivery is optional for installations using public links or file uploads.
+  }
+  return null;
+}
+
+async function sendAccessEmail(config, { owner, reader, spreadsheetId, company, now }, request = fetch) {
+  const key = createHash("sha256").update(JSON.stringify([
+    company, spreadsheetId, reader, owner, Math.floor(now / 600_000)
+  ])).digest("hex");
+  const response = await request("https://api.resend.com/emails", {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(10_000),
+    headers: {
+      authorization: `Bearer ${config.apiKey}`, "content-type": "application/json",
+      "idempotency-key": `censo-acesso-${key}`
+    },
+    body: JSON.stringify({
+      from: config.from, to: [owner],
+      subject: "MenuGestor: pedido de acesso à planilha do censo",
+      text: `O gestor da sua empresa pediu acesso de Leitor para o MenuGestor. Se reconhecer a solicitação, abra https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit e compartilhe a planilha como Leitor com ${reader}. Se não reconhecer o pedido, ignore este e-mail.`
+    })
+  });
+  await response.body?.cancel();
+  if (!response.ok) fail("O serviço de e-mail não confirmou o envio. Confira a configuração e tente novamente.", 502);
 }
 
 function censusDatabaseUrl(env, runtimeApp) {
@@ -271,6 +308,7 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
   const app = runtimeApp || initializeApp({ credential: cert(credentials), databaseURL: databaseUrl.origin }, "censo-painel");
   const db = getDatabaseWithUrl(databaseUrl.origin, app);
   const sheets = runtimeApp ? hostedSheetsAccounts(env, warn) : sheetsAccounts(env, credentials);
+  const emailConfig = accessEmailConfig(env);
   const settings = (company) => db.ref(`integracoesCensoPainel/${company}`);
   const get = async (ref) => (await ref.get()).val();
   return {
@@ -284,6 +322,7 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
       } catch {
         fail("Sessão inválida. Entre novamente no painel.", 401);
       }
+      if (user.email_verified !== true) fail("Confirme o e-mail da sua conta para gerenciar o censo.", 403);
       const profile = await get(db.ref("usuarios").child(user.uid));
       if (!access.manager(profile) || !access.allowed(profile, "censoAlimentarGerenciar") || !/^[a-zA-Z0-9_-]+$/.test(profile.empresaId || "")) {
         fail("Sua conta não tem permissão para gerenciar o censo.", 403);
@@ -299,6 +338,20 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
     },
     async list(ctx) { return Object.values(await get(settings(ctx.company)) || {}); },
     sheetsIdentity(ctx) { return sheets.identity(ctx.company); },
+    async requestAccess(ctx, source, owner) {
+      if (!emailConfig) fail("Configure o serviço de e-mail do MenuGestor para enviar o pedido de acesso.", 503);
+      const reader = sheets.credentials(ctx.company, source.spreadsheetId).client_email;
+      const now = Date.now();
+      const result = await db.ref(`censoAccessEmailRate/${ctx.company}`).transaction((last) =>
+        now - (Number(last) || 0) >= 60_000 ? now : undefined);
+      if (!result.committed) fail("Aguarde um minuto antes de enviar outro pedido pela empresa.", 429);
+      try {
+        await sendAccessEmail(emailConfig, { owner, reader, spreadsheetId: source.spreadsheetId, company: ctx.company, now });
+      } catch (error) {
+        if (error.status) throw error;
+        fail("O serviço de e-mail não respondeu. Tente novamente em instantes.", 502);
+      }
+    },
     async get(ctx, id) { return get(settings(ctx.company).child(id)); },
     async set(ctx, source) { await settings(ctx.company).child(source.id).set(source); },
     async readRows(source, ctx) {
@@ -405,6 +458,17 @@ function createCensusApi(store, { allowedOrigin } = {}) {
       if (!body || typeof body !== "object" || Array.isArray(body)) fail("Confira os campos do formulário.");
       if (body.id != null && (typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id))) fail("Fonte inválida.");
       const cacheKey = `${ctx.company}/${ctx.uid}`;
+      if (action === "request-access") {
+        const source = body.id && await store.get(ctx, body.id);
+        if (!source || source.tipo !== "google_sheets" || source.status !== "Aguardando autorização" ||
+            !/^[a-zA-Z0-9_-]+$/.test(source.spreadsheetId) || !store.requestAccess) {
+          fail("Teste um link privado que esteja aguardando autorização antes de pedir acesso.", 409);
+        }
+        const owner = text(body.email, 254, "o e-mail do responsável pela planilha").toLowerCase();
+        if (!emailAddress.test(owner)) fail("Confira o e-mail do responsável pela planilha.");
+        await store.requestAccess(ctx, source, owner);
+        return send(200, { message: "Pedido enviado. Quando o responsável liberar a leitura, teste a fonte novamente." });
+      }
       if (action === "test") {
         const previous = body.id ? await store.get(ctx, text(body.id, 80, "a fonte")) : null;
         if (body.id && !previous) fail("Fonte não encontrada.", 404);
@@ -533,4 +597,4 @@ function createCensusApi(store, { allowedOrigin } = {}) {
   };
 }
 
-module.exports = { createCensusApi, demoStore, firebaseStore, sheetsAccounts, readGoogleSheet, censusDatabaseUrl };
+module.exports = { createCensusApi, demoStore, firebaseStore, sheetsAccounts, readGoogleSheet, censusDatabaseUrl, sendAccessEmail };
