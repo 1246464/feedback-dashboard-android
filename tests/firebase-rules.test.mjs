@@ -426,6 +426,12 @@ describe("censo alimentar", () => {
     }));
   });
 
+  test("clientes não podem forjar um evento de notificação do censo", async () => {
+    const admin = db("admin_a", "admin@a.test");
+    await assertFails(set(ref(admin, "censoMonitores/job-ficticio"), { dueAt: 1 }));
+    await assertFails(update(ref(admin, `${censusPath}/censo_a`), { alertaCensoEm: 5000 }));
+  });
+
   test("copeira não atualiza censo de outra unidade", async () => {
     await assertFails(update(ref(db("copeira_a", "copeira@a.test"), `${censusPath}/censo_b`), {
       status: "SERVIDO", atualizadoPor: "copeira_a", atualizadoEm: 2000,

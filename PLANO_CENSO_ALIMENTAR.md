@@ -354,3 +354,41 @@ Em cada ambiente:
 O navegador e o celular guardam históricos locais independentes. Os comandos do
 piloto usam dados fictícios e não leem ou escrevem no Firebase. A tela de piloto
 do Android está disponível somente no APK de debug.
+
+### Configuração por fonte e monitoramento durante o serviço
+
+Em **Censo alimentar → Mapear colunas**, a dieta pode vir de uma coluna,
+de um valor padrão configurado para a fonte ou do preenchimento por pessoa
+na prévia. Qualquer exceção digitada na prévia vale para aquela publicação.
+Em fontes com seções de altas, informe um texto exato em **Parar ao encontrar**
+ou preencha **Última linha**. Os títulos repetidos da coluna de nome são ignorados.
+
+Para a planilha pública da Maternidade, informe a linha 4 em **Integrações →
+Opções avançadas**. Mapeie a coluna 1 como Leito e a coluna 2 como Nome.
+Configure o marcador **Altas**, escolha as refeições aplicáveis e confira
+as dietas em **Revisar dietas por pessoa**.
+
+O monitoramento está disponível para Google Sheets e começa com a primeira
+publicação confirmada daquela fonte para a data. Depois de publicar o censo
+do novo dia, o acompanhamento passa para essa data. A função consulta as
+fontes ativas no intervalo escolhido por fonte, de 2, 4, 6 ou 10 minutos.
+
+- **Aguardar revisão no painel** mostra a quantidade de novas refeições em
+  Integrações e no mapeamento da fonte. O gestor abre a prévia e confirma.
+- **Incluir e avisar** adiciona novos registros usando a dieta da coluna ou
+  o padrão aprovado. Em caso de conflito com nome ou leito já presente
+  na mesma refeição, a inclusão fica para revisão. A sincronização automática
+  preserva registros existentes, inclusive entregas concluídas.
+
+A notificação chega somente a perfis da copeiragem com censo habilitado,
+vinculados à unidade e com o **Setor** igual ao da fonte em **Usuários**.
+O horário usa o fuso da empresa e a escala registrada. Para as escalas
+alternadas, configure a **Referência de plantão A/B** do painel. Contas sem
+horário ou escala determinável ficam fora do envio. A jornada 5×2 respeita
+os dias úteis. O aviso se refere à refeição em andamento e usa prazo curto de
+entrega no FCM para evitar avisos após a troca de turno.
+
+Em produção, publique o painel, as funções `censoApi`, `monitorCensus`,
+`notifyCensus` e `registerPushDevice`, e as regras do Realtime Database.
+A função agendada requer o Cloud Scheduler e o plano Blaze. O Android
+atualizado abre o censo ao tocar no aviso.

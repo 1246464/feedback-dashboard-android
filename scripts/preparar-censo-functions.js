@@ -8,6 +8,7 @@ const destination = path.join(project, "functions", "generated-censo");
 const sources = [
   "scripts/lib/censo-fontes.js",
   "scripts/lib/censo-mapeamento.js",
+  "scripts/lib/censo-monitor.js",
   "scripts/lib/censo-painel.js",
   "scripts/lib/censo-planilha.js",
   "scripts/lib/censo-preview-store.js",

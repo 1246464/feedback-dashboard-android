@@ -4,7 +4,8 @@ const { initializeApp, cert } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getDatabaseWithUrl } = require("firebase-admin/database");
 const access = require("../../site-menugestor/access-policy");
-const { normalize, DEFAULT_ALIASES, MEALS, reconcileCensus } = require("./censo-planilha");
+const { normalize, DEFAULT_ALIASES, MEALS, reconcileCensus, suspendedDiet } = require("./censo-planilha");
+const { classifyAdditions, addToCensus } = require("./censo-monitor");
 const { readSourceRows, googleSheetTabs, publicGoogleSheetRows, publicGoogleSheetTabs } = require("./censo-fontes");
 const { isFileSource, uploadedRows, MAX_REQUEST } = require("./censo-upload");
 const { firebasePreviewStore } = require("./censo-preview-store");
@@ -18,6 +19,8 @@ const demoRows = [
 ];
 const demoUnits = { matriz: { nome: "Matriz" }, centro: { nome: "Unidade Centro" } };
 const previewTTL = 10 * 60 * 1000;
+const monitorIntervals = [2, 4, 6, 10];
+const monitorTick = 120_000;
 const emailAddress = /^[^\s@<>(),;:\\]+@[^\s@<>(),;:\\]+\.[^\s@<>(),;:\\]+$/;
 
 function fail(message, status = 400) {
@@ -80,37 +83,76 @@ function sourceFields(body, demo) {
   return { ...source, range };
 }
 
-function mappedRows(rows, source, body, scope, company, now) {
+function mappedRows(rows, source, body, scope, company, now, allowEmpty = false) {
   const headers = headersFor(rows, source.headerRow);
   if (JSON.stringify(headers) !== JSON.stringify(source.headers)) fail("O cabeçalho mudou. Teste a fonte novamente em Integrações.", 409);
   const { unidadeId, setorNome, pessoaTipo, data } = scope;
   const used = new Set();
-  const columns = Object.fromEntries(Object.keys(DEFAULT_ALIASES).map((field) => {
+  const columnIndexes = Object.fromEntries(Object.keys(DEFAULT_ALIASES).map((field) => {
     const column = body.columns?.[field];
-    if (column === "" || column == null) return [field, []];
-    if (!Number.isInteger(column) || !headers[column] || used.has(column)) fail("Escolha uma coluna diferente para cada campo.");
+    if (column === "" || column == null) return [field, -1];
+    if (!Number.isInteger(column) || column < 0 || column >= headers.length || used.has(column)) fail("Escolha uma coluna diferente para cada campo.");
     used.add(column);
-    return [field, [headers[column]]];
+    return [field, column];
   }));
+  const dietMode = body.dietMode || "coluna";
+  if (!["coluna", "padrao", "manual"].includes(dietMode)) fail("Escolha como informar a dieta.");
+  const defaultDiet = dietMode === "padrao" ? text(body.defaultDiet, 80, "a dieta padrão") : "";
+  if (dietMode !== "coluna") columnIndexes.dieta = -1;
+  const monitor = body.monitor || "desligado";
+  if (!["desligado", "revisao", "automatico"].includes(monitor) ||
+      (monitor !== "desligado" && source.tipo !== "google_sheets") ||
+      (monitor === "automatico" && dietMode === "manual")) fail("Escolha um monitoramento compatível com a fonte e a dieta.");
+  const monitorMinutes = Number(body.monitorMinutes || 2);
+  if (!monitorIntervals.includes(monitorMinutes)) fail("Escolha um intervalo válido para o monitoramento.");
+  const endMarker = body.endMarker ? text(body.endMarker, 80, "o marcador de fim") : "";
+  const rowLimit = body.rowLimit ? Number(body.rowLimit) : 5000;
+  if (!Number.isInteger(rowLimit) || rowLimit <= source.headerRow || rowLimit > 5000) fail("Confira a última linha que deve ser lida.");
   const mealNames = MEALS.map(([label]) => label);
   const defaultMeals = Array.isArray(body.defaultMeals)
     ? mealNames.filter((name) => body.defaultMeals.includes(name)) : [];
-  if (!columns.nome.length || !columns.leito.length || !columns.dieta.length) fail("Mapeie nome, leito e dieta.");
-  const hasMealColumns = MEALS.some(([, key]) => columns[key].length);
+  if (columnIndexes.nome < 0 || columnIndexes.leito < 0 || (dietMode === "coluna" && columnIndexes.dieta < 0)) fail("Mapeie nome, leito e a origem da dieta.");
+  const hasMealColumns = MEALS.some(([, key]) => columnIndexes[key] >= 0);
   if (hasMealColumns === Boolean(defaultMeals.length)) fail("Escolha colunas de marcação ou refeições fixas para todas as pessoas.");
-  for (const row of rows.slice(source.headerRow)) {
-    if (normalize(row[body.columns.nome]) && (!normalize(row[body.columns.leito]) || !normalize(row[body.columns.dieta]))) {
+  const filtered = rows.slice(0, source.headerRow);
+  for (const row of rows.slice(source.headerRow, rowLimit)) {
+    if (endMarker && row.some((cell) => normalize(cell) === normalize(endMarker))) break;
+    const name = normalize(row[columnIndexes.nome]);
+    if (!name || name === normalize(headers[columnIndexes.nome])) continue;
+    if (!normalize(row[columnIndexes.leito]) || (dietMode === "coluna" && !normalize(row[columnIndexes.dieta]))) {
       fail("Há uma linha com nome e sem leito ou dieta. Confira o intervalo ou corrija a planilha.");
     }
+    filtered.push(row);
   }
-  const records = recordsForSource(rows, {
+  const records = recordsForSource(filtered, {
     ...source, nome: source.id, empresaId: company, unidadeId, unidadeNome: scope.unidadeNome,
-    setorId: scope.setorId, setorNome, pessoaTipo, columns, defaultMeals,
+    setorId: scope.setorId, setorNome, pessoaTipo, columnIndexes, defaultMeals,
+    defaultDiet: dietMode === "manual" ? "A confirmar" : defaultDiet,
     tipo: source.tipo === "demo" ? "google_sheets" : source.tipo, usarIdentidadeDaPessoa: true
   }, { date: data, syncTime: now });
-  if (!records.length) fail("Nenhuma refeição encontrada. Confira as marcações e o intervalo.");
+  if (!allowEmpty && !records.length) fail("Nenhuma refeição encontrada. Confira as marcações e o intervalo.");
   if (records.length > 1000) fail("Divida a fonte em intervalos menores, com até 1000 registros por prévia.");
-  return { records, mapping: { ...scope, columns: body.columns, defaultMeals } };
+  return { records, mapping: { ...scope, columns: body.columns, defaultMeals, dietMode, defaultDiet, endMarker, rowLimit, monitor, monitorMinutes } };
+}
+
+function personKey(record) {
+  return createHash("sha256").update(record.chaveOrigem.slice(0, -(record.refeicao.length + 1))).digest("hex").slice(0, 24);
+}
+
+function applyDiets(records, submitted, required) {
+  const overrides = submitted || {};
+  const keys = new Set(records.map(personKey));
+  if (typeof overrides !== "object" || Array.isArray(overrides) || Object.keys(overrides).some((key) => !keys.has(key))) {
+    fail("As dietas enviadas não correspondem à prévia. Gere-a novamente.");
+  }
+  return records.map((record) => {
+    const value = overrides[personKey(record)];
+    if (!required && value == null) return record;
+    const dieta = text(value, 80, "a dieta de cada pessoa");
+    const suspended = suspendedDiet(dieta);
+    return { ...record, dieta, status: suspended ? "SUSPENSO" : "PENDENTE",
+      observacaoOperacional: suspended ? "Dieta suspensa na revisão" : "" };
+  });
 }
 
 function sheetsAccounts(env, firebaseCredentials, load = (file) => JSON.parse(readFileSync(file, "utf8")), hostedAccounts) {
@@ -371,7 +413,16 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
       }));
       return { company: profile.empresaId, uid: user.uid, demo: false, units };
     },
-    async list(ctx) { return Object.values(await get(settings(ctx.company)) || {}); },
+    async list(ctx) {
+      const sources = Object.values(await get(settings(ctx.company)) || {});
+      return Promise.all(sources.map(async (source) => {
+        if (!runtimeApp || !["revisao", "automatico"].includes(source.mapping?.monitor)) return source;
+        const job = await get(db.ref(`censoMonitores/${source.id}`));
+        return { ...source, monitorInfo: job?.version === source.version
+          ? { checkedAt: job.checkedAt || 0, pending: job.pending || 0, failed: job.failed === true, ended: job.ended === true }
+          : null };
+      }));
+    },
     sheetsIdentity(ctx) { return sheets.identity(ctx.company); },
     async requestAccess(ctx, source, owner) {
       if (!emailConfig) fail("Configure o serviço de e-mail do MenuGestor para enviar o pedido de acesso.", 503);
@@ -388,7 +439,75 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
       }
     },
     async get(ctx, id) { return get(settings(ctx.company).child(id)); },
-    async set(ctx, source) { await settings(ctx.company).child(source.id).set(source); },
+    async set(ctx, source) {
+      if (!runtimeApp) return settings(ctx.company).child(source.id).set(source);
+      const { mapping } = source;
+      const enabled = source.status === "Pronta" && source.tipo === "google_sheets" && mapping?.columns &&
+        ["revisao", "automatico"].includes(mapping.monitor);
+      await db.ref().update({
+        [`integracoesCensoPainel/${ctx.company}/${source.id}`]: source,
+        [`censoMonitores/${source.id}`]: enabled ? {
+          company: ctx.company, version: source.version, interval: mapping.monitorMinutes || 2,
+          dueAt: Math.floor(Date.now() / monitorTick) * monitorTick + monitorTick
+        } : null
+      });
+    },
+    async checkMonitors(clock, onError) {
+      const due = await db.ref("censoMonitores").orderByChild("dueAt").startAt(1).endAt(Date.now()).limitToFirst(20).get();
+      await Promise.all(Object.entries(due.val() || {}).map(async ([id, scheduled]) => {
+        const job = db.ref(`censoMonitores/${id}`);
+        const time = Date.now();
+        const interval = monitorIntervals.includes(scheduled.interval) ? scheduled.interval : 2;
+        const nextDue = Math.floor(time / monitorTick) * monitorTick + interval * 60_000;
+        const claim = await job.transaction((value) => {
+          // RTDB may call the updater with null before it loads the server value.
+          if (value == null) return null;
+          if (value.version !== scheduled.version || value.dueAt <= 0 || value.dueAt > time) return undefined;
+          return { ...value, dueAt: nextDue };
+        });
+        if (!claim.committed || claim.snapshot.val()?.dueAt !== nextDue) return;
+        const finish = (changes) => job.transaction((value) => {
+          if (value == null) return null;
+          return value.version === scheduled.version ? { ...value, ...changes } : undefined;
+        });
+        try {
+          const ctx = { company: scheduled.company };
+          const source = await get(settings(ctx.company).child(id));
+          if (!source || source.version !== scheduled.version || source.status !== "Pronta") return;
+          const { mapping } = source;
+          const company = db.ref(`empresas/${ctx.company}`);
+          const [zone, unit] = await Promise.all([
+            get(company.child("configuracoes/operacao/fusoHorario")), get(company.child("unidades").child(mapping.unidadeId))
+          ]);
+          const { date, meal } = clock(time, zone);
+          if (mapping.data !== date || unit?.ativo === false || !unit) {
+            await finish({ dueAt: 0, ended: true });
+            return;
+          }
+          const { rows } = await readLinkedSheet(source, () => sheets.credentials(ctx.company, source.spreadsheetId), sheetsRequest);
+          const { records } = mappedRows(rows, source, mapping, mapping, ctx.company, time, true);
+          const currentSource = await get(settings(ctx.company).child(id).child("version"));
+          if (currentSource !== scheduled.version || clock(Date.now(), zone).date !== date) return;
+          const day = db.ref(`censosAlimentaresEmpresas/${ctx.company}/${date}`);
+          let pending;
+          if (mapping.monitor === "automatico") {
+            await day.get(); // Prime the transaction cache before using undefined to abort on an empty diff.
+            await day.transaction((current) => {
+              const next = addToCensus(current, records, time, meal || null);
+              pending = next.conflicts.length;
+              return next.result;
+            }, undefined, false);
+          } else {
+            const { additions, conflicts } = classifyAdditions(await get(day), records);
+            pending = additions.length + conflicts.length;
+          }
+          await finish({ checkedAt: time, pending: pending || 0, failed: false });
+        } catch {
+          await finish({ checkedAt: time, failed: true });
+          onError?.();
+        }
+      }));
+    },
     async readRows(source, ctx) {
       return readLinkedSheet(source, () => sheets.credentials(ctx.company, source.spreadsheetId), sheetsRequest);
     },
@@ -408,7 +527,14 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
       };
       if (runtimeApp) {
         const result = await db.ref(day).transaction((existing) => {
-          const next = reconcileForPublication(existing || {}, records, now, sourceIds, validateExisting);
+          const previous = existing || {};
+          const reviewed = ["revisao", "automatico"].includes(source.mapping?.monitor) && source.mapping.data === mapping.data;
+          const next = reconcileForPublication(previous, records, now, sourceIds, validateExisting);
+          if (reviewed) {
+            for (const record of records) {
+              if (!previous[record.id] && record.status === "PENDENTE") next[record.id].alertaCensoEm = now;
+            }
+          }
           // The legacy importer leaves absent audit fields as undefined, which RTDB rejects.
           return JSON.parse(JSON.stringify(next));
         }, undefined, false);
@@ -491,7 +617,7 @@ function createCensusApi(store, { allowedOrigin } = {}) {
       }
       if (req.method !== "POST") fail("Operação indisponível.", 405);
       if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"] || "")) fail("Envie o formulário em JSON.", 415);
-      const acceptsFile = ["test", "preview"].includes(action) || (persisted && action === "publish");
+      const acceptsFile = ["test", "preview", "publish"].includes(action);
       const body = await payload(req, acceptsFile ? MAX_REQUEST : 16_384);
       if (!body || typeof body !== "object" || Array.isArray(body)) fail("Confira os campos do formulário.");
       if (body.id != null && (typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id))) fail("Fonte inválida.");
@@ -599,7 +725,10 @@ function createCensusApi(store, { allowedOrigin } = {}) {
           if (!previews.has(cacheKey) && previews.size >= 50) fail("Há prévias em andamento. Tente em alguns minutos.", 503);
           previews.set(cacheKey, { ...preview, sourceId: source.id, version: source.version, records });
         }
-        const items = records.map(({ nomeExibicao, leito, dieta, refeicao, status }) => ({ nomeExibicao, leito, dieta, refeicao, status }));
+      const items = records.map((record) => {
+        const { nomeExibicao, leito, dieta, refeicao, status } = record;
+        return { nomeExibicao, leito, dieta, refeicao, status, pessoaKey: personKey(record) };
+      });
         return send(200, { token: preview.token, count: records.length, items, mapping,
           reenviarArquivo: Boolean(persisted && isFileSource(source.tipo)) });
       }
@@ -627,6 +756,7 @@ function createCensusApi(store, { allowedOrigin } = {}) {
             prepared = mappedRows((await readInput(source, ctx, body)).rows, source, mapping, mapping, ctx.company, now).records;
             if (recordsDigest(prepared) !== preview.digest) fail("Os dados da fonte mudaram. Gere uma nova prévia.", 409);
           }
+          prepared = applyDiets(prepared, body.diets, preview.mapping.dietMode === "manual");
           const records = await store.publish(ctx, { ...preview, source, records: prepared });
           completed = true;
           previews.delete(cacheKey);

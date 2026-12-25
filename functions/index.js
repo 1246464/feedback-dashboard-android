@@ -8,11 +8,12 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const logger = require("firebase-functions/logger");
 const { createAccountService, active, key, normalize } = require("./accounts");
 const { createNotificationService, shift } = require("./notifications");
+const { operationalClock } = require("./census-schedule");
 
 initializeApp();
 const db = getDatabase();
 const accounts = createAccountService(db, getAuth());
-const notifications = createNotificationService(db, getMessaging());
+const notifications = createNotificationService(db, getMessaging(), accounts);
 
 let censusHandler;
 exports.censoApi = onRequest({
@@ -118,6 +119,37 @@ exports.notifyMealRequest = onValueWritten(trigger("/solicitacoesRefeicaoEmpresa
       || record.status === event.data.before.val()?.status) return;
   await notifications.send(event, { kind: "refeicao", unit: record.unidadeId, status: record.status,
     title: "Solicitação de refeição", body: "Há uma atualização operacional no MenuGestor." });
+});
+
+exports.monitorCensus = onSchedule({
+  schedule: "every 2 minutes", region: "us-central1", maxInstances: 1, timeoutSeconds: 90,
+  secrets: ["CENSO_CONTAS_PLANILHAS_JSON"]
+}, async () => {
+  const { firebaseStore } = require("./generated-censo/scripts/lib/censo-painel");
+  const store = firebaseStore(process.env, { runtimeApp: getApp(), warn: (message) => logger.warn(message) });
+  await store.checkMonitors(operationalClock, () => logger.warn("Falha ao verificar uma fonte de censo."));
+});
+
+exports.notifyCensus = onValueCreated(trigger("/censosAlimentaresEmpresas/{empresaId}/{date}/{id}"), async (event) => {
+  const record = event.data.val();
+  const now = Date.now();
+  if (!record?.alertaCensoEm || now - record.alertaCensoEm > 300_000 || record.status !== "PENDENTE") return;
+  const { empresaId, date, id } = event.params;
+  const live = (await db.ref(`censosAlimentaresEmpresas/${empresaId}/${date}/${id}`).get()).val();
+  if (live?.status !== "PENDENTE") return;
+
+  const settings = db.ref(`empresas/${event.params.empresaId}/configuracoes`);
+  const [enabled, reference, zone] = await Promise.all([
+    settings.child("notificacoes/censoAtualizado").get(),
+    settings.child("plantaoReferencia").get(),
+    settings.child("operacao/fusoHorario").get()
+  ]);
+  if (enabled.val() === false) return;
+  await notifications.send(event, {
+    kind: "censo", unit: record.unidadeId, sector: record.setorId, duty: record.plantao,
+    date: event.params.date, meal: record.refeicao, reference: reference.val(), zone: zone.val(),
+    title: "Novo atendimento no censo", body: "Abra o censo alimentar para consultar a atualização."
+  });
 });
 
 exports.clearOldPushReceipts = onSchedule("every 24 hours", async () => {

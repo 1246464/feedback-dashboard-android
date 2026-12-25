@@ -1,0 +1,69 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { initializeApp, deleteApp } = require("firebase-admin/app");
+const { getDatabase } = require("firebase-admin/database");
+const { firebaseStore } = require("../scripts/lib/censo-painel");
+
+test("monitor encontra a inclusão, aguarda revisão ou publica sem substituir o atendimento anterior", async (t) => {
+  assert.equal(process.env.FIREBASE_DATABASE_EMULATOR_HOST, "127.0.0.1:9105");
+  const company = "teste_monitoramento";
+  const date = "2026-12-14";
+  const id = "a4eb76d1-098f-43aa-87db-eddf3728efbc";
+  const app = initializeApp({ projectId: "demo-menugestor-rules",
+    databaseURL: "https://demo-menugestor-rules-default-rtdb.firebaseio.com" }, "censo-monitor-teste");
+  const db = getDatabase(app);
+  t.after(async () => {
+    await db.ref().update({ [`empresas/${company}`]: null, [`censoMonitores/${id}`]: null,
+      [`integracoesCensoPainel/${company}`]: null, [`censosAlimentaresEmpresas/${company}`]: null });
+    await deleteApp(app);
+  });
+
+  let spreadsheet = "Leito,Pessoa\n201-1,Pessoa fictícia A";
+  const store = firebaseStore({}, { runtimeApp: app, sheetsRequest: async () => new Response(spreadsheet, {
+    headers: { "content-type": "text/csv" }
+  }) });
+  const ctx = { company };
+  const scope = { unidadeId: "u1", unidadeNome: "Matriz", setorId: "mat", setorNome: "Maternidade",
+    pessoaTipo: "PACIENTE", data: date };
+  const source = { id, tipo: "google_sheets", gid: 0, nome: "Alojamento teste", spreadsheetId: "ficticio",
+    status: "Pronta", version: "versao-1", headerRow: 1, headers: ["Leito", "Pessoa"],
+    mapping: { ...scope, columns: { leito: 0, nome: 1 }, defaultMeals: ["Almoço"],
+      dietMode: "padrao", defaultDiet: "Geral", endMarker: "Altas", monitor: "revisao" } };
+  const monitor = db.ref(`censoMonitores/${id}`);
+  const day = db.ref(`censosAlimentaresEmpresas/${company}/${date}`);
+  const clock = () => ({ date, meal: "Almoço" });
+  const poll = async () => {
+    await monitor.child("dueAt").set(Date.now() - 1);
+    await store.checkMonitors(clock, () => assert.fail("Falha na fonte fictícia"));
+  };
+
+  await db.ref(`empresas/${company}/unidades/u1`).set({ nome: "Matriz", ativo: true });
+  await store.set(ctx, source);
+  await poll();
+  const { classifyAdditions } = require("../scripts/lib/censo-monitor");
+  // Seed the previously approved meal using the same identity format as the importer.
+  const { recordsForSource } = require("../scripts/sincronizar-censo");
+  const [before] = recordsForSource([["Leito", "Pessoa"], ["201-1", "Pessoa fictícia A"]], {
+    ...source, ...scope, empresaId: company, nome: id, usarIdentidadeDaPessoa: true,
+    columnIndexes: { leito: 0, nome: 1, dieta: -1 }, defaultMeals: ["Almoço"], defaultDiet: "Geral"
+  }, { date });
+  await day.set({ [before.id]: { ...before, status: "SERVIDO", servidoEm: 100 } });
+  spreadsheet += "\n202-1,Pessoa fictícia B\nAltas,\n203-1,Pessoa que saiu";
+  await poll();
+  const endingReview = (await monitor.get()).val();
+  assert.equal(endingReview?.pending, 1, JSON.stringify(endingReview));
+  assert.equal(Object.keys((await day.get()).val()).length, 1);
+  source.version = "versao-2";
+  source.mapping.monitor = "automatico";
+  await store.set(ctx, source);
+  await poll();
+  const published = (await day.get()).val();
+  assert.equal(Object.keys(published).length, 2);
+  assert.equal(published[before.id].servidoEm, 100);
+  const [added] = classifyAdditions({ [before.id]: published[before.id] }, Object.values(published)).additions;
+  assert.equal(added.leito, "202-1");
+  assert.equal(added.dieta, "Geral");
+  assert.ok(added.alertaCensoEm);
+  await poll();
+  assert.deepEqual((await day.get()).val(), published);
+});
