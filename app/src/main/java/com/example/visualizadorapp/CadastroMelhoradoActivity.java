@@ -16,7 +16,7 @@ import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.ValidadorCPF;
 import com.example.visualizadorapp.utils.ValidadorTelefone;
 import com.example.visualizadorapp.utils.ValidadorHorario;
-import com.google.firebase.auth.FirebaseAuth;
+import com.example.visualizadorapp.utils.EmailVerification;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 
@@ -36,7 +36,6 @@ public class CadastroMelhoradoActivity extends AppCompatActivity {
     private Button btnFinalizarCadastro;
 
     // Firebase
-    private FirebaseAuth auth;
     private DatabaseReference database;
 
     @Override
@@ -45,7 +44,6 @@ public class CadastroMelhoradoActivity extends AppCompatActivity {
         setContentView(R.layout.activity_cadastro_melhorado);
 
         // Inicializar Firebase
-        auth = FirebaseAuth.getInstance();
         database = FirebaseDatabase.getInstance().getReference();
 
         // Ligar componentes
@@ -292,13 +290,18 @@ public class CadastroMelhoradoActivity extends AppCompatActivity {
                             String cargo, String setor, String plantao, String horario, String preferencia) {
         btnFinalizarCadastro.setText("Cadastrando...");
 
-        auth.createUserWithEmailAndPassword(email, senha).addOnCompleteListener(task -> {
-            if (task.isSuccessful()) {
-                String uid = auth.getCurrentUser().getUid();
+        EmailVerification.register(this, email, senha, user -> {
+            String uid = user.getUid();
+            database.child(FirebaseConstants.NODE_USUARIOS).child(uid).get().addOnSuccessListener(profile -> {
+                if (profile.exists()) {
+                    Toast.makeText(this, "Esta conta já está cadastrada. Entre com seu e-mail.", Toast.LENGTH_LONG).show();
+                    finish();
+                    return;
+                }
                 Map<String, Object> dados = new HashMap<>();
                 dados.put("uid", uid);
                 dados.put("nome", nome);
-                dados.put("email", email);
+                dados.put("email", user.getEmail());
                 dados.put("cpf", cpf);
                 dados.put("telefone", telefone);
                 dados.put("cargo", "USUARIO_COMUM");
@@ -332,11 +335,11 @@ public class CadastroMelhoradoActivity extends AppCompatActivity {
                             restaurarBotaoCadastro();
                             Toast.makeText(this, "Erro ao salvar: " + e.getMessage(), Toast.LENGTH_SHORT).show();
                         });
-            } else {
+            }).addOnFailureListener(error -> {
+                Toast.makeText(this, "Não foi possível verificar o cadastro. Tente novamente.", Toast.LENGTH_LONG).show();
                 restaurarBotaoCadastro();
-                Toast.makeText(this, "Erro: " + task.getException().getMessage(), Toast.LENGTH_LONG).show();
-            }
-        });
+            });
+        }, this::restaurarBotaoCadastro);
     }
 
     private String normalizarCodigoEmpresa(String codigo) {

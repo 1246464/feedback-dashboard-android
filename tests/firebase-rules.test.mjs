@@ -75,7 +75,7 @@ function request(overrides = {}) {
 }
 
 function db(uid, email, claims = {}) {
-  return env.authenticatedContext(uid, { email, ...claims }).database();
+  return env.authenticatedContext(uid, { email, email_verified: true, ...claims }).database();
 }
 
 async function seed() {

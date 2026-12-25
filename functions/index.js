@@ -26,7 +26,7 @@ exports.censoApi = onRequest({
   invoker: "public",
   secrets: ["CENSO_CONTAS_PLANILHAS_JSON"]
 }, (req, res) => {
-  const route = /^\/api\/censo-painel\/(sources|test|preview|publish)$/.exec(req.path);
+  const route = /^\/api\/censo-painel\/(sources|test|preview|publish|request-access)$/.exec(req.path);
   if (!route) return res.status(404).set("Cache-Control", "no-store").json({ message: "Rota do censo indisponível." });
   if (!censusHandler) {
     let phase = "carregar pacote";

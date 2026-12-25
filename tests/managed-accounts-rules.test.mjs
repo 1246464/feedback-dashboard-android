@@ -23,7 +23,7 @@ before(async () => {
 after(async () => environment?.cleanup());
 
 test("a exclusão definitiva, a fila privada e os registros de push são gerenciados pelo servidor", async () => {
-  const database = environment.authenticatedContext("manager").database();
+  const database = environment.authenticatedContext("manager", { email_verified: true }).database();
   await assertFails(update(ref(database, "usuarios/removed"), {
     ativo: true, excluido: false, email: "account@example.test", cargo: "GERENTE", tipo: "admin", funcionario: true
   }));

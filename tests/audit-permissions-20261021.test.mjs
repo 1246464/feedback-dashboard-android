@@ -25,7 +25,7 @@ beforeEach(async () => {
   }));
 });
 after(async () => { await env?.cleanup(); });
-const db = uid => env.authenticatedContext(uid,{email:'test@example.test'}).database();
+const db = uid => env.authenticatedContext(uid,{email:'test@example.test', email_verified:true}).database();
 test('CORRIGIDO etapa 1: cadastro com cargo Gerente misto é bloqueado', async () => {
   const d=db('newuser');
   await assertFails(set(ref(d,'usuarios/newuser'),profile({cargo:'Gerente',codigoCadastro:'JOIN'})));

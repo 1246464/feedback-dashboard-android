@@ -52,7 +52,7 @@ function controller() {
     const rest=source.slice(match.index); const next=/\n(?:async )?function /.exec(rest.slice(1));
     return next ? rest.slice(0,next.index+1) : rest;
   }).join('\n');
-  const timer=clock(), refs=new Map(), user={uid:'u1'};
+  const timer=clock(), refs=new Map(), user={uid:'u1', emailVerified:true};
   const snapshot=value=>({val:()=>value});
   const context={realtimeGeneration:0, stopRealtimeSubscription:null,settleRealtimeLoad:null,pendingRealtimeUpdate:null,realtimeEditorDirty:false,realtimeConnected:null,
     currentEmpresaId:'a', currentData:{sourceLabel:'real'}, dashboardFilters:{censo:{data:'2026-10-13'}}, headerSource:{textContent:''}, modal:false,

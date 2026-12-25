@@ -6,7 +6,7 @@ const http = require("node:http");
 const vm = require("node:vm");
 const { JSDOM } = require("jsdom");
 const { initializeApp, deleteApp } = require("firebase-admin/app");
-const { createCensusApi, demoStore, sheetsAccounts, readGoogleSheet, firebaseStore, censusDatabaseUrl } = require("../scripts/lib/censo-painel");
+const { createCensusApi, demoStore, sheetsAccounts, readGoogleSheet, firebaseStore, censusDatabaseUrl, sendAccessEmail } = require("../scripts/lib/censo-painel");
 const { fixture } = require("./realtime-browser-server.cjs");
 const { firebasePreviewStore } = require("../scripts/lib/censo-preview-store");
 
@@ -304,7 +304,7 @@ test("cadastra e relê duas abas públicas pelo gid sem conta de leitura", async
     }
     assert.equal(url.hostname, "doc-0g-1c-sheets.googleusercontent.com");
     if (!["0", "123"].includes(gid)) return new Response(null, { status: 400 });
-    return new Response(`Setor fictício\nLeito,Pessoa,ID,Dieta,Almoço\n101-1,"Pessoa, ${gid}",A1,${gid === "0" ? diet : "Pastosa"},X`, {
+    return new Response(`Setor fictício\nLeito,Pessoa,ID,"- DIETA -\nSNE / GTT",Almoço\n101-1,"Pessoa, ${gid}",A1,${gid === "0" ? diet : "Pastosa"},X`, {
       headers: { "content-type": "text/csv; charset=utf-8" }
     });
   } });
@@ -334,6 +334,42 @@ test("cadastra e relê duas abas públicas pelo gid sem conta de leitura", async
   assert.equal(secondPreview.body.items[0].dieta, "Pastosa");
   assert.equal((await create(456)).status, "Falha no teste");
   assert.equal((await create(789)).status, "Aguardando autorização");
+});
+
+test("solicita acesso somente para uma fonte pendente da própria empresa", async (t) => {
+  const store = demoStore();
+  const identify = store.identify;
+  store.identify = async () => ({ ...await identify(), demo: false });
+  store.readRows = async () => { throw Object.assign(new Error("Autorização pendente"), { status: 403 }); };
+  let delivery;
+  store.requestAccess = async (ctx, source, owner) => {
+    delivery = { company: ctx.company, id: source.spreadsheetId, owner };
+  };
+  const { send } = await start(t, store);
+  const { body: { source } } = await send("test", {
+    nome: "Fonte privada", tipo: "google_sheets", link: "https://docs.google.com/spreadsheets/d/ficticia_privada/edit?gid=0"
+  });
+  assert.equal((await send("request-access", { id: source.id, email: "errado" })).status, 400);
+  assert.equal((await send("request-access", { id: "aaaaaaaa-0000-4000-a000-000000000000", email: "dono@example.test" })).status, 409);
+  assert.equal(delivery, undefined);
+  assert.equal((await send("request-access", { id: source.id, email: "dono@example.test" })).status, 200);
+  assert.deepEqual(delivery, { company: "demo_empresa", id: "ficticia_privada", owner: "dono@example.test" });
+  assert.equal((await send("sources")).body.sources[0].status, "Aguardando autorização");
+});
+
+test("envio usa o destinatário indicado e só pede concessão de Leitor", async () => {
+  await sendAccessEmail({ from: "aviso@example.test", apiKey: "chave-ficticia" }, {
+    owner: "dono@example.test", reader: "conta@example.test", spreadsheetId: "ficticia", company: "demo", now: 1000
+  }, async (url, options) => {
+    assert.equal(url, "https://api.resend.com/emails");
+    assert.equal(options.redirect, "error");
+    assert.match(options.headers["idempotency-key"], /^censo-acesso-[a-f0-9]{64}$/);
+    const email = JSON.parse(options.body);
+    assert.deepEqual(email.to, ["dono@example.test"]);
+    assert.match(email.text, /compartilhe a planilha como Leitor com conta@example\.test/);
+    assert.doesNotMatch(options.body, /chave-ficticia/);
+    return new Response(null, { status: 200 });
+  });
 });
 
 test("recusa redirecionamento fora do download do Google e respostas que não são CSV", async (t) => {

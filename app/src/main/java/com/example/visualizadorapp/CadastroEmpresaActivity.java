@@ -12,8 +12,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.UnidadeCodeHelper;
-import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.auth.FirebaseAuthUserCollisionException;
+import com.example.visualizadorapp.utils.EmailVerification;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
@@ -30,7 +29,6 @@ public class CadastroEmpresaActivity extends AppCompatActivity {
     private TextView txtCodigoEmpresa;
     private Button btnCriarEmpresa;
 
-    private FirebaseAuth auth;
     private DatabaseReference database;
     private String codigoAtivacao;
 
@@ -39,7 +37,6 @@ public class CadastroEmpresaActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_cadastro_empresa);
 
-        auth = FirebaseAuth.getInstance();
         database = FirebaseDatabase.getInstance().getReference();
         codigoAtivacao = getIntent().getStringExtra("codigoAtivacao");
 
@@ -156,28 +153,10 @@ public class CadastroEmpresaActivity extends AppCompatActivity {
                                                  String senha, String plano, String valorPlano,
                                                  String cidade, String documento) {
         btnCriarEmpresa.setText("Entrando na empresa...");
-        auth.createUserWithEmailAndPassword(emailGestor, senha).addOnCompleteListener(task -> {
-            if (task.isSuccessful() && auth.getCurrentUser() != null) {
-                vincularGestorAEmpresaExistente(empresaId, auth.getCurrentUser().getUid(), nomeEmpresa, cnpj,
-                        telefoneEmpresa, nomeGestor, emailGestor, plano, valorPlano, cidade, documento);
-                return;
-            }
-            if (task.getException() instanceof FirebaseAuthUserCollisionException) {
-                auth.signInWithEmailAndPassword(emailGestor, senha).addOnCompleteListener(loginTask -> {
-                    if (!loginTask.isSuccessful() || auth.getCurrentUser() == null) {
-                        restaurarBotao();
-                        Toast.makeText(this, "Este e-mail já existe. Use a mesma senha cadastrada no site.", Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    vincularGestorAEmpresaExistente(empresaId, auth.getCurrentUser().getUid(), nomeEmpresa, cnpj,
-                            telefoneEmpresa, nomeGestor, emailGestor, plano, valorPlano, cidade, documento);
-                });
-                return;
-            }
-            restaurarBotao();
-            String erro = task.getException() != null ? task.getException().getMessage() : "Não foi possível entrar";
-            Toast.makeText(this, "Erro: " + erro, Toast.LENGTH_LONG).show();
-        });
+        EmailVerification.register(this, emailGestor, senha, user ->
+                vincularGestorAEmpresaExistente(empresaId, user.getUid(), nomeEmpresa, cnpj,
+                        telefoneEmpresa, nomeGestor, user.getEmail(), plano, valorPlano, cidade, documento),
+                this::restaurarBotao);
     }
 
     private void vincularGestorAEmpresaExistente(String empresaId, String uid, String nomeEmpresa, String cnpj,
@@ -268,60 +247,16 @@ public class CadastroEmpresaActivity extends AppCompatActivity {
                                     String plano, String valorPlano, String cidade, String documento) {
         btnCriarEmpresa.setText("Criando conta...");
 
-        auth.createUserWithEmailAndPassword(emailGestor, senha).addOnCompleteListener(task -> {
-            if (!task.isSuccessful()) {
-                if (task.getException() instanceof FirebaseAuthUserCollisionException) {
-                    entrarComContaExistente(nomeEmpresa, cnpj, telefoneEmpresa, nomeGestor, emailGestor, senha,
-                            plano, valorPlano, cidade, documento);
-                    return;
-                }
-                restaurarBotao();
-                String erro = task.getException() != null ? task.getException().getMessage() : "Não foi possível criar a conta";
-                Toast.makeText(this, "Erro: " + erro, Toast.LENGTH_LONG).show();
-                return;
-            }
-
-            if (auth.getCurrentUser() == null) {
-                restaurarBotao();
-                Toast.makeText(this, "Conta criada, mas não foi possível identificar o usuário", Toast.LENGTH_LONG).show();
-                return;
-            }
-
-            String uid = auth.getCurrentUser().getUid();
+        EmailVerification.register(this, emailGestor, senha, user -> {
             String empresaId = database.child("empresas").push().getKey();
             if (empresaId == null) {
                 restaurarBotao();
                 Toast.makeText(this, "Erro ao gerar empresa", Toast.LENGTH_SHORT).show();
                 return;
             }
-
-            salvarEmpresaEGestor(empresaId, uid, nomeEmpresa, cnpj, telefoneEmpresa, nomeGestor, emailGestor,
-                    plano, valorPlano, cidade, documento);
-        });
-    }
-
-    private void entrarComContaExistente(String nomeEmpresa, String cnpj, String telefoneEmpresa,
-                                         String nomeGestor, String emailGestor, String senha,
-                                         String plano, String valorPlano, String cidade, String documento) {
-        btnCriarEmpresa.setText("Entrando na conta...");
-        auth.signInWithEmailAndPassword(emailGestor, senha).addOnCompleteListener(loginTask -> {
-            if (!loginTask.isSuccessful() || auth.getCurrentUser() == null) {
-                restaurarBotao();
-                Toast.makeText(this, "Este e-mail já existe. Use a mesma senha cadastrada no site.", Toast.LENGTH_LONG).show();
-                return;
-            }
-
-            String uid = auth.getCurrentUser().getUid();
-            String empresaId = database.child("empresas").push().getKey();
-            if (empresaId == null) {
-                restaurarBotao();
-                Toast.makeText(this, "Erro ao gerar empresa", Toast.LENGTH_SHORT).show();
-                return;
-            }
-
-            salvarEmpresaEGestor(empresaId, uid, nomeEmpresa, cnpj, telefoneEmpresa, nomeGestor, emailGestor,
-                    plano, valorPlano, cidade, documento);
-        });
+            salvarEmpresaEGestor(empresaId, user.getUid(), nomeEmpresa, cnpj, telefoneEmpresa, nomeGestor,
+                    user.getEmail(), plano, valorPlano, cidade, documento);
+        }, this::restaurarBotao);
     }
 
     private void salvarEmpresaEGestor(String empresaId, String uid, String nomeEmpresa, String cnpj,

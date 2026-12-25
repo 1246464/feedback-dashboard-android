@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat;
 
 import com.example.visualizadorapp.model.Cargo;
 import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.EmailVerification;
 import com.example.visualizadorapp.utils.DestinoNotificacao;
 import com.example.visualizadorapp.utils.FcmSubscriptionManager;
 import com.example.visualizadorapp.utils.PushDeviceRegistration;
@@ -55,6 +56,11 @@ public class RedirecionadorActivity extends AppCompatActivity {
             return;
         }
 
+        EmailVerification.require(this, user, false, this::continuarAcesso,
+                () -> SessionManager.signOutAndOpenLogin(this));
+    }
+
+    private void continuarAcesso(FirebaseUser user) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATION_PERMISSION);

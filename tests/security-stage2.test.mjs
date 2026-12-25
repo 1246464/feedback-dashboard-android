@@ -5,7 +5,7 @@ import {ref, set, get, update, remove, query, orderByChild, equalTo} from 'fireb
 import policy from '../site-menugestor/access-policy.js';
 let env;
 const profile = extra => ({empresaId:'a',ativo:true,excluido:false,tipo:'usuario',cargo:'ESTOQUISTA',funcionario:true,unidadeId:'u1',email:'test@example.test',...extra});
-const db = uid => env.authenticatedContext(uid,{email:'test@example.test'}).database();
+const db = uid => env.authenticatedContext(uid,{email:'test@example.test', email_verified:true}).database();
 before(async()=>{
   if(process.env.FIREBASE_DATABASE_EMULATOR_HOST!=='127.0.0.1:9105') throw Error('Local emulator required');
   env=await initializeTestEnvironment({projectId:'demo-menugestor-rules',database:{host:'127.0.0.1',port:9105,rules:fs.readFileSync('database.rules.json','utf8')}});

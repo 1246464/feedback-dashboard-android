@@ -1663,6 +1663,18 @@ function entity(name, subtitle, avatarText) {
 }
 
 function render({automatic = false} = {}) {
+  const user = currentAuthUser();
+  if (user && !user.emailVerified && getQueryParam("demo") !== "1") {
+    updateHeader();
+    root.innerHTML = `<section class="card">
+      <h1>Confirme seu e-mail</h1>
+      <p>Envie um link para <strong>${escapeHtml(user.email || "")}</strong>. Depois de abrir o link, confirme aqui para entrar.</p>
+      <button type="button" class="primary-button" data-email-verification="send">Enviar ou reenviar link</button>
+      <button type="button" class="secondary-button" data-email-verification="check">Já confirmei</button>
+      <p role="status" data-email-verification-message></p>
+    </section>`;
+    return;
+  }
   if (!automatic) {
     realtimeEditorDirty = false;
     if (pendingRealtimeUpdate && !document.querySelector("[data-operational-modal], [data-employee-modal]")) {
@@ -5602,6 +5614,7 @@ function flushRealtimeUpdate() {
 
 async function loadFirebaseData(userAuth) {
   stopRealtimeData();
+  if (!userAuth?.emailVerified) return;
   const generation = realtimeGeneration;
   const isCurrent = () => generation === realtimeGeneration && firebase.auth().currentUser?.uid === userAuth.uid;
   let empresaId;
@@ -7991,6 +8004,33 @@ sideNav.addEventListener("click", (event) => {
 });
 
 document.addEventListener("click", async (event) => {
+  const verificationButton = event.target.closest("[data-email-verification]");
+  if (verificationButton) {
+    const user = currentAuthUser();
+    if (!user) return;
+    const feedback = root.querySelector("[data-email-verification-message]");
+    verificationButton.disabled = true;
+    try {
+      if (verificationButton.dataset.emailVerification === "send") {
+        await user.sendEmailVerification();
+        feedback.textContent = "Link enviado. Confira sua caixa de entrada e o spam.";
+      } else {
+        await user.reload();
+        if (currentAuthUser()?.uid !== user.uid) return;
+        if (!currentAuthUser().emailVerified) {
+          feedback.textContent = "O e-mail ainda consta como pendente. Abra o link e tente novamente.";
+          return;
+        }
+        await currentAuthUser().getIdToken(true);
+        window.location.reload();
+      }
+    } catch {
+      feedback.textContent = "Não foi possível concluir agora. Aguarde um instante e tente novamente.";
+    } finally {
+      verificationButton.disabled = false;
+    }
+    return;
+  }
   const settingsTabButton = event.target.closest("[data-settings-tab]");
   if (settingsTabButton) {
     settingsTab = settingsTabButton.dataset.settingsTab || "empresa";
@@ -8575,6 +8615,12 @@ initFirebase()
         window.clearTimeout(sessionTimeoutHandle);
         currentData = { ...buildDemoData(), sourceLabel: "Demo sem login" };
         currentEmpresaId = "demo_empresa";
+        render();
+        return;
+      }
+      if (!userAuth.emailVerified) {
+        currentEmpresaId = "";
+        currentData = buildEmptyCompanyData({ sourceLabel: "Confirmação de e-mail pendente" });
         render();
         return;
       }
