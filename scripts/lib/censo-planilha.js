@@ -13,13 +13,7 @@ const DEFAULT_ALIASES = {
   ceia: ["ceia"]
 };
 
-const MEALS = [
-  ["Café da manhã", "cafe", "07:00"],
-  ["Almoço", "almoco", "11:30"],
-  ["Lanche", "lanche", "15:00"],
-  ["Jantar", "jantar", "18:00"],
-  ["Ceia", "ceia", "21:00"]
-];
+const { meals: MEALS } = require("../../functions/census-clock");
 
 function normalize(value) {
   return String(value ?? "")
@@ -119,8 +113,10 @@ function buildCensusRecords(values, source, options = {}) {
 
     const legacyIdentity = !source.tipo || (source.tipo === "google_sheets" && !source.usarIdentidadeDaPessoa);
     const identity = sourceId || (legacyIdentity ? bed || offset + headerRow + 2 : `pessoa:${normalize(name)}:${normalize(bed)}`);
+    const person = `${source.nome || source.setorId}:${identity}`;
+    options.onPerson?.(person);
     meals.forEach(([meal, , defaultTime]) => {
-      const sourceKey = `${source.nome || source.setorId}:${identity}:${meal}`;
+      const sourceKey = `${person}:${meal}`;
       const id = stableId([source.empresaId, source.unidadeId, date, sourceKey]);
       records.push({
         id,

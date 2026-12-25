@@ -1,25 +1,7 @@
 const { normalize } = require("./accounts");
+const { operationalClock } = require("./census-clock");
 
 const dayMs = 86_400_000;
-const windows = [
-  [360, 540, "Café da manhã"], [540, 840, "Almoço"], [840, 1020, "Lanche"],
-  [1020, 1200, "Jantar"], [1200, 1440, "Ceia"]
-];
-
-function operationalClock(time, zone = "America/Sao_Paulo") {
-  let formatter;
-  const style = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
-  try {
-    formatter = new Intl.DateTimeFormat("en-CA", { ...style, timeZone: zone || "America/Sao_Paulo" });
-  } catch {
-    formatter = new Intl.DateTimeFormat("en-CA", { ...style, timeZone: "America/Sao_Paulo" });
-  }
-  const parts = Object.fromEntries(formatter.formatToParts(time).map(({ type, value }) => [type, value]));
-  const minute = Number(parts.hour) * 60 + Number(parts.minute);
-  const meal = windows.find(([start, end]) => minute >= start && minute < end);
-  return { date: [parts.year, parts.month, parts.day].join("-"), minute, meal: meal?.[2], mealEnd: meal?.[1] };
-}
-
 function workHours(value) {
   const match = /^(\d{1,2})(?::(\d{2}))?\s*[-–]\s*(\d{1,2})(?::(\d{2}))?$/.exec(String(value ?? "").trim());
   if (!match) return null;

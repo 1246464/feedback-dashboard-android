@@ -392,3 +392,25 @@ Em produção, publique o painel, as funções `censoApi`, `monitorCensus`,
 `notifyCensus` e `registerPushDevice`, e as regras do Realtime Database.
 A função agendada requer o Cloud Scheduler e o plano Blaze. O Android
 atualizado abre o censo ao tocar no aviso.
+
+### Fila por refeição e histórico no Android
+
+A tela abre na refeição em atendimento. Os blocos recolhíveis aparecem na
+ordem Emergência, Internação e Maternidade. Outros setores aparecem depois.
+Dentro do setor, os quartos e leitos são ordenados do menor para o maior,
+incluindo sufixos numéricos como 101-2 e 101-10.
+
+| Refeição | Abertura da fila | Horário previsto |
+| --- | --- | --- |
+| Café da manhã | 06:00 | 09:00 |
+| Almoço | 11:00 | 12:00 |
+| Lanche | 15:00 | 15:00 |
+| Jantar | 18:00 | 19:00 |
+| Ceia | 21:00 | 21:00 |
+
+A fila e os avisos usam o fuso da empresa. A inclusão detectada pelo
+monitoramento ou pela prévia do dia gera apenas refeições cujo horário previsto
+ainda não passou. Quem sai da lista em uma leitura válida deixa a fila atual e
+as próximas, com a situação **Saiu do censo**. As refeições já servidas mantêm
+seus dados. No modo revisão, o gestor confirma as mudanças na nova prévia.
+Use **Histórico** para escolher a data e filtrar por refeição.

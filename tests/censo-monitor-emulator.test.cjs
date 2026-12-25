@@ -31,7 +31,8 @@ test("monitor encontra a inclusão, aguarda revisão ou publica sem substituir o
       dietMode: "padrao", defaultDiet: "Geral", endMarker: "Altas", monitor: "revisao" } };
   const monitor = db.ref(`censoMonitores/${id}`);
   const day = db.ref(`censosAlimentaresEmpresas/${company}/${date}`);
-  const clock = () => ({ date, meal: "Almoço" });
+  let observed = { date, meal: "Almoço", minute: 700 };
+  const clock = () => observed;
   const poll = async () => {
     await monitor.child("dueAt").set(Date.now() - 1);
     await store.checkMonitors(clock, () => assert.fail("Falha na fonte fictícia"));
@@ -66,4 +67,18 @@ test("monitor encontra a inclusão, aguarda revisão ou publica sem substituir o
   assert.ok(added.alertaCensoEm);
   await poll();
   assert.deepEqual((await day.get()).val(), published);
+
+  const later = recordsForSource([["Leito", "Pessoa"], ["202-1", "Pessoa fictícia B"]], {
+    ...source, ...scope, empresaId: company, nome: id, usarIdentidadeDaPessoa: true,
+    columnIndexes: { leito: 0, nome: 1, dieta: -1 }, defaultMeals: ["Lanche", "Jantar"], defaultDiet: "Geral"
+  }, { date });
+  for (const record of later) await day.child(record.id).set(record);
+  spreadsheet = "Leito,Pessoa\n201-1,Pessoa fictícia A";
+  observed = { date, meal: "Lanche", minute: 900 };
+  await poll();
+  const afterDeparture = (await day.get()).val();
+  assert.equal(afterDeparture[before.id].status, "SERVIDO");
+  assert.equal(afterDeparture[before.id].servidoEm, 100);
+  assert.deepEqual(afterDeparture[added.id], added);
+  for (const record of later) assert.equal(afterDeparture[record.id].status, "SAIU_CENSO");
 });

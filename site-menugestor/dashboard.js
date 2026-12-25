@@ -3552,6 +3552,7 @@ const censusStatuses = {
   SUSPENSO: "Suspenso",
   CANCELADO: "Cancelado",
   ALTA: "Alta",
+  SAIU_CENSO: "Saiu do censo",
   TRANSFERIDO: "Transferido"
 };
 

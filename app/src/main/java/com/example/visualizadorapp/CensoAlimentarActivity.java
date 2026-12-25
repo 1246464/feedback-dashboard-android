@@ -1,9 +1,12 @@
 package com.example.visualizadorapp;
 
 import android.app.AlertDialog;
+import android.app.DatePickerDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
@@ -35,7 +38,12 @@ import com.google.firebase.database.ValueEventListener;
 import java.text.Normalizer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Calendar;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.LinkedHashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -59,11 +67,25 @@ public class CensoAlimentarActivity extends AppCompatActivity {
     private String unidadeId;
     private String unidadeNome;
     private String plantao;
-    private String selectedMeal = "Todas";
+    private String currentMeal = "";
+    private String historyMeal = "Todas";
+    private LocalDate historyDate;
+    private ZoneId timeZone = ZoneId.of("America/Sao_Paulo");
+    private boolean clockReady;
+    private boolean history;
+    private final Handler clockHandler = new Handler(Looper.getMainLooper());
+    private final Set<String> expandedSectors = new HashSet<>();
+    private final Runnable clockTick = new Runnable() {
+        @Override public void run() {
+            refreshClock();
+            clockHandler.postDelayed(this, 60_000 - System.currentTimeMillis() % 60_000);
+        }
+    };
     private boolean canAttend;
     private boolean canSeeExtras;
     private boolean allExtraShifts;
     private String censusDate;
+    private int loadGeneration;
     private String censusLoadError;
 
     private TextView context;
@@ -73,6 +95,9 @@ public class CensoAlimentarActivity extends AppCompatActivity {
     private TextView empty;
     private ProgressBar progress;
     private Spinner mealSpinner;
+    private Button historyButton;
+    private Button historyDateButton;
+    private TextView mealTitle;
     private LinearLayout list;
     private LinearLayout extrasList;
 
@@ -89,6 +114,13 @@ public class CensoAlimentarActivity extends AppCompatActivity {
         root = FirebaseConstants.getDatabase().getReference();
         bindViews();
         configureMealFilter();
+        historyButton.setOnClickListener(v -> {
+            if (!clockReady) return;
+            history = !history;
+            if (historyDate == null) historyDate = LocalDate.now(timeZone);
+            openDate(history ? historyDate : LocalDate.now(timeZone));
+        });
+        historyDateButton.setOnClickListener(v -> chooseHistoryDate());
         findViewById(R.id.btnCensusBack).setOnClickListener(v -> finish());
         loadUser();
     }
@@ -101,6 +133,9 @@ public class CensoAlimentarActivity extends AppCompatActivity {
         empty = findViewById(R.id.txtCensusEmpty);
         progress = findViewById(R.id.progressCensus);
         mealSpinner = findViewById(R.id.spinnerCensusMeal);
+        historyButton = findViewById(R.id.btnCensusHistory);
+        historyDateButton = findViewById(R.id.btnCensusHistoryDate);
+        mealTitle = findViewById(R.id.txtCensusMeal);
         list = findViewById(R.id.censusList);
         extrasList = findViewById(R.id.censusExtrasList);
     }
@@ -109,16 +144,63 @@ public class CensoAlimentarActivity extends AppCompatActivity {
         List<String> options = CensoHorarioUtil.opcoesRefeicao();
         mealSpinner.setAdapter(new ArrayAdapter<>(this,
                 android.R.layout.simple_spinner_dropdown_item, options));
-        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        mealSpinner.setSelection(CensoHorarioUtil.indiceRefeicaoAtual(hour));
-        selectedMeal = CensoHorarioUtil.refeicaoAtual(hour);
         mealSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                selectedMeal = String.valueOf(parent.getItemAtPosition(position));
+                historyMeal = String.valueOf(parent.getItemAtPosition(position));
                 render();
             }
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        clockTick.run();
+    }
+
+    @Override protected void onStop() {
+        clockHandler.removeCallbacks(clockTick);
+        super.onStop();
+    }
+
+    private void refreshClock() {
+        if (!clockReady) return;
+        ZonedDateTime now = ZonedDateTime.now(timeZone);
+        String meal = CensoHorarioUtil.refeicaoNoMinuto(now.getHour() * 60 + now.getMinute());
+        boolean changed = !meal.equals(currentMeal);
+        currentMeal = meal;
+        if (!history && !now.toLocalDate().toString().equals(censusDate)) openDate(now.toLocalDate());
+        else if (changed) render();
+    }
+
+    private void chooseHistoryDate() {
+        if (!history || historyDate == null) return;
+        LocalDate today = LocalDate.now(timeZone);
+        DatePickerDialog picker = new DatePickerDialog(this, (view, year, month, day) -> {
+            LocalDate date = LocalDate.of(year, month + 1, day);
+            if (!date.isAfter(today)) {
+                historyDate = date;
+                openDate(date);
+            }
+        }, historyDate.getYear(), historyDate.getMonthValue() - 1, historyDate.getDayOfMonth());
+        picker.getDatePicker().setMaxDate(today.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli());
+        picker.show();
+    }
+
+    private void openDate(LocalDate date) {
+        stopListening();
+        records.clear();
+        extras.clear();
+        expandedSectors.clear();
+        censusLoadError = null;
+        censusDate = date.toString();
+        context.setText(unidadeNome + " · " + plantao + " · " + formatDate(censusDate));
+        dateRef = root.child(FirebaseConstants.NODE_CENSOS_ALIMENTARES_EMPRESAS)
+                .child(empresaId).child(censusDate);
+        progress.setVisibility(View.VISIBLE);
+        render();
+        listenCensus();
+        if (!history && canSeeExtras) listenExtras();
     }
 
     private void loadUser() {
@@ -159,12 +241,19 @@ public class CensoAlimentarActivity extends AppCompatActivity {
                             showFatal("Vincule a conta a uma empresa e unidade para abrir o censo.");
                             return;
                         }
-                        censusDate = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
-                        context.setText(unidadeNome + " · " + plantao + " · " + formatDate(censusDate));
-                        dateRef = root.child(FirebaseConstants.NODE_CENSOS_ALIMENTARES_EMPRESAS)
-                                .child(empresaId).child(censusDate);
-                        listenCensus();
-                        if (canSeeExtras) listenExtras();
+                        root.child("empresas").child(empresaId).child("configuracoes/operacao/fusoHorario")
+                                .get().addOnCompleteListener(CensoAlimentarActivity.this, task -> {
+                                    if (isFinishing() || isDestroyed()) return;
+                                    if (task.isSuccessful()) {
+                                        String zone = task.getResult().getValue(String.class);
+                                        if (zone != null) {
+                                            try { timeZone = ZoneId.of(zone); }
+                                            catch (java.time.DateTimeException ignored) { /* Keep the operational default. */ }
+                                        }
+                                    }
+                                    clockReady = true;
+                                    refreshClock();
+                                });
                     }
 
                     @Override public void onCancelled(@NonNull DatabaseError error) {
@@ -174,9 +263,11 @@ public class CensoAlimentarActivity extends AppCompatActivity {
     }
 
     private void listenCensus() {
+        int generation = loadGeneration;
         censusQuery = dateRef.orderByChild("unidadeId").equalTo(unidadeId);
         censusListener = censusQuery.addValueEventListener(new ValueEventListener() {
             @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
+                if (generation != loadGeneration) return;
                 records.clear();
                 censusLoadError = null;
                 for (DataSnapshot child : snapshot.getChildren()) records.add(child);
@@ -185,6 +276,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
             }
 
             @Override public void onCancelled(@NonNull DatabaseError error) {
+                if (generation != loadGeneration) return;
                 records.clear();
                 censusLoadError = "O censo desta unidade está indisponível ou sem permissão.";
                 progress.setVisibility(View.GONE);
@@ -194,10 +286,12 @@ public class CensoAlimentarActivity extends AppCompatActivity {
     }
 
     private void listenExtras() {
+        int generation = loadGeneration;
         extrasQuery = root.child(FirebaseConstants.NODE_SOLICITACOES_REFEICAO_EMPRESAS)
                 .child(empresaId).orderByChild("unidadeId").equalTo(unidadeId);
         extrasListener = extrasQuery.addValueEventListener(new ValueEventListener() {
             @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
+                if (generation != loadGeneration) return;
                 extras.clear();
                 for (DataSnapshot request : snapshot.getChildren()) {
                     if (CensoHorarioUtil.extraDisponivel(censusDate, text(request, "dataServico"),
@@ -209,21 +303,30 @@ public class CensoAlimentarActivity extends AppCompatActivity {
             }
 
             @Override public void onCancelled(@NonNull DatabaseError error) {
+                if (generation != loadGeneration) return;
                 extras.clear();
                 render();
             }
         });
     }
 
-    @Override protected void onDestroy() {
+    private void stopListening() {
+        loadGeneration++;
         if (censusListener != null) censusQuery.removeEventListener(censusListener);
         if (extrasListener != null) extrasQuery.removeEventListener(extrasListener);
+        censusListener = null;
+        extrasListener = null;
+    }
+
+    @Override protected void onDestroy() {
+        stopListening();
         super.onDestroy();
     }
 
     private int renderExtras() {
         extrasList.removeAllViews();
         int count = 0;
+        if (history || currentMeal.isEmpty()) return count;
         for (DataSnapshot request : extras) {
             if (!mealMatches(request)) continue;
             if (count++ == 0) {
@@ -261,33 +364,108 @@ public class CensoAlimentarActivity extends AppCompatActivity {
     }
 
     private void render() {
-        if (list == null) return;
+        if (list == null || !clockReady) return;
         list.removeAllViews();
+        historyButton.setText(history ? "Voltar à fila" : "Histórico");
+        historyDateButton.setVisibility(history ? View.VISIBLE : View.GONE);
+        mealSpinner.setVisibility(history ? View.VISIBLE : View.GONE);
+        historyDateButton.setText("Data: " + formatDate(censusDate));
+        mealTitle.setText(history ? "Histórico de refeições" : currentMeal.isEmpty()
+                ? "Próxima refeição: Café da manhã · 09:00"
+                : currentMeal + " · " + CensoHorarioUtil.horarioPrevisto(currentMeal));
+
+        Map<String, List<DataSnapshot>> sectors = new LinkedHashMap<>();
+        List<DataSnapshot> ordered = new ArrayList<>(records);
+        ordered.sort((left, right) -> {
+            int sector = CensoHorarioUtil.compararSetores(sectorName(left), sectorName(right));
+            if (sector != 0) return sector;
+            int bed = CensoHorarioUtil.compararLeitos(text(left, "leito"), text(right, "leito"));
+            return bed == 0 ? text(left, "nomeExibicao").compareToIgnoreCase(text(right, "nomeExibicao")) : bed;
+        });
+        Set<String> queued = new HashSet<>();
         int visible = 0;
         int pendingCount = 0;
         int servedCount = 0;
-        for (DataSnapshot record : records) {
+        boolean isToday = LocalDate.now(timeZone).toString().equals(censusDate);
+        for (DataSnapshot record : ordered) {
             if (!mealMatches(record)) continue;
-            visible++;
             String status = text(record, "status");
-            if ("PENDENTE".equals(status)) pendingCount++;
+            boolean waiting = "PENDENTE".equals(status);
             if ("SERVIDO".equals(status)) servedCount++;
-            list.addView(buildCard(record));
+            if (history) {
+                if (isToday && waiting && !CensoHorarioUtil.refeicaoAnterior(text(record, "refeicao"), currentMeal)) continue;
+            } else {
+                if (!waiting) continue;
+                String key = normalize(sectorName(record)) + "|" + normalize(text(record, "leito")) + "|"
+                        + normalize(text(record, "nomeExibicao")) + "|" + text(record, "pessoaTipo");
+                if (!queued.add(key)) continue;
+            }
+            if (waiting) pendingCount++;
+            visible++;
+            sectors.computeIfAbsent(normalize(sectorName(record)), ignored -> new ArrayList<>()).add(record);
         }
-        total.setText(visible + "\nno censo");
+        for (List<DataSnapshot> group : sectors.values()) {
+            list.addView(buildSector(sectorName(group.get(0)), group));
+        }
+        total.setText(visible + (history ? "\nregistros" : "\nna fila"));
         pending.setText(pendingCount + "\npendentes");
         served.setText(servedCount + "\nservidos");
         int extrasVisible = renderExtras();
         empty.setVisibility(visible == 0 && extrasVisible == 0 && progress.getVisibility() != View.VISIBLE
                 ? View.VISIBLE : View.GONE);
-        empty.setText(censusLoadError != null ? censusLoadError : records.isEmpty()
-                ? "O censo de hoje ainda não foi sincronizado para esta unidade."
-                : "Nenhuma pessoa encontrada em " + selectedMeal.toLowerCase(Locale.ROOT) + ".");
+        empty.setText(censusLoadError != null ? censusLoadError : history
+                ? "Nenhum atendimento encontrado para esta data e refeição."
+                : "Nenhum atendimento pendente na refeição em andamento.");
     }
 
     private boolean mealMatches(DataSnapshot record) {
-        return "Todas".equals(selectedMeal)
-                || normalize(selectedMeal).equals(normalize(text(record, "refeicao")));
+        String selected = history ? historyMeal : currentMeal;
+        return !selected.isEmpty() && ("Todas".equals(selected)
+                || normalize(selected).equals(normalize(text(record, "refeicao"))));
+    }
+
+    private String sectorName(DataSnapshot record) {
+        return first(text(record, "setorNome"), "Setor não informado");
+    }
+
+    private View buildSector(String sector, List<DataSnapshot> entries) {
+        LinearLayout block = new LinearLayout(this);
+        block.setOrientation(LinearLayout.VERTICAL);
+        Button heading = actionButton("", false);
+        heading.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        LinearLayout content = new LinearLayout(this);
+        content.setPadding(dp(10), dp(6), 0, 0);
+        content.setOrientation(LinearLayout.VERTICAL);
+        String key = (history ? "hist:" : "fila:") + sector;
+        Runnable update = () -> {
+            boolean open = expandedSectors.contains(key);
+            content.setVisibility(open ? View.VISIBLE : View.GONE);
+            heading.setText((open ? "▾  " : "▸  ") + sector + " (" + entries.size() + ")");
+            if (open && content.getChildCount() == 0) fillSector(content, entries);
+        };
+        heading.setOnClickListener(view -> {
+            if (!expandedSectors.add(key)) expandedSectors.remove(key);
+            update.run();
+        });
+        block.addView(heading);
+        block.addView(content);
+        update.run();
+        return block;
+    }
+
+    private void fillSector(LinearLayout content, List<DataSnapshot> entries) {
+        String room = null;
+        for (DataSnapshot record : entries) {
+            String nextRoom = CensoHorarioUtil.quartoDoLeito(text(record, "leito"));
+            if (!nextRoom.equals(room)) {
+                room = nextRoom;
+                String label = room.matches("[0-9]+") ? "Quarto " + room : first(room, "Local não informado");
+                TextView roomTitle = textView(label, 13, Color.rgb(36, 67, 88), true);
+                roomTitle.setPadding(0, dp(5), 0, dp(6));
+                content.addView(roomTitle);
+            }
+            content.addView(buildCard(record));
+        }
     }
 
     private View buildCard(DataSnapshot record) {
@@ -314,10 +492,11 @@ public class CensoAlimentarActivity extends AppCompatActivity {
         String type = "ACOMPANHANTE".equals(text(record, "pessoaTipo")) ? "Acompanhante" : "Paciente";
         String location = first(text(record, "leito"), "Local não informado");
         String detailText = type + " · Leito/Sala " + location + "\n"
-                + first(text(record, "setorNome"), "Setor não informado") + " · "
-                + first(text(record, "dieta"), "Dieta não informada") + "\n"
-                + first(text(record, "refeicao"), "Refeição") + " · "
-                + first(text(record, "horarioPrevisto"), "Horário não informado");
+                + first(text(record, "dieta"), "Dieta não informada");
+        if (history) {
+            detailText += "\n" + first(text(record, "refeicao"), "Refeição") + " · "
+                    + first(text(record, "horarioPrevisto"), "Horário não informado");
+        }
         TextView detail = textView(detailText, 12, Color.rgb(82, 97, 112), false);
         detail.setPadding(0, dp(7), 0, 0);
         card.addView(header);
@@ -330,7 +509,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
             card.addView(note);
         }
 
-        if ("PENDENTE".equals(text(record, "status")) && canAttend) {
+        if (!history && "PENDENTE".equals(text(record, "status")) && canAttend) {
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
             actions.setPadding(0, dp(10), 0, 0);
@@ -402,7 +581,13 @@ public class CensoAlimentarActivity extends AppCompatActivity {
 
     private void updateStatus(DataSnapshot record, String nextStatus, String reason) {
         String id = record.getKey();
-        if (id == null || dateRef == null) return;
+        if (id == null || dateRef == null || history) return;
+        ZonedDateTime clock = ZonedDateTime.now(timeZone);
+        String meal = CensoHorarioUtil.refeicaoNoMinuto(clock.getHour() * 60 + clock.getMinute());
+        if (!clock.toLocalDate().toString().equals(text(record, "data")) || !meal.equals(text(record, "refeicao"))) {
+            Toast.makeText(this, "A fila mudou. Confira a refeição em atendimento.", Toast.LENGTH_LONG).show();
+            return;
+        }
         long now = System.currentTimeMillis();
         Map<String, Object> updates = new HashMap<>();
         updates.put("status", nextStatus);
@@ -416,7 +601,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
             updates.put("motivoNaoServido", reason);
             updates.put("naoServidoPorNome", userName);
         }
-        dateRef.child(id).updateChildren(updates)
+        record.getRef().updateChildren(updates)
                 .addOnSuccessListener(unused -> Toast.makeText(this,
                         "Atendimento registrado.", Toast.LENGTH_SHORT).show())
                 .addOnFailureListener(error -> Toast.makeText(this,
@@ -467,6 +652,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
         if ("NAO_SERVIDO".equals(status)) return "Não servido";
         if ("SUSPENSO".equals(status)) return "Suspenso";
         if ("ALTA".equals(status)) return "Alta";
+        if ("SAIU_CENSO".equals(status)) return "Saiu do censo";
         if ("TRANSFERIDO".equals(status)) return "Transferido";
         if ("CANCELADO".equals(status)) return "Cancelado";
         return status;
