@@ -4,6 +4,7 @@ import static com.example.visualizadorapp.utils.PermissaoAcesso.permitido;
 
 import android.app.Activity;
 
+import com.example.visualizadorapp.CensoAlimentarActivity;
 import com.example.visualizadorapp.GestaoIngredientesActivity;
 import com.example.visualizadorapp.ListaReservasActivity;
 import com.example.visualizadorapp.PassagemTurnoActivity;
@@ -44,6 +45,8 @@ public final class DestinoNotificacao {
                 return permitido(perfil, PermissaoAcesso.PASSAGEM_TURNO, cargo) ? PassagemTurnoActivity.class : null;
             case "estoque":
                 return permitido(perfil, PermissaoAcesso.ESTOQUE, cargo) ? GestaoIngredientesActivity.class : null;
+            case "censo":
+                return permitido(perfil, PermissaoAcesso.CENSO_ALIMENTAR_ATENDER, cargo) ? CensoAlimentarActivity.class : null;
             case "refeicao":
                 return permitido(perfil, PermissaoAcesso.SOLICITACOES_REFEICAO_APROVAR, cargo)
                         || permitido(perfil, PermissaoAcesso.SOLICITACOES_REFEICAO_ATENDER, cargo)

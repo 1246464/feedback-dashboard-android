@@ -95,3 +95,60 @@ test("envia dados sem conteúdo pessoal e ignora a repetição de evento conclu�
   assert.equal(sent[0].notification, undefined);
   assert.equal(receipt.status, "ENVIADO");
 });
+
+test("censo só notifica a copeira do setor, unidade, refeição e horário de trabalho", () => {
+  const notice = { kind: "censo", unit: "u1", sector: "internacao", date: "2026-12-14", meal: "Almoço",
+    now: Date.parse("2026-12-14T15:50:00Z"), zone: "America/Sao_Paulo",
+    reference: { data: "2026-12-14", plantao: "A" } };
+  const staff = { ...cook, cargo: "COPEIRA", setor: "Internação", horario: "06:00-18:00", plantao: "A" };
+  assert.equal(accepts(staff, "acme", notice), true);
+  for (const changes of [{ plantao: "B" }, { horario: "18:00-06:00" }, { unidadeId: "u2" },
+    { setor: "Emergência" }, { setor: "" }, { cargo: "cozinheiro" }, { permissoes: { censoAlimentar: false } }]) {
+    assert.equal(accepts({ ...staff, ...changes }, "acme", notice), false);
+  }
+  assert.equal(accepts(staff, "acme", { ...notice, meal: "Jantar" }), false);
+  assert.equal(accepts(staff, "acme", { ...notice, duty: "Plantão B" }), false);
+  assert.equal(accepts(staff, "acme", { ...notice, reference: null }), false);
+  assert.equal(accepts(staff, "acme", { ...notice, now: Date.parse("2026-12-14T21:00:00Z"), meal: "Jantar" }), false);
+  const five = { ...staff, cargo: "COPEIRA_5X2", horario: "07:00-17:00", plantao: "N/A" };
+  assert.equal(accepts(five, "acme", notice), true);
+  assert.equal(accepts(five, "acme", { ...notice, date: "2026-12-13", now: Date.parse("2026-12-13T15:50:00Z") }), false);
+  const night = { ...staff, cargo: "COPEIRO_NOTURNO", horario: "18:00-06:00" };
+  assert.equal(accepts(night, "acme", { ...notice, meal: "Jantar", now: Date.parse("2026-12-14T22:00:00Z") }), true);
+  assert.equal(accepts(night, "acme", { ...notice, date: "2026-12-15", meal: "Café da manhã", now: Date.parse("2026-12-15T07:00:00Z") }), false);
+});
+
+test("envio do censo usa apenas o aparelho em serviço e não duplica a mesma atualização", async (t) => {
+  const now = Date.parse("2026-12-14T20:59:57Z");
+  t.mock.method(Date, "now", () => now);
+  const day = { ...cook, cargo: "COPEIRA", setor: "Maternidade", horario: "06:00-18:00", plantao: "A" };
+  const profiles = { day, night: { ...day, horario: "18:00-06:00" }, wrongSector: { ...day, setor: "Emergência" } };
+  const devices = Object.fromEntries(Object.keys(profiles).map((uid) => [uid, { uid, token: uid }]));
+  let receipt;
+  const sent = [];
+  const db = { ref(path) {
+    if (path === "pushDevices") return {
+      orderByChild: () => ({ equalTo: () => ({ get: async () => ({ val: () => devices }) }) })
+    };
+    if (path.startsWith("usuarios/")) return { get: async () => ({ val: () => profiles[path.split("/")[1]] }) };
+    return {
+      transaction: async (update) => {
+        const next = update(receipt);
+        if (next !== undefined) receipt = next;
+        return { committed: next !== undefined, snapshot: { val: () => receipt } };
+      },
+      set: async (value) => { receipt = value; }
+    };
+  } };
+  const service = createNotificationService(db, { sendEach: async (batch) => {
+    sent.push(...batch);
+    return { responses: batch.map(() => ({ success: true })) };
+  } }, {});
+  const event = { id: "admissao-ficticia", time: new Date(now).toISOString(), params: { empresaId: "acme" } };
+  const alert = { kind: "censo", unit: "u1", sector: "maternidade", date: "2026-12-14", meal: "Jantar",
+    reference: { data: "2026-12-14", plantao: "A" }, title: "Censo", body: "Confira o aplicativo." };
+  await service.send(event, alert);
+  await service.send(event, alert);
+  assert.deepEqual(sent.map((message) => [message.token, message.android.ttl]), [["day", 3000]]);
+  assert.deepEqual(Object.keys(sent[0].data).sort(), ["empresaId", "eventId", "mensagem", "targetUid", "tipo", "titulo"]);
+});

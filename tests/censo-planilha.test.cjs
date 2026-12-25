@@ -87,3 +87,18 @@ describe("normalização do censo vindo de planilha", () => {
     assert.equal(nextNotServed.naoServidoPorNome, "Equipe B");
   });
 });
+
+test("monitoramento insere apenas novidades e preserva entregas e leitos em conflito", () => {
+  const { addToCensus, classifyAdditions } = require("../scripts/lib/censo-monitor");
+  const existing = { servido: { id: "servido", unidadeId: "u1", setorId: "mat", pessoaTipo: "PACIENTE",
+    refeicao: "Almoço", leito: "101", nomeExibicao: "Pessoa A", status: "SERVIDO", servidoEm: 123, dieta: "Pastosa" } };
+  const record = { ...existing.servido, id: "novo", leito: "102", nomeExibicao: "Pessoa B", status: "PENDENTE" };
+  const collision = { ...record, id: "colisao", leito: "101", nomeExibicao: "Pessoa C" };
+  const { result, conflicts } = addToCensus(existing, [record, collision], 5000);
+  assert.deepEqual(result.servido, existing.servido);
+  assert.deepEqual(conflicts.map(({ id }) => id), ["colisao"]);
+  assert.equal(result.novo.alertaCensoEm, 5000);
+  assert.equal(addToCensus(result, [record], 6000).result, undefined);
+  assert.equal(classifyAdditions(existing, [record]).additions.length, 1);
+  assert.equal(existing.novo, undefined);
+});

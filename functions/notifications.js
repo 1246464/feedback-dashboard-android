@@ -1,6 +1,7 @@
 const { createHash } = require("node:crypto");
 const { HttpsError } = require("firebase-functions/v2/https");
 const { active, manager, normalize, permission } = require("./accounts");
+const { censusWindow } = require("./census-schedule");
 
 const lead = ["tecnica", "tecnica_em_nutricao", "lider_cozinha", "lider_de_cozinha"];
 const kitchen = [
@@ -60,6 +61,13 @@ function accepts(profile, empresaId, alert) {
     && (!alert.role || normalize(profile.cargo) === alert.role)
     && (!alert.duty || normalize(profile.plantao).replace(/^plantao_/, "") === alert.duty)
     && (!alert.shift || shift(profile.horario || profile.turno) === alert.shift);
+  if (alert.kind === "censo") {
+    const sector = normalize(alert.sector);
+    return Boolean(sector && !manager(profile) && sameUnit(profile, alert.unit) && service.includes(normalize(profile.cargo))
+      && normalize(profile.setor) === sector
+      && permission(profile, "censoAlimentar", true) && permission(profile, "censoAlimentarAtender", true)
+      && censusWindow(profile, alert, alert.now) > 0);
+  }
   if (alert.kind === "estoque") return sameUnit(profile, alert.unit)
     && permission(profile, "estoque", managed(profile, [...kitchen, "estoquista"]));
   if (alert.kind === "refeicao") {
@@ -117,11 +125,17 @@ function createNotificationService(db, messaging, accounts) {
         v.token && accepts({ ...profiles.get(v.uid), uid: v.uid }, empresaId, alert));
       const deliveries = [...new Map(candidates.map(entry => [entry[1].token, entry])).values()];
       for (let i = 0; i < deliveries.length; i += 500) {
-        const batch = deliveries.slice(i, i + 500);
-        const result = await messaging.sendEach(batch.map(([, entry]) => ({
+        const dispatch = Date.now();
+        const batch = deliveries.slice(i, i + 500).flatMap(([id, entry]) => {
+          const ttl = alert.kind === "censo"
+            ? Math.min(60_000, censusWindow(profiles.get(entry.uid), alert, dispatch)) : 3_600_000;
+          return ttl > 0 ? [[id, entry, ttl]] : [];
+        });
+        if (!batch.length) continue;
+        const result = await messaging.sendEach(batch.map(([, entry, ttl]) => ({
           token: entry.token,
           data: { eventId, targetUid: entry.uid, empresaId, tipo: alert.kind, titulo: alert.title, mensagem: alert.body },
-          android: { priority: "high", ttl: 3_600_000 }
+          android: { priority: "high", ttl }
         })));
         let retry = false;
         await Promise.all(result.responses.map(async (response, index) => {

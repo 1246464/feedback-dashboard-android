@@ -109,6 +109,9 @@ function renderCensusIntegration(body, sources, identity, edit = null, preferred
       ${sources.map((source) => `<li>
         <strong>${escapeHtml(source.nome)}</strong> · ${escapeHtml(censusSourceTypes[source.tipo] || "")} · ${escapeHtml(source.status)}
         <p>${escapeHtml(source.message)}</p>
+        ${source.monitorInfo?.ended ? "<p>Monitoramento encerrado nesta data. Publique a prévia do novo dia para retomar.</p>" : ""}
+        ${source.monitorInfo?.failed ? "<p>Falha ao consultar a planilha. Confira o link e o cabeçalho.</p>" : ""}
+        ${source.monitorInfo?.pending ? `<p>${source.monitorInfo.pending} registro(s) de refeição aguardando revisão no Censo.</p>` : ""}
         ${source.status === "Aguardando autorização" && source.tipo === "google_sheets" && identity?.email ? `
           <details>
             <summary>Pedir acesso por e-mail</summary>
@@ -323,10 +326,27 @@ function renderCensusMapping(body, sources, units, selected, draft = null) {
       </div>
       <fieldset><legend>Colunas da planilha</legend>
         <div class="employee-form-grid">
-          ${Object.entries(censusPanelFields).map(([field, label]) => `<label>${label}<select name="col-${field}" ${["nome", "leito", "dieta"].includes(field) ? "required" : ""}>
-            <option value="">${["nome", "leito", "dieta"].includes(field) ? "Selecione" : "Ignorar"}</option>
-            ${options(selected.headers.flatMap((header, index) => header ? [[index, `${index + 1}. ${header}`]] : []), columns[field])}
+          ${Object.entries(censusPanelFields).map(([field, label]) => `<label>${label}<select name="col-${field}" ${["nome", "leito"].includes(field) ? "required" : ""}>
+            <option value="">${["nome", "leito"].includes(field) ? "Selecione" : "Ignorar"}</option>
+            ${options(selected.headers.map((header, index) => [index, `${index + 1}. ${header || "Coluna sem título"}`]), columns[field])}
           </select></label>`).join("")}
+        </div>
+      </fieldset>
+      <fieldset><legend>Configuração da fonte</legend>
+        ${selected.monitorInfo?.pending ? `<p>${selected.monitorInfo.pending} registro(s) de refeição aguardando revisão.</p>` : ""}
+        <div class="employee-form-grid">
+          <label>Origem da dieta<select name="dietMode">${options([
+            ["coluna", "Coluna da planilha"], ["padrao", "Dieta padrão por fonte"], ["manual", "Preencher por pessoa na prévia"]
+          ], mapping.dietMode || "coluna")}</select></label>
+          <label data-census-default-diet>Dieta padrão<input name="defaultDiet" maxlength="80" value="${escapeHtml(mapping.defaultDiet || "")}"></label>
+          <label>Parar ao encontrar<input name="endMarker" maxlength="80" value="${escapeHtml(mapping.endMarker || "")}" placeholder="Ex.: Altas"></label>
+          <label>Última linha (opcional)<input name="rowLimit" type="number" min="2" max="5000" value="${escapeHtml(mapping.rowLimit < 5000 ? mapping.rowLimit : "")}"></label>
+          ${selected.tipo === "google_sheets" ? `<label>Monitorar novos registros<select name="monitor">${options([
+            ["desligado", "Desligado"], ["revisao", "Aguardar revisão no painel"], ["automatico", "Incluir e avisar a copeira de plantão"]
+           ], mapping.monitor || "desligado")}</select></label>
+          <label>Intervalo de consulta<select name="monitorMinutes">${options([2, 4, 6, 10].map((minutes) =>
+            [minutes, `${minutes} min`]), mapping.monitorMinutes || 2)}</select></label>
+          <p>O monitoramento começa após publicar a prévia da data.</p>` : ""}
         </div>
       </fieldset>
       <fieldset><legend>Refeições fixas</legend><p>Use quando a planilha não tem colunas de marcação. Valem para todas as pessoas da fonte.</p>
@@ -338,6 +358,22 @@ function renderCensusMapping(body, sources, units, selected, draft = null) {
       <footer><button class="primary-button" type="submit">Gerar prévia</button></footer>
     </form>`;
   const form = body.querySelector("form");
+  const updateDietFields = () => {
+    const mode = form.elements.dietMode.value;
+    const dietColumn = form.elements["col-dieta"];
+    dietColumn.disabled = mode !== "coluna";
+    dietColumn.required = mode === "coluna";
+    form.elements.defaultDiet.disabled = mode !== "padrao";
+    form.elements.defaultDiet.required = mode === "padrao";
+    form.querySelector("[data-census-default-diet]").hidden = mode !== "padrao";
+    if (form.elements.monitor) {
+      const automatic = form.elements.monitor.querySelector('[value="automatico"]');
+      automatic.disabled = mode === "manual";
+      if (automatic.disabled && automatic.selected) form.elements.monitor.value = "revisao";
+    }
+  };
+  form.elements.dietMode.addEventListener("change", updateDietFields);
+  updateDietFields();
   form.elements.id.addEventListener("change", () => renderCensusMapping(body, sources, units, sources.find((source) => source.id === form.elements.id.value)));
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -348,7 +384,7 @@ function renderCensusMapping(body, sources, units, selected, draft = null) {
     draft.defaultMeals = data.getAll("defaultMeals");
     draft.columns = Object.fromEntries(Object.keys(censusPanelFields).flatMap((field) => {
       const value = data.get(`col-${field}`);
-      return value === "" ? [] : [[field, Number(value)]];
+      return value == null || value === "" ? [] : [[field, Number(value)]];
     }));
     for (const name of data.keys()) if (name.startsWith("col-")) delete draft[name];
     censusPanelForm(body, form, async () => {
@@ -363,6 +399,7 @@ function renderCensusMapping(body, sources, units, selected, draft = null) {
 
 function renderCensusPreview(body, preview, back, file) {
   const { mapping, count } = preview;
+  const people = new Map(preview.items.map((record) => [record.pessoaKey, record]));
   body.innerHTML = `
     <form data-census-preview-form>
       <p><strong>${count} registro(s) de refeição</strong> · ${escapeHtml(mapping.unidadeNome)} · ${escapeHtml(mapping.setorNome)} · ${escapeHtml(mapping.data)}</p>
@@ -371,14 +408,23 @@ function renderCensusPreview(body, preview, back, file) {
         ${[record.leito, record.nomeExibicao, record.dieta, record.refeicao, censusStatuses[record.status]].map((value) => `<td>${escapeHtml(value)}</td>`).join("")}
       </tr>`))}
       <p role="status" data-census-panel-feedback></p>
+      <details${mapping.dietMode === "manual" ? " open" : ""}><summary>Revisar dietas por pessoa</summary>
+        <div class="employee-form-grid">${[...people.values()].map((person) => `<label>
+          ${escapeHtml(person.leito)} · ${escapeHtml(person.nomeExibicao)}
+          <input type="text" name="diet-${escapeHtml(person.pessoaKey)}" maxlength="80"
+            ${mapping.dietMode === "manual" ? "required" : ""} placeholder="${escapeHtml(person.dieta)}">
+        </label>`).join("")}</div>
+      </details>
       <footer><button class="secondary-button" type="button" data-census-back>Voltar ao mapeamento</button><button class="primary-button" type="submit">Confirmar publicação</button></footer>
     </form>`;
   const form = body.querySelector("form");
   body.querySelector("[data-census-back]").addEventListener("click", back);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
+    const diets = Object.fromEntries([...new FormData(form)].filter(([key, value]) => key.startsWith("diet-") && value.trim())
+      .map(([key, value]) => [key.slice(5), value]));
     censusPanelForm(body, form, async () => {
-      const request = { token: preview.token };
+      const request = { token: preview.token, diets };
       if (preview.reenviarArquivo) request.arquivo = await censusUpload(file);
       const result = await censusPanelRequest("publish", request);
       if (!body.isConnected) return;

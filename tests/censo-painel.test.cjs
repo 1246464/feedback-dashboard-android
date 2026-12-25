@@ -513,3 +513,23 @@ test("explica como importar um arquivo Excel aberto pelo Google Drive", async ()
     request: async () => Response.json({ error: { message: "This operation is not supported for this document" } }, { status: 400 })
   }), /Arquivo Excel/);
 });
+
+test("fonte sem coluna de dieta exige revisão manual ou permite dieta padrão com exceções", async (t) => {
+  const store = demoStore();
+  store.readRows = async () => [
+    ["", "Nome da paciente"], ["201-1", "Pessoa fictícia A"], ["", "Nome da paciente"],
+    ["202-2", "Pessoa fictícia B"], ["Altas"], ["203-3", "Não incluir"]
+  ];
+  const { send } = await start(t, store);
+  const { body: { source } } = await send("test", { nome: "Maternidade fictícia", tipo: "demo", headerRow: 1 });
+  const fields = { ...mapping, id: source.id, columns: { nome: 1, leito: 0 }, defaultMeals: ["Almoço"], endMarker: "Altas" };
+  const manual = await send("preview", { ...fields, dietMode: "manual" });
+  assert.equal(manual.body.count, 2);
+  assert.equal((await send("publish", { token: manual.body.token })).status, 400);
+  const standard = await send("preview", { ...fields, dietMode: "padrao", defaultDiet: "Geral" });
+  const example = standard.body.items[0];
+  const { body: published } = await send("publish", { token: standard.body.token, diets: { [example.pessoaKey]: "Pastosa" } });
+  assert.equal(published.count, 2);
+  assert.deepEqual(published.records.map((row) => row.dieta).sort(), ["Geral", "Pastosa"]);
+  assert.equal((await send("sources")).body.sources[0].mapping.endMarker, "Altas");
+});

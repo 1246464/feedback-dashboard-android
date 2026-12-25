@@ -87,8 +87,8 @@ function buildCensusRecords(values, source, options = {}) {
   const headerRow = Math.max(0, Number(source.headerRow || 1) - 1);
   const headers = censusHeaders(values, source);
   const aliases = mergeAliases(source);
-  const indexes = Object.fromEntries(Object.entries(aliases).map(([key, names]) => [key, findColumn(headers, names)]));
-  for (const [key, names] of Object.entries(aliases)) {
+  const indexes = source.columnIndexes || Object.fromEntries(Object.entries(aliases).map(([key, names]) => [key, findColumn(headers, names)]));
+  for (const [key, names] of Object.entries(source.columnIndexes ? {} : aliases)) {
     const matchingColumns = headers.filter((header) => normalize(header) && names.some((name) => normalize(name) === normalize(header)));
     const chosenColumn = headers[indexes[key]];
     if (matchingColumns.filter((header) => normalize(header) === normalize(chosenColumn)).length > 1) {
@@ -111,7 +111,7 @@ function buildCensusRecords(values, source, options = {}) {
     const name = String(row[indexes.nome] || "").trim();
     if (!name) return;
     const bed = indexes.leito >= 0 ? String(row[indexes.leito] || "").trim() : "";
-    const diet = indexes.dieta >= 0 ? String(row[indexes.dieta] || "Geral").trim() || "Geral" : "Geral";
+    const diet = indexes.dieta >= 0 ? String(row[indexes.dieta] || "Geral").trim() || "Geral" : source.defaultDiet || "Geral";
     const sourceId = indexes.identificador >= 0 ? String(row[indexes.identificador] ?? "").trim() : "";
     const shift = indexes.plantao >= 0 ? String(row[indexes.plantao] || source.plantao || "").trim() : String(source.plantao || "");
     const personType = String(source.pessoaTipo || "PACIENTE").toUpperCase();
@@ -156,18 +156,7 @@ function reconcileCensus(existing = {}, incoming = [], syncTime = Date.now(), sy
   for (const record of incoming) {
     const current = existing[record.id];
     result[record.id] = current && terminalStatuses.has(current.status)
-      ? {
-          ...record,
-          status: current.status,
-          atualizadoPor: current.atualizadoPor,
-          atualizadoEm: current.atualizadoEm,
-          servidoPor: current.servidoPor,
-          servidoPorNome: current.servidoPorNome,
-          servidoEm: current.servidoEm,
-          motivo: current.motivo,
-          motivoNaoServido: current.motivoNaoServido,
-          naoServidoPorNome: current.naoServidoPorNome
-        }
+      ? current
       : record;
   }
   for (const [id, current] of Object.entries(existing || {})) {
@@ -182,4 +171,4 @@ function reconcileCensus(existing = {}, incoming = [], syncTime = Date.now(), sy
   return result;
 }
 
-module.exports = { buildCensusRecords, reconcileCensus, normalize, stableId, censusHeaders, DEFAULT_ALIASES, MEALS };
+module.exports = { buildCensusRecords, reconcileCensus, normalize, stableId, censusHeaders, DEFAULT_ALIASES, MEALS, suspendedDiet };
