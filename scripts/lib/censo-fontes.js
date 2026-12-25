@@ -89,6 +89,58 @@ function googleSheetTabs(spreadsheetId, context) {
   return requestGoogleSheet(endpoint.toString(), context);
 }
 
+async function publicSheetBytes(response, tooLarge) {
+  const oversized = () => Object.assign(new Error(tooLarge), { status: 413 });
+  if (Number(response.headers.get("content-length")) > MAX_PUBLIC_SHEET_BYTES) {
+    await response.body.cancel();
+    throw oversized();
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    size += chunk.length;
+    if (size > MAX_PUBLIC_SHEET_BYTES) throw oversized();
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, size);
+}
+
+function googleLoginRedirect(response, url) {
+  const next = URL.parse(response.headers.get("location") || "", url);
+  return next?.origin === "https://accounts.google.com" ||
+    (next?.origin === "https://docs.google.com" && next.pathname.startsWith("/accounts/"));
+}
+
+const redirectsGoogle = new Set([301, 302, 303, 307, 308]);
+const googleAccessErrors = new Set([401, 403, 404]);
+
+async function publicGoogleSheetTabs(spreadsheetId, request) {
+  const url = new URL("https://docs.google.com/spreadsheets/d/" + encodeURIComponent(spreadsheetId) + "/htmlview");
+  const response = await request(url, { redirect: "manual", signal: AbortSignal.timeout(12_000) });
+  if (!response.ok || !response.body || !/^text\/html\b/i.test(response.headers.get("content-type") || "")) {
+    await response.body?.cancel();
+    if (googleAccessErrors.has(response.status) ||
+        (redirectsGoogle.has(response.status) && googleLoginRedirect(response, url))) return null;
+    throw Object.assign(new Error("O Google não mostrou a lista de abas. Use Somente a aba do link para testar a aba aberta."), { status: 422 });
+  }
+  const html = (await publicSheetBytes(response, "A lista de abas é grande demais. Use Somente a aba do link.")).toString("utf8");
+  // Read only the HTML viewer's tab navigation metadata. The viewer is never executed.
+  const entries = html.matchAll(/items\.push\(\{\s*name:\s*("(?:[^"\\\r\n]|\\.)*"),\s*pageUrl:\s*"(?:[^"\\\r\n]|\\.)*",\s*gid:\s*"([0-9]+)"/g);
+  const tabs = new Map();
+  for (const [, label, id] of entries) {
+    // Google emits JavaScript string literals. Accept JSON escapes and normalize its hexadecimal escapes.
+    const jsonLabel = label.replace(/\\(?:x([\da-f]{2})|([\s\S]))/gi, (escape, hex, other) =>
+      hex ? "\\u00" + hex : other === "'" ? "'" : escape);
+    let name;
+    try { name = JSON.parse(jsonLabel); } catch { continue; }
+    const gid = Number(id);
+    if (Number.isSafeInteger(gid) && name.trim()) tabs.set(gid, { gid, name });
+  }
+  if (tabs.size) return [...tabs.values()];
+  // A generic HTML response can be a Google sign-in wall, so try the authenticated connector.
+  return null;
+}
+
 async function publicGoogleSheetRows({ spreadsheetId, gid }, request) {
   let url = new URL(`https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/export?format=csv`);
   if (gid != null) url.searchParams.set("gid", gid);
@@ -96,11 +148,10 @@ async function publicGoogleSheetRows({ spreadsheetId, gid }, request) {
   const error = (message, status = 422) => Object.assign(new Error(message), { status });
   for (let redirects = 0; redirects <= 3; redirects++) {
     const response = await request(url, { redirect: "manual", signal });
-    if ([301, 302, 303, 307, 308].includes(response.status)) {
+    if (redirectsGoogle.has(response.status)) {
       await response.body?.cancel();
       const next = URL.parse(response.headers.get("location") || "", url);
-      if (next?.origin === "https://accounts.google.com" ||
-          (next?.origin === "https://docs.google.com" && next.pathname.startsWith("/accounts/"))) return null;
+      if (googleLoginRedirect(response, url)) return null;
       // Google supplies a signed download URL. Never follow a user-supplied host or send credentials.
       if (!next || next.protocol !== "https:" || next.username || next.password || next.port ||
           !/^doc-[a-z0-9-]+-sheets\.googleusercontent\.com$/.test(next.hostname)) {
@@ -112,25 +163,15 @@ async function publicGoogleSheetRows({ spreadsheetId, gid }, request) {
     const contentType = response.headers.get("content-type") || "";
     if (!response.ok || !response.body || !/^text\/csv\b/i.test(contentType)) {
       await response.body?.cancel();
-      if ([401, 403, 404].includes(response.status)) return null;
+      if (googleAccessErrors.has(response.status)) return null;
       if (response.status === 400 && gid != null) throw error("A aba do link não foi encontrada. Abra a aba correta e copie o link novamente.");
       throw error("O Google não retornou o CSV da aba. Confira se o link é de uma planilha do Google e permite download.");
     }
     const tooLarge = "A aba pública excede o limite de 2 MB, 5.000 linhas ou 80 colunas. Separe os dados em uma aba menor.";
-    if (Number(response.headers.get("content-length")) > MAX_PUBLIC_SHEET_BYTES) {
-      await response.body.cancel();
-      throw error(tooLarge, 413);
-    }
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of response.body) {
-      size += chunk.length;
-      if (size > MAX_PUBLIC_SHEET_BYTES) throw error(tooLarge, 413);
-      chunks.push(chunk);
-    }
+    const bytes = await publicSheetBytes(response, tooLarge);
     let rows;
     try {
-      const csv = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size));
+      const csv = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       rows = parse(csv, { relax_column_count: true, to: 5001 });
     } catch {
       throw error("O Google retornou um CSV inválido para esta aba.");
@@ -239,4 +280,4 @@ async function readSourceRows(source, context) {
   }
 }
 
-module.exports = { readSourceRows, validateSources, googleSheetTabs, publicGoogleSheetRows };
+module.exports = { readSourceRows, validateSources, googleSheetTabs, publicGoogleSheetRows, publicGoogleSheetTabs };

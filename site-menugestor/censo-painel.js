@@ -88,7 +88,7 @@ async function censusPanelForm(body, form, task) {
 }
 
 function censusSheetsAccess(identity) {
-  const publicHelp = "Links públicos do Google Sheets são lidos direto. Abra a aba desejada e copie o link dela. Cadastre cada aba como uma fonte.";
+  const publicHelp = "Cole o link do Google Sheets para listar as abas. Cada aba escolhida fica como uma fonte do censo.";
   if (!identity?.email) {
     return `<p>${publicHelp} Para links privados, ative a conta de leitura da empresa.</p>`;
   }
@@ -133,11 +133,13 @@ function renderCensusIntegration(body, sources, identity, edit = null, preferred
       </div>
       <div data-census-source-fields></div>
       <p role="status" data-census-panel-feedback></p>
-      <footer><button class="primary-button" type="submit">${edit ? "Salvar e testar" : "Cadastrar e testar"}</button>
+      <footer><button class="primary-button" type="submit" data-census-source-submit>${edit ? "Salvar e testar" : "Cadastrar e testar"}</button>
         ${sources.some((source) => source.status === "Pronta") ? '<button class="secondary-button" type="button" data-census-next>Mapear colunas no Censo</button>' : ""}
       </footer>
     </form>`;
   const form = body.querySelector("[data-census-source-form]");
+  const sourceSubmit = form.querySelector("[data-census-source-submit]");
+  let discovered = null;
   body.querySelectorAll("[data-census-access]").forEach((requestForm) => {
     requestForm.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -158,8 +160,11 @@ function renderCensusIntegration(body, sources, identity, edit = null, preferred
     });
   });
   const showFields = () => {
+    discovered = null;
     const selectedType = form.elements.tipo.value;
     const matching = edit?.tipo === selectedType ? edit : null;
+    const listTabs = selectedType === "google_sheets" && !edit;
+    sourceSubmit.textContent = listTabs ? "Listar abas" : edit ? "Salvar e testar" : "Cadastrar e testar";
     let fields = "";
     form.elements.nome.required = selectedType !== "google_sheets";
     form.elements.nome.placeholder = selectedType === "google_sheets" ? "Opcional. Ex.: Internação" : "";
@@ -167,12 +172,14 @@ function renderCensusIntegration(body, sources, identity, edit = null, preferred
       const link = matching ? `https://docs.google.com/spreadsheets/d/${matching.spreadsheetId}/edit${matching.gid == null ? "" : `#gid=${matching.gid}`}` : "";
       fields = `
         <label class="form-span-2">Link do Google Sheets<input name="link" type="url" value="${escapeHtml(link)}" required></label>
+        ${listTabs ? '<div class="form-span-2" data-census-tabs></div>' : ""}
         <details class="form-span-2"${matching?.status === "Falha no teste" ? " open" : ""}>
           <summary>Opções avançadas</summary>
           <div class="employee-form-grid">
             <label>Aba e intervalo (conta de leitura)<input name="range" maxlength="140" value="${escapeHtml(matching?.range || "")}" placeholder="Automático pelo link"></label>
             <label>Linha do cabeçalho<input name="headerRow" type="number" value="${escapeHtml(matching?.headerAutomatico ? "" : matching?.headerRow || "")}" min="1" max="5000" placeholder="Detectar automaticamente"></label>
           </div>
+          ${listTabs ? '<button type="button" data-census-single class="secondary-button">Somente a aba do link</button>' : ""}
         </details>`;
     } else if (censusFileSource(selectedType)) {
       fields = censusFileInput(selectedType, true);
@@ -188,6 +195,11 @@ function renderCensusIntegration(body, sources, identity, edit = null, preferred
       fields += `<label>Linha do cabeçalho<input name="headerRow" type="number" value="${escapeHtml(matching?.headerRow || 1)}" min="1" max="5000" required></label>`;
     }
     form.querySelector("[data-census-source-fields]").innerHTML = `<div class="employee-form-grid">${fields}</div>`;
+    if (listTabs) form.elements.link.addEventListener("input", () => {
+      discovered = null;
+      form.querySelector("[data-census-tabs]").replaceChildren();
+      sourceSubmit.textContent = "Listar abas";
+    });
   };
   form.elements.tipo.addEventListener("change", showFields);
   showFields();
@@ -200,13 +212,71 @@ function renderCensusIntegration(body, sources, identity, edit = null, preferred
     renderCensusIntegration(body, [...sources.filter((item) => item.id !== source.id), source], identity, null, source.id);
     censusPanelError(body, source.message);
   });
+  form.addEventListener("click", (event) => {
+    if (!event.target.closest("[data-census-single]") || !form.reportValidity()) return;
+    const data = Object.fromEntries(new FormData(form));
+    delete data.censusTab;
+    test(data);
+  });
+  const showTabs = (link) => censusPanelForm(body, form, async () => {
+    const { tabs, selectedGid } = await censusPanelRequest("tabs", { link });
+    if (!body.isConnected) return;
+    discovered = { link, tabs };
+    const first = tabs.find((tab) => !tab.sourceId && tab.gid === selectedGid) || tabs.find((tab) => !tab.sourceId);
+    form.querySelector("[data-census-tabs]").innerHTML = `
+      <fieldset><legend>Abas da planilha</legend>
+        ${tabs.map((tab) => `<label class="checkbox-form-label">
+          <input name="censusTab" type="checkbox" value="${escapeHtml(tab.gid)}"${tab.sourceId ? " disabled" : ""}${tab === first ? " checked" : ""}>
+          ${escapeHtml(tab.name)}${tab.sourceId ? " (já cadastrada)" : ""}
+        </label>`).join("")}
+      </fieldset>`;
+    sourceSubmit.textContent = "Cadastrar abas selecionadas";
+    censusPanelError(body, first ? "Marque uma ou mais abas para cadastrar." : "Todas as abas visíveis já estão cadastradas.");
+  });
+  const testTabs = (selected, name) => censusPanelForm(body, form, async () => {
+    const spreadsheet = new URL(discovered.link);
+    spreadsheet.hash = "";
+    const current = new Map(sources.map((source) => [source.id, source]));
+    let failed = 0;
+    let ready = 0;
+    let preferred = null;
+    for (const tab of selected) {
+      spreadsheet.searchParams.set("gid", tab.gid);
+      try {
+        const { source } = await censusPanelRequest("test", {
+          tipo: "google_sheets", nome: (selected.length === 1 && name.trim() || tab.name).slice(0, 80),
+          link: spreadsheet.href, abaSelecionada: true
+        });
+        current.set(source.id, source);
+        if (source.status === "Pronta") {
+          preferred ??= source.id;
+          ready++;
+        } else failed++;
+      } catch {
+        failed++;
+      }
+    }
+    if (!body.isConnected) return;
+    renderCensusIntegration(body, [...current.values()], identity, null, preferred);
+    const pending = failed ? ` ${failed} aba(s) pendente(s). Confira o status ou liste as abas novamente.` : "";
+    censusPanelError(body, ` ${ready} aba(s) pronta(s) para mapear no Censo.${pending}`.trim());
+  });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const file = form.elements.upload?.files[0];
-    const data = locked ? { id: edit.id } : Object.fromEntries(new FormData(form));
+    const fields = new FormData(form);
+    const data = locked ? { id: edit.id } : Object.fromEntries(fields);
     delete data.upload;
+    delete data.censusTab;
     if (edit) data.id = edit.id;
     if (data.tipo === "demo") data.headerRow = 1;
+    if (data.tipo === "google_sheets" && !edit && !data.range?.trim()) {
+      if (discovered?.link !== data.link) return showTabs(data.link);
+      const marked = new Set(fields.getAll("censusTab"));
+      const selected = discovered.tabs.filter((tab) => !tab.sourceId && marked.has(String(tab.gid)));
+      if (!selected.length) return censusPanelError(body, "Selecione pelo menos uma aba que ainda não esteja cadastrada.");
+      return testTabs(selected, data.nome);
+    }
     test(data, file);
   });
   body.querySelectorAll("[data-census-edit]").forEach((button) =>

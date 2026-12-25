@@ -149,11 +149,13 @@ Microsoft 365 privado e Excel por link de download continuam disponíveis no imp
 pelo terminal.
 
 1. Em **Integrações → Censo alimentar**, abra **Cadastrar e testar fonte**.
-   Escolha Google Sheets por link, arquivo CSV ou arquivo Excel. No Google Sheets,
-   abra a aba que pretende usar e cole o link dela. O painel identifica a aba pelo
-   `gid`, procura nas primeiras 30 linhas pelo cabeçalho de nome, leito e dieta e
-   lê até 5.000 linhas e 80 colunas. Se o link não identificar uma aba, ele usa a
-   primeira aba visível. Em **Opções avançadas**, você pode indicar um intervalo,
+   Escolha Google Sheets por link, arquivo CSV ou arquivo Excel. Para o Google
+   Sheets, cole o link da planilha, clique em **Listar abas** e marque as abas
+   desejadas. Cada aba selecionada é cadastrada como uma fonte. As abas que já
+   têm uma fonte registrada são sinalizadas na lista. Em **Opções avançadas**,
+   **Somente a aba do link** cadastra uma única aba identificada pelo `gid`.
+   A leitura procura nas primeiras 30 linhas pelo cabeçalho de nome, leito e dieta
+   e aceita até 5.000 linhas e 80 colunas. Nas opções avançadas, indique um intervalo,
    como `'PS CENTRAL'!A2:L14`, ou informar a linha do cabeçalho contada a partir
    do início do intervalo. No Excel, informe o nome da aba ou deixe em branco para
    usar a primeira. No CSV, escolha o separador. Os arquivos aceitam até 2 MB,

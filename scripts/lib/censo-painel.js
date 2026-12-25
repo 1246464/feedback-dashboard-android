@@ -5,7 +5,7 @@ const { getAuth } = require("firebase-admin/auth");
 const { getDatabaseWithUrl } = require("firebase-admin/database");
 const access = require("../../site-menugestor/access-policy");
 const { normalize, DEFAULT_ALIASES, MEALS, reconcileCensus } = require("./censo-planilha");
-const { readSourceRows, googleSheetTabs, publicGoogleSheetRows } = require("./censo-fontes");
+const { readSourceRows, googleSheetTabs, publicGoogleSheetRows, publicGoogleSheetTabs } = require("./censo-fontes");
 const { isFileSource, uploadedRows, MAX_REQUEST } = require("./censo-upload");
 const { firebasePreviewStore } = require("./censo-preview-store");
 const { saveCensus, recordsForSource, accessToken, SHEETS_READ_SCOPE, reconcileForPublication } = require("../sincronizar-censo");
@@ -195,14 +195,26 @@ function columnLabel(count) {
   return label;
 }
 
+function googleReadError(error) {
+  if (error.status) throw error;
+  if (error.apiDisabled) fail("A API do Google Sheets precisa ser ativada no projeto da conta de leitura.", 422);
+  if (error.unsupportedDocument) fail("O Google não permite ler este arquivo como planilha nativa. Use Arquivo Excel (.xlsx) para enviar uma cópia autorizada.", 422);
+  if ([401, 403, 404].includes(error.providerStatus)) fail("Aguardando autorização. Compartilhe a planilha ou a pasta como Leitor com a conta de integração exibida no painel.", 403);
+  fail("A leitura falhou. Confira o link, as opções da aba e a configuração da conta de serviço.", 422);
+}
+
+async function sheetGrids(spreadsheetId, context) {
+  const result = await googleSheetTabs(spreadsheetId, context);
+  return (result.sheets || []).map((tab) => tab.properties)
+    .filter((tab) => tab?.gridProperties).sort((a, b) => a.index - b.index);
+}
+
 async function readGoogleSheet(source, reader, { request = fetch, token = accessToken } = {}) {
   let bearer;
   const context = { googleToken: () => bearer ??= token(reader, SHEETS_READ_SCOPE), request };
   try {
     if (source.range) return { rows: await readSourceRows(source, context) };
-    const result = await googleSheetTabs(source.spreadsheetId, context);
-    const tabs = (result.sheets || []).map((tab) => tab.properties)
-      .filter((tab) => tab?.gridProperties).sort((a, b) => a.index - b.index);
+    const tabs = await sheetGrids(source.spreadsheetId, context);
     const tab = source.gid == null ? tabs.find((item) => !item.hidden) : tabs.find((item) => item.sheetId === source.gid);
     if (!tab) fail("A aba do link não foi encontrada. Abra a aba correta e copie o link novamente.", 422);
     const rawRows = tab.gridProperties.rowCount;
@@ -215,12 +227,35 @@ async function readGoogleSheet(source, reader, { request = fetch, token = access
     }
     return { rows, sheetName: tab.title, sheetId: tab.sheetId };
   } catch (error) {
-    if (error.status) throw error;
-    if (error.apiDisabled) fail("A API do Google Sheets precisa ser ativada no projeto da conta de leitura.", 422);
-    if (error.unsupportedDocument) fail("O Google não permite ler este arquivo como planilha nativa. Use Arquivo Excel (.xlsx) para enviar uma cópia autorizada.", 422);
-    if ([401, 403, 404].includes(error.providerStatus)) fail("Aguardando autorização. Compartilhe a planilha ou a pasta como Leitor com a conta de integração exibida no painel.", 403);
-    fail("A leitura falhou. Confira o link, as opções da aba e a configuração da conta de serviço.", 422);
+    googleReadError(error);
   }
+}
+
+async function listLinkedTabs(source, credentials, request) {
+  try {
+    const visible = await publicGoogleSheetTabs(source.spreadsheetId, request);
+    if (visible) return visible;
+    const reader = credentials();
+    const grids = await sheetGrids(source.spreadsheetId, {
+      request, googleToken: () => accessToken(reader, SHEETS_READ_SCOPE)
+    });
+    return grids.filter((tab) => !tab.hidden).map((tab) => ({ name: tab.title, gid: tab.sheetId }));
+  } catch (error) {
+    if (error.status === 403) {
+      fail("Libere o acesso à planilha para listar as abas. Você também pode usar Somente a aba do link para cadastrar a fonte enquanto aguarda.", 403);
+    }
+    googleReadError(error);
+  }
+}
+
+function matchingSheetSource(sources, { spreadsheetId, gid }) {
+  return sources.find((item) => item.tipo === "google_sheets" && !item.range &&
+    item.spreadsheetId === spreadsheetId && item.gid === gid);
+}
+
+function linkedTabId(company, source) {
+  const hex = createHash("sha256").update(JSON.stringify([company, source.spreadsheetId, source.gid])).digest("hex");
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join("-");
 }
 
 async function readLinkedSheet(source, credentials, request) {
@@ -357,6 +392,9 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
     async readRows(source, ctx) {
       return readLinkedSheet(source, () => sheets.credentials(ctx.company, source.spreadsheetId), sheetsRequest);
     },
+    async listTabs(source, ctx) {
+      return listLinkedTabs(source, () => sheets.credentials(ctx.company, source.spreadsheetId), sheetsRequest);
+    },
     async publish(ctx, { source, mapping, records, now }) {
       const day = `censosAlimentaresEmpresas/${ctx.company}/${mapping.data}`;
       const sourceIds = new Set([source.id]);
@@ -458,6 +496,17 @@ function createCensusApi(store, { allowedOrigin } = {}) {
       if (!body || typeof body !== "object" || Array.isArray(body)) fail("Confira os campos do formulário.");
       if (body.id != null && (typeof body.id !== "string" || !/^[a-f0-9-]{36}$/.test(body.id))) fail("Fonte inválida.");
       const cacheKey = `${ctx.company}/${ctx.uid}`;
+      if (action === "tabs") {
+        if (ctx.demo || !store.listTabs) fail("A listagem de abas está disponível para fontes do Google Sheets.", 422);
+        const source = sourceFields({ tipo: "google_sheets", link: body.link }, false);
+        const tabs = await store.listTabs(source, ctx);
+        if (!tabs.length) fail("Nenhuma aba visível foi encontrada nesta planilha.", 422);
+        const sources = await store.list(ctx);
+        return send(200, { tabs: tabs.map((tab) => {
+          const current = matchingSheetSource(sources, { ...source, gid: tab.gid });
+          return { ...tab, ...(current && { sourceId: current.id }) };
+        }), selectedGid: source.gid ?? null });
+      }
       if (action === "request-access") {
         const source = body.id && await store.get(ctx, body.id);
         if (!source || source.tipo !== "google_sheets" || source.status !== "Aguardando autorização" ||
@@ -479,6 +528,12 @@ function createCensusApi(store, { allowedOrigin } = {}) {
           ...(changes || !previous ? sourceFields(body, ctx.demo) : previous),
           id: previous?.id || randomUUID(), version: randomUUID()
         };
+        if (!previous && body.abaSelecionada === true) {
+          if (source.tipo !== "google_sheets" || source.gid == null || source.range) fail("Selecione uma aba da lista.");
+          source.id = linkedTabId(ctx.company, source);
+          const existing = matchingSheetSource(await store.list(ctx), source) || await store.get(ctx, source.id);
+          if (existing) return send(200, { source: existing });
+        }
         let status = "Pronta";
         let publicLink;
         try {
