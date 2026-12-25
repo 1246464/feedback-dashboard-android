@@ -387,6 +387,77 @@ test("recusa redirecionamento fora do download do Google e respostas que não s�
   await assert.rejects(store.readRows({ spreadsheetId: "ficticia", gid: 1 }, ctx), /não retornou o CSV/);
 });
 
+test("lista três abas públicas e cadastra somente as escolhidas sem duplicar fontes", async (t) => {
+  const app = initializeApp({ databaseURL: "https://demo-censo-publico.firebaseio.com" }, "censo-lista-abas");
+  t.after(() => deleteApp(app));
+  const sheets = firebaseStore({}, { runtimeApp: app, sheetsRequest: async (url, options) => {
+    assert.equal(url.hostname, "docs.google.com");
+    assert.match(url.pathname, /\/planilha_ficticia\/htmlview$/);
+    assert.equal(options.redirect, "manual");
+    assert.equal(options.headers, undefined);
+    return new Response([
+      'items.push({name: "Emergência", pageUrl: "https://docs.google.com/", gid: "123",initialSheet: false});',
+      'items.push({name: "Interna\\xE7\\xE3o", pageUrl: "https://docs.google.com/", gid: "0",initialSheet: false});',
+      'items.push({name: "Apoio", pageUrl: "https://docs.google.com/", gid: "789",initialSheet: false});'
+    ].join(""), { headers: { "content-type": "text/html" } });
+  } });
+  const store = demoStore();
+  const identify = store.identify;
+  store.identify = async () => ({ ...await identify(), demo: false });
+  store.listTabs = sheets.listTabs;
+  const { url, send } = await start(t, store);
+  const link = "https://docs.google.com/spreadsheets/d/planilha_ficticia/edit?gid=123#gid=123";
+  const { body: discovered } = await send("tabs", { link });
+  assert.deepEqual(discovered.tabs, [{ gid: 123, name: "Emergência" }, { gid: 0, name: "Internação" }, { gid: 789, name: "Apoio" }]);
+  assert.equal(discovered.selectedGid, 123);
+  assert.equal((await send("tabs", { link: "https://example.test/spreadsheets/d/ficticia" })).status, 400);
+
+  const dom = new JSDOM('<div id="body"></div>', { url, runScripts: "outside-only" });
+  t.after(() => dom.window.close());
+  const window = dom.window;
+  Object.assign(window, {
+    AbortSignal,
+    isDemoMode: () => false, currentAuthUser: () => ({ getIdToken: async () => "ficticio" }),
+    fetch: (input, options) => fetch(new URL(input, url), options),
+    backendBaseUrl: url, escapeHtml: (value) => String(value ?? "")
+  });
+  window.eval(fs.readFileSync(path.join(__dirname, "../site-menugestor/censo-painel.js"), "utf8"));
+  const body = window.document.querySelector("#body");
+  window.renderCensusIntegration(body, [], {});
+  const form = body.querySelector("form");
+  form.elements.link.value = link;
+  form.requestSubmit(form.querySelector("[data-census-source-submit]"));
+  const until = async (condition) => {
+    for (let attempt = 0; attempt < 80; attempt++) {
+      if (condition()) return;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+    }
+    assert.fail(body.textContent);
+  };
+  await until(() => body.querySelectorAll("[name=censusTab]").length === 3);
+  assert.equal(body.querySelector("[name=censusTab]:checked").value, "123");
+  body.querySelector('[name=censusTab][value="0"]').checked = true;
+  form.requestSubmit(form.querySelector("[data-census-source-submit]"));
+  await until(() => body.textContent.includes("2 aba(s) pronta(s)"));
+  const { body: { sources } } = await send("sources");
+  assert.deepEqual(sources.map(({ nome, gid }) => [nome, gid]), [["Emergência", 123], ["Internação", 0]]);
+  const { body: repeated } = await send("test", {
+    tipo: "google_sheets", nome: "Duplicada", link, abaSelecionada: true
+  });
+  assert.equal(repeated.source.id, sources[0].id);
+  assert.equal(repeated.source.nome, "Emergência");
+  const { body: checked } = await send("tabs", { link });
+  assert.deepEqual(checked.tabs.map((tab) => Boolean(tab.sourceId)), [true, true, false]);
+  for (const source of sources) {
+    const preview = await send("preview", { ...mapping, id: source.id, setorNome: source.nome });
+    assert.equal(preview.body.count, 3);
+    assert.equal((await send("publish", { token: preview.body.token })).status, 200);
+  }
+  const records = await store.published(null, mapping.data);
+  assert.equal(records.length, 6);
+  assert.deepEqual([...new Set(records.map((item) => item.setorNome))].sort(), ["Emergência", "Internação"]);
+});
+
 test("usa o endereço conhecido apenas para o projeto de produção", () => {
   const app = { options: { projectId: "insights-cardapio" } };
   assert.equal(censusDatabaseUrl({}, app).origin, "https://insights-cardapio-default-rtdb.firebaseio.com");
