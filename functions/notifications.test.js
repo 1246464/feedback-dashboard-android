@@ -145,7 +145,7 @@ test("envio do censo usa apenas o aparelho em serviço e não duplica a mesma at
     return { responses: batch.map(() => ({ success: true })) };
   } }, {});
   const event = { id: "admissao-ficticia", time: new Date(now).toISOString(), params: { empresaId: "acme" } };
-  const alert = { kind: "censo", unit: "u1", sector: "maternidade", date: "2026-12-14", meal: "Jantar",
+  const alert = { kind: "censo", unit: "u1", sector: "maternidade", date: "2026-12-14", meal: "Lanche",
     reference: { data: "2026-12-14", plantao: "A" }, title: "Censo", body: "Confira o aplicativo." };
   await service.send(event, alert);
   await service.send(event, alert);

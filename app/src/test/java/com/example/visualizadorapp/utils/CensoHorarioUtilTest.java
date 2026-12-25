@@ -9,19 +9,28 @@ import org.junit.Test;
 public class CensoHorarioUtilTest {
 
     @Test
-    public void selecionaRefeicaoConformeHorario() {
-        assertEquals("Café da manhã", CensoHorarioUtil.refeicaoAtual(7));
-        assertEquals("Almoço", CensoHorarioUtil.refeicaoAtual(11));
-        assertEquals("Lanche", CensoHorarioUtil.refeicaoAtual(15));
-        assertEquals("Jantar", CensoHorarioUtil.refeicaoAtual(18));
-        assertEquals("Ceia", CensoHorarioUtil.refeicaoAtual(22));
+    public void mudaFilaSemAlterarHorarioPrevisto() {
+        assertEquals("Café da manhã", CensoHorarioUtil.refeicaoNoMinuto(10 * 60 + 59));
+        assertEquals("Almoço", CensoHorarioUtil.refeicaoNoMinuto(11 * 60));
+        assertEquals("Almoço", CensoHorarioUtil.refeicaoNoMinuto(14 * 60 + 59));
+        assertEquals("Lanche", CensoHorarioUtil.refeicaoNoMinuto(15 * 60));
+        assertEquals("Jantar", CensoHorarioUtil.refeicaoNoMinuto(20 * 60 + 59));
+        assertEquals("Ceia", CensoHorarioUtil.refeicaoNoMinuto(21 * 60));
+        assertEquals("12:00", CensoHorarioUtil.horarioPrevisto("Almoço"));
+        assertEquals("19:00", CensoHorarioUtil.horarioPrevisto("Jantar"));
+        assertTrue(CensoHorarioUtil.refeicaoAnterior("Almoço", "Lanche"));
+        assertFalse(CensoHorarioUtil.refeicaoAnterior("Jantar", "Lanche"));
     }
 
     @Test
-    public void indiceNuncaApontaParaTodasDuranteSelecaoAutomatica() {
-        assertEquals(1, CensoHorarioUtil.indiceRefeicaoAtual(6));
-        assertEquals(2, CensoHorarioUtil.indiceRefeicaoAtual(12));
-        assertEquals(5, CensoHorarioUtil.indiceRefeicaoAtual(23));
+    public void ordenaSetoresELeitosEmOrdemCrescente() {
+        assertTrue(CensoHorarioUtil.compararSetores("Emergência", "Internação") < 0);
+        assertTrue(CensoHorarioUtil.compararSetores("Internação", "Maternidade") < 0);
+        assertTrue(CensoHorarioUtil.compararLeitos("99-2", "101-1") < 0);
+        assertTrue(CensoHorarioUtil.compararLeitos("101-2", "101-10") < 0);
+        assertTrue(CensoHorarioUtil.compararLeitos("BOX 2", "BOX 10") < 0);
+        assertEquals("101", CensoHorarioUtil.quartoDoLeito("101-2"));
+        assertEquals("BOX 2", CensoHorarioUtil.quartoDoLeito("BOX 2"));
     }
 
     @Test
