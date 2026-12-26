@@ -3547,6 +3547,7 @@ function renderMealRequests() {
 
 const censusStatuses = {
   PENDENTE: "Pendente",
+  DADOS_PENDENTES: "Dados pendentes",
   SERVIDO: "Servido",
   NAO_SERVIDO: "Não servido",
   SUSPENSO: "Suspenso",
@@ -3567,7 +3568,7 @@ function normalizeCensusRecord(item = {}) {
     pessoaTipo: String(item.pessoaTipo || "PACIENTE").toUpperCase(),
     nomeExibicao: item.nomeExibicao || "Identificação não informada",
     refeicao: item.refeicao || "Refeição",
-    dieta: item.dieta || "Geral",
+    dieta: item.dieta || "Dieta pendente",
     status: String(item.status || "PENDENTE").toUpperCase()
   };
 }

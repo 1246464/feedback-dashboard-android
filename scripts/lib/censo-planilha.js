@@ -45,7 +45,22 @@ function activeMarker(value) {
 
 function suspendedDiet(value) {
   const diet = normalize(value);
-  return diet.includes("suspens") || diet === "jejum" || diet === "npo" || diet.includes("zero");
+  return diet.includes("suspens") || /^(?:em )?(?:jejum|npo)\b/.test(diet) || diet.includes("zero");
+}
+
+const censusFields = ["nomeExibicao", "leito", "dieta"];
+
+function censusValue(value) {
+  const label = String(value ?? "").trim();
+  return ["", "-", "—", "n/a", "nao informado", "a confirmar"].includes(normalize(label)) ? "" : label;
+}
+
+function withCensusCompleteness(record) {
+  const missing = censusFields.filter((field) => !censusValue(record[field]));
+  return { ...record, dadosFaltantes: missing,
+    status: missing.length ? "DADOS_PENDENTES" : suspendedDiet(record.dieta) ? "SUSPENSO" : "PENDENTE",
+    observacaoOperacional: missing.length ? "Confirme os dados faltantes antes de servir."
+      : suspendedDiet(record.dieta) ? "Dieta suspensa" : "" };
 }
 
 function stableId(parts) {
@@ -102,11 +117,16 @@ function buildCensusRecords(values, source, options = {}) {
   const records = [];
 
   values.slice(headerRow + 1).forEach((row, offset) => {
-    const name = String(row[indexes.nome] || "").trim();
-    if (!name) return;
-    const bed = indexes.leito >= 0 ? String(row[indexes.leito] || "").trim() : "";
-    const diet = indexes.dieta >= 0 ? String(row[indexes.dieta] || "Geral").trim() || "Geral" : source.defaultDiet || "Geral";
-    const sourceId = indexes.identificador >= 0 ? String(row[indexes.identificador] ?? "").trim() : "";
+    const rawName = String(row[indexes.nome] || "").trim();
+    const rawBed = indexes.leito >= 0 ? String(row[indexes.leito] || "").trim() : "";
+    const sourceId = indexes.identificador >= 0 ? censusValue(row[indexes.identificador]) : "";
+    const name = source.acceptIncomplete ? censusValue(rawName) : rawName;
+    const bed = source.acceptIncomplete ? censusValue(rawBed) : rawBed;
+    const explicitDiet = indexes.dieta >= 0 ? censusValue(row[indexes.dieta]) : "";
+    if (!name && !(source.acceptIncomplete && (sourceId || (bed && explicitDiet)))) return;
+    const diet = source.acceptIncomplete
+      ? (indexes.dieta >= 0 ? explicitDiet : censusValue(source.defaultDiet))
+      : indexes.dieta >= 0 ? String(row[indexes.dieta] || "Geral").trim() || "Geral" : source.defaultDiet || "Geral";
     const shift = indexes.plantao >= 0 ? String(row[indexes.plantao] || source.plantao || "").trim() : String(source.plantao || "");
     const personType = String(source.pessoaTipo || "PACIENTE").toUpperCase();
     const meals = resolveMeals(row, indexes, source);
@@ -118,7 +138,7 @@ function buildCensusRecords(values, source, options = {}) {
     meals.forEach(([meal, , defaultTime]) => {
       const sourceKey = `${person}:${meal}`;
       const id = stableId([source.empresaId, source.unidadeId, date, sourceKey]);
-      records.push({
+      const record = {
         id,
         empresaId: source.empresaId,
         unidadeId: source.unidadeId,
@@ -140,7 +160,8 @@ function buildCensusRecords(values, source, options = {}) {
         chaveOrigem: sourceKey,
         fonteId: source.id || slug(source.nome || source.setorId),
         sincronizadoEm: syncTime
-      });
+      };
+      records.push(source.acceptIncomplete ? withCensusCompleteness(record) : record);
     });
   });
   return records;
@@ -167,4 +188,4 @@ function reconcileCensus(existing = {}, incoming = [], syncTime = Date.now(), sy
   return result;
 }
 
-module.exports = { buildCensusRecords, reconcileCensus, normalize, stableId, censusHeaders, DEFAULT_ALIASES, MEALS, suspendedDiet };
+module.exports = { buildCensusRecords, reconcileCensus, normalize, stableId, censusHeaders, DEFAULT_ALIASES, MEALS, suspendedDiet, censusValue, censusFields, withCensusCompleteness };

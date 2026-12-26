@@ -119,3 +119,41 @@ test("monitor encontra a inclusão, aguarda revisão ou publica sem substituir o
   await poll();
   assert.deepEqual((await nextDay.get()).val(), newCensus);
 });
+
+test("copeira completa uma pendência da própria unidade com registro de autoria", async (t) => {
+  const { operationalClock } = require("../functions/census-clock");
+  const { buildCensusRecords } = require("../scripts/lib/censo-planilha");
+  assert.equal(process.env.FIREBASE_DATABASE_EMULATOR_HOST, "127.0.0.1:9105");
+  const company = "teste_completude";
+  const staff = "copeira_completude";
+  const outsider = "copeira_outra_unidade";
+  const { date, meal } = operationalClock(Date.now(), "America/Sao_Paulo");
+  const app = initializeApp({ projectId: "demo-menugestor-rules",
+    databaseURL: "https://demo-menugestor-rules-default-rtdb.firebaseio.com" }, "censo-completude-teste");
+  const db = getDatabase(app);
+  const day = `censosAlimentaresEmpresas/${company}/${date}`;
+  t.after(async () => {
+    await db.ref().update({ [day]: null, [`usuarios/${staff}`]: null, [`usuarios/${outsider}`]: null });
+    await deleteApp(app);
+  });
+  const [record] = buildCensusRecords([["Nome", "Leito", "Dieta"], ["Pessoa fictícia", "101-2", ""]], {
+    id: "maternidade", nome: "maternidade", tipo: "google_sheets", empresaId: company, unidadeId: "u1",
+    setorId: "maternidade", acceptIncomplete: true, defaultMeals: [meal || "Café da manhã"]
+  }, { date });
+  await db.ref().update({
+    [`${day}/${record.id}`]: record,
+    [`usuarios/${staff}`]: { empresaId: company, unidadeId: "u1", ativo: true, cargo: "Copeira" },
+    [`usuarios/${outsider}`]: { empresaId: company, unidadeId: "u2", ativo: true, cargo: "Copeira" }
+  });
+  const store = firebaseStore({}, { runtimeApp: app });
+  const complete = (uid, email_verified = true) => store.completeData({ auth: { uid, token: { email_verified } },
+    data: { data: date, id: record.id, campos: { dieta: "Geral" } } });
+  await assert.rejects(complete(staff, false), { status: 401 });
+  await assert.rejects(complete(outsider), { status: 403 });
+  assert.deepEqual(await complete(staff), { pendente: false });
+  const updated = (await db.ref(`${day}/${record.id}`).get()).val();
+  assert.equal(updated.complementoCenso.uid, staff);
+  assert.equal(updated.nomeExibicao, record.nomeExibicao);
+  assert.equal(updated.status, "PENDENTE");
+  assert.equal(updated.dieta, "Geral");
+});

@@ -4,8 +4,8 @@ const { initializeApp, cert } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getDatabaseWithUrl } = require("firebase-admin/database");
 const access = require("../../site-menugestor/access-policy");
-const { normalize, DEFAULT_ALIASES, MEALS, reconcileCensus, suspendedDiet } = require("./censo-planilha");
-const { classifyAdditions, addToCensus, personIdentity, leavingCensus, markWithdrawals } = require("./censo-monitor");
+const { normalize, DEFAULT_ALIASES, MEALS, reconcileCensus, withCensusCompleteness, censusFields, censusValue } = require("./censo-planilha");
+const { classifyAdditions, addToCensus, personIdentity, leavingCensus, markWithdrawals, observeComplements, applyCensusCompletion } = require("./censo-monitor");
 const { operationalClock, upcomingMeal } = require("../../functions/census-clock");
 const { readSourceRows, googleSheetTabs, publicGoogleSheetRows, publicGoogleSheetTabs } = require("./censo-fontes");
 const { isFileSource, uploadedRows, MAX_REQUEST } = require("./censo-upload");
@@ -103,7 +103,7 @@ function mappedRows(rows, source, body, scope, company, now, allowEmpty = false)
     return [field, column];
   }));
   const dietMode = body.dietMode || "coluna";
-  if (!["coluna", "padrao", "manual"].includes(dietMode)) fail("Escolha como informar a dieta.");
+  if (!["coluna", "padrao", "manual", "copeira"].includes(dietMode)) fail("Escolha como informar a dieta.");
   const defaultDiet = dietMode === "padrao" ? text(body.defaultDiet, 80, "a dieta padrão") : "";
   if (dietMode !== "coluna") columnIndexes.dieta = -1;
   const monitor = body.monitor || "desligado";
@@ -129,16 +129,13 @@ function mappedRows(rows, source, body, scope, company, now, allowEmpty = false)
   for (const row of rows.slice(source.headerRow, rowLimit)) {
     if (endMarker && row.some((cell) => normalize(cell) === normalize(endMarker))) break;
     const name = normalize(row[columnIndexes.nome]);
-    if (!name || name === normalize(headers[columnIndexes.nome])) continue;
-    if (!normalize(row[columnIndexes.leito]) || (dietMode === "coluna" && !normalize(row[columnIndexes.dieta]))) {
-      fail("Há uma linha com nome e sem leito ou dieta. Confira o intervalo ou corrija a planilha.");
-    }
+    if (name && name === normalize(headers[columnIndexes.nome])) continue;
     filtered.push(row);
   }
   const people = new Set();
   const records = recordsForSource(filtered, {
     ...source, nome: source.id, empresaId: company, unidadeId, unidadeNome: scope.unidadeNome,
-    setorId: scope.setorId, setorNome, pessoaTipo, columnIndexes, defaultMeals,
+    setorId: scope.setorId, setorNome, pessoaTipo, columnIndexes, defaultMeals, acceptIncomplete: true,
     defaultDiet: dietMode === "manual" ? "A confirmar" : defaultDiet,
     tipo: source.tipo === "demo" ? "google_sheets" : source.tipo, usarIdentidadeDaPessoa: true
   }, { date: data, syncTime: now, onPerson: (person) => people.add(person) });
@@ -161,9 +158,7 @@ function applyDiets(records, submitted, required) {
     const value = overrides[personKey(record)];
     if (!required && value == null) return record;
     const dieta = text(value, 80, "a dieta de cada pessoa");
-    const suspended = suspendedDiet(dieta);
-    return { ...record, dieta, status: suspended ? "SUSPENSO" : "PENDENTE",
-      observacaoOperacional: suspended ? "Dieta suspensa na revisão" : "" };
+    return withCensusCompleteness({ ...record, dieta });
   });
 }
 
@@ -232,10 +227,9 @@ function detectCensusHeader(rows) {
   const index = rows.slice(0, 30).findIndex((row) => {
     const fields = row.map((value) => normalize(value).replace(/^[^a-z0-9]+/, ""));
     return fields.some((field) => /^(leito|quarto|sala|box)\b/.test(field)) &&
-      fields.some((field) => /^(paciente|pessoa|acompanhante|nome)\b/.test(field)) &&
-      fields.some((field) => /^(dieta|alimentacao|regime)\b/.test(field));
+      fields.some((field) => /^(paciente|pessoa|acompanhante|nome)\b/.test(field));
   });
-  if (index < 0) fail("Não encontrei uma linha com os cabeçalhos de nome, leito e dieta. Em Opções avançadas, informe a linha do cabeçalho.", 422);
+  if (index < 0) fail("Não encontrei uma linha com os cabeçalhos de nome e leito. Em Opções avançadas, informe a linha do cabeçalho.", 422);
   return index + 1;
 }
 
@@ -525,8 +519,9 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
             }, undefined, false);
           } else {
             const previous = await get(day);
-            const { additions, conflicts } = classifyAdditions(previous, records, observedClock);
-            pending = additions.length + conflicts.length + leavingCensus(previous, id, observation.people, observedClock).length;
+            const change = observeComplements(previous, records, observation.people);
+            const { additions, conflicts } = classifyAdditions(previous, change.records, observedClock);
+            pending = additions.length + conflicts.length + leavingCensus(previous, id, change.people, observedClock).length;
           }
           await finish({ checkedAt: time, checkedDate: date, pending: pending || 0, failed: false, waiting: false });
         } catch {
@@ -534,6 +529,43 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
           onError?.();
         }
       }));
+    },
+    async completeData(request) {
+      const uid = request.auth?.uid;
+      if (!uid || request.auth.token?.email_verified !== true) fail("Entre com um e-mail confirmado.", 401);
+      const profile = await get(db.ref("usuarios").child(uid));
+      if (!access.allowed(profile, "censoAlimentarAtender") ||
+          !/^[a-zA-Z0-9_-]+$/.test(profile.empresaId || "")) fail("Você não pode atender este censo.", 403);
+      const { data, id, campos } = request.data || {};
+      if (!/^[a-f0-9]{24}$/.test(id || "") || typeof campos !== "object" || !campos || Array.isArray(campos) ||
+          !Object.keys(campos).length || Object.keys(campos).some((field) => !censusFields.includes(field))) {
+        fail("Confira os campos informados.");
+      }
+      const fields = Object.fromEntries(Object.entries(campos).map(([field, value]) => {
+        const cleaned = censusValue(text(value, 80, "os dados do atendimento"));
+        if (!cleaned) fail("Informe dados confirmados para o atendimento.");
+        return [field, cleaned];
+      }));
+      const zone = await get(db.ref(`empresas/${profile.empresaId}/configuracoes/operacao/fusoHorario`));
+      const now = Date.now();
+      const clock = operationalClock(now, zone);
+      if (data !== clock.date) fail("Complete somente uma pendência do censo de hoje.", 409);
+      const day = db.ref(`censosAlimentaresEmpresas/${profile.empresaId}/${data}`);
+      let rejected;
+      const result = await day.transaction((current) => {
+        if (current == null) return null;
+        try {
+          return applyCensusCompletion(current, id, fields, uid, now, clock, (record) =>
+            record.empresaId === profile.empresaId && access.unitAllowed(profile, record.unidadeId));
+        } catch (error) {
+          rejected = error;
+          return undefined;
+        }
+      }, undefined, false);
+      if (!result.committed && rejected) throw rejected;
+      const record = result.snapshot.val()?.[id];
+      if (!result.committed || !record) fail("Não foi possível salvar a pendência.", 409);
+      return { pendente: record.status === "DADOS_PENDENTES" };
     },
     async readRows(source, ctx) {
       return readLinkedSheet(source, () => sheets.credentials(ctx.company, source.spreadsheetId), sheetsRequest);
@@ -557,6 +589,8 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
       const reviewed = ["revisao", "automatico"].includes(source.mapping?.monitor) &&
         (source.mapping.data === mapping.data || (dailyJob?.version === source.version && dailyJob.checkedDate === mapping.data));
       const reconcile = (previous, incoming, time, synced, validate) => {
+        const observed = observeComplements(previous, incoming, people);
+        incoming = observed.records;
         if (!clock) return reconcileForPublication(previous, incoming, time, synced, validate);
         // Skip blanket removal of past or filtered meals and retain completed attendance as-is.
         const next = reconcileForPublication(previous, incoming, time, new Set(), () => {
@@ -572,7 +606,7 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
             }
           }
         }
-        markWithdrawals(next, leavingCensus(previous, source.id, new Set(people), clock), time);
+        markWithdrawals(next, leavingCensus(previous, source.id, observed.people, clock), time);
         return next;
       };
       if (runtimeApp) {
@@ -775,7 +809,8 @@ function createCensusApi(store, { allowedOrigin } = {}) {
         }
       const items = records.map((record) => {
         const { nomeExibicao, leito, dieta, refeicao, status } = record;
-        return { nomeExibicao, leito, dieta, refeicao, status, pessoaKey: personKey(record) };
+        return { nomeExibicao, leito, dieta, refeicao, status, dadosFaltantes: record.dadosFaltantes,
+          pessoaKey: personKey(record) };
       });
         return send(200, { token: preview.token, count: records.length, items, mapping,
           reenviarArquivo: Boolean(persisted && isFileSource(source.tipo)) });

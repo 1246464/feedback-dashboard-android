@@ -337,7 +337,8 @@ function renderCensusMapping(body, sources, units, selected, draft = null) {
         ${selected.monitorInfo?.pending ? `<p>${selected.monitorInfo.pending} registro(s) de refeição aguardando revisão.</p>` : ""}
         <div class="employee-form-grid">
           <label>Origem da dieta<select name="dietMode">${options([
-            ["coluna", "Coluna da planilha"], ["padrao", "Dieta padrão por fonte"], ["manual", "Preencher por pessoa na prévia"]
+            ["coluna", "Coluna da planilha"], ["padrao", "Dieta padrão por fonte"],
+            ["manual", "Preencher por pessoa na prévia"], ["copeira", "Completar no aplicativo"]
           ], mapping.dietMode || "coluna")}</select></label>
           <label data-census-default-diet>Dieta padrão<input name="defaultDiet" maxlength="80" value="${escapeHtml(mapping.defaultDiet || "")}"></label>
           <label>Parar ao encontrar<input name="endMarker" maxlength="80" value="${escapeHtml(mapping.endMarker || "")}" placeholder="Ex.: Altas"></label>
@@ -422,7 +423,8 @@ function renderCensusPreview(body, preview, back, file) {
       <p><strong>${count} registro(s) de refeição</strong> · ${escapeHtml(mapping.unidadeNome)} · ${escapeHtml(mapping.setorNome)} · ${escapeHtml(mapping.data)}</p>
       <p>${mapping.pessoaTipo === "PACIENTE" ? "Pacientes" : "Acompanhantes"} · ${isDemoMode() ? "Publicação de demonstração" : "Confira a lista que será disponibilizada no aplicativo."}</p>
       ${table(["Leito", "Pessoa", "Dieta", "Refeição", "Status"], preview.items.map((record) => `<tr>
-        ${[record.leito, record.nomeExibicao, record.dieta, record.refeicao, censusStatuses[record.status]].map((value) => `<td>${escapeHtml(value)}</td>`).join("")}
+        ${[record.leito || "Leito pendente", record.nomeExibicao || "Nome pendente", record.dieta || "Dieta pendente",
+          record.refeicao, censusStatuses[record.status]].map((value) => `<td>${escapeHtml(value)}</td>`).join("")}
       </tr>`))}
       <p role="status" data-census-panel-feedback></p>
       <details${mapping.dietMode === "manual" ? " open" : ""}><summary>Revisar dietas por pessoa</summary>
