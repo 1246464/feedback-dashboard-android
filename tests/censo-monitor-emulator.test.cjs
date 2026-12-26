@@ -19,9 +19,11 @@ test("monitor encontra a inclusão, aguarda revisão ou publica sem substituir o
   });
 
   let spreadsheet = "Leito,Pessoa\n201-1,Pessoa fictícia A";
-  const store = firebaseStore({}, { runtimeApp: app, sheetsRequest: async () => new Response(spreadsheet, {
-    headers: { "content-type": "text/csv" }
-  }) });
+  let reads = 0;
+  const store = firebaseStore({}, { runtimeApp: app, sheetsRequest: async () => {
+    reads++;
+    return new Response(spreadsheet, { headers: { "content-type": "text/csv" } });
+  } });
   const ctx = { company };
   const scope = { unidadeId: "u1", unidadeNome: "Matriz", setorId: "mat", setorNome: "Maternidade",
     pessoaTipo: "PACIENTE", data: date };
@@ -81,4 +83,39 @@ test("monitor encontra a inclusão, aguarda revisão ou publica sem substituir o
   assert.equal(afterDeparture[before.id].servidoEm, 100);
   assert.deepEqual(afterDeparture[added.id], added);
   for (const record of later) assert.equal(afterDeparture[record.id].status, "SAIU_CENSO");
+
+  const nextDate = "2026-12-15";
+  const nextDay = day.parent.child(nextDate);
+  source.version = "versao-3";
+  source.mapping.monitor = "revisao";
+  source.mapping.dailyStart = "05:00";
+  await store.set(ctx, source);
+  spreadsheet = "Leito,Pessoa\n209-1,Pessoa fictícia do novo dia";
+  observed = { date: nextDate, meal: null, minute: 299 };
+  const beforeStart = reads;
+  await poll();
+  assert.equal(reads, beforeStart);
+  assert.equal((await monitor.child("waiting").get()).val(), true);
+  assert.equal((await nextDay.get()).val(), null);
+
+  observed.minute = 300;
+  await poll();
+  assert.equal((await monitor.child("checkedDate").get()).val(), nextDate);
+  assert.equal((await monitor.child("pending").get()).val(), 1);
+  assert.equal((await nextDay.get()).val(), null);
+
+  source.version = "versao-4";
+  source.mapping.monitor = "automatico";
+  await store.set(ctx, source);
+  await poll();
+  const newCensus = (await nextDay.get()).val();
+  const [newMeal] = Object.values(newCensus);
+  assert.equal(Object.keys(newCensus).length, 1);
+  assert.equal(newMeal.leito, "209-1");
+  assert.equal(newMeal.data, nextDate);
+  assert.equal(newMeal.alertaCensoEm, undefined);
+  assert.equal((await store.get(ctx, id)).mapping.data, date);
+  assert.deepEqual((await day.get()).val(), afterDeparture);
+  await poll();
+  assert.deepEqual((await nextDay.get()).val(), newCensus);
 });

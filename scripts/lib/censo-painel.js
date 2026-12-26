@@ -84,6 +84,12 @@ function sourceFields(body, demo) {
   return { ...source, range };
 }
 
+function dailyStartMinute(value) {
+  if (typeof value !== "string" || !/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value)) return null;
+  const [hours, minutes] = value.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
 function mappedRows(rows, source, body, scope, company, now, allowEmpty = false) {
   const headers = headersFor(rows, source.headerRow);
   if (JSON.stringify(headers) !== JSON.stringify(source.headers)) fail("O cabeçalho mudou. Teste a fonte novamente em Integrações.", 409);
@@ -104,6 +110,10 @@ function mappedRows(rows, source, body, scope, company, now, allowEmpty = false)
   if (!["desligado", "revisao", "automatico"].includes(monitor) ||
       (monitor !== "desligado" && source.tipo !== "google_sheets") ||
       (monitor === "automatico" && dietMode === "manual")) fail("Escolha um monitoramento compatível com a fonte e a dieta.");
+  const dailyStart = body.dailyStart || "";
+  if (dailyStart && (monitor === "desligado" || dailyStartMinute(dailyStart) == null)) {
+    fail("Escolha um horário válido e mantenha o monitoramento ligado para iniciar o censo diariamente.");
+  }
   const monitorMinutes = Number(body.monitorMinutes || 2);
   if (!monitorIntervals.includes(monitorMinutes)) fail("Escolha um intervalo válido para o monitoramento.");
   const endMarker = body.endMarker ? text(body.endMarker, 80, "o marcador de fim") : "";
@@ -134,7 +144,7 @@ function mappedRows(rows, source, body, scope, company, now, allowEmpty = false)
   }, { date: data, syncTime: now, onPerson: (person) => people.add(person) });
   if (!allowEmpty && !records.length) fail("Nenhuma refeição encontrada. Confira as marcações e o intervalo.");
   if (records.length > 1000) fail("Divida a fonte em intervalos menores, com até 1000 registros por prévia.");
-  return { records, people: [...people], mapping: { ...scope, columns: body.columns, defaultMeals, dietMode, defaultDiet, endMarker, rowLimit, monitor, monitorMinutes } };
+  return { records, people: [...people], mapping: { ...scope, columns: body.columns, defaultMeals, dietMode, defaultDiet, endMarker, rowLimit, monitor, monitorMinutes, dailyStart } };
 }
 
 function personKey(record) {
@@ -422,7 +432,8 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
         if (!runtimeApp || !["revisao", "automatico"].includes(source.mapping?.monitor)) return source;
         const job = await get(db.ref(`censoMonitores/${source.id}`));
         return { ...source, monitorInfo: job?.version === source.version
-          ? { checkedAt: job.checkedAt || 0, pending: job.pending || 0, failed: job.failed === true, ended: job.ended === true }
+          ? { checkedAt: job.checkedAt || 0, checkedDate: job.checkedDate || "", pending: job.pending || 0,
+            failed: job.failed === true, ended: job.ended === true, waiting: job.waiting === true }
           : null };
       }));
     },
@@ -484,12 +495,21 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
           ]);
           const observedClock = clock(time, zone);
           const { date, meal } = observedClock;
-          if (mapping.data !== date || unit?.ativo === false || !unit) {
+          const dailyStart = dailyStartMinute(mapping.dailyStart);
+          const newDay = mapping.data !== date;
+          if (!unit || unit.ativo === false || (newDay && dailyStart == null)) {
             await finish({ dueAt: 0, ended: true });
             return;
           }
+          if (newDay && (mapping.data > date || observedClock.minute < dailyStart)) {
+            const wait = mapping.data > date ? 1440 - observedClock.minute + dailyStart : dailyStart - observedClock.minute;
+            await finish({ dueAt: Math.floor(time / 60_000) * 60_000 + wait * 60_000, waiting: true,
+              pending: 0, failed: false });
+            return;
+          }
           const { rows } = await readLinkedSheet(source, () => sheets.credentials(ctx.company, source.spreadsheetId), sheetsRequest);
-          const { records, people } = mappedRows(rows, source, mapping, mapping, ctx.company, time, true);
+          const scope = { ...mapping, data: date };
+          const { records, people } = mappedRows(rows, source, mapping, scope, ctx.company, time, true);
           const observation = { sourceId: id, people: new Set(people), clock: observedClock };
           const currentSource = await get(settings(ctx.company).child(id).child("version"));
           if (currentSource !== scheduled.version || clock(Date.now(), zone).date !== date) return;
@@ -497,7 +517,8 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
           let pending;
           if (mapping.monitor === "automatico") {
             await day.transaction((current) => {
-              const next = addToCensus(current, records, time, meal || null, observation);
+              const firstCheck = newDay && claim.snapshot.val()?.checkedDate !== date;
+              const next = addToCensus(current, records, time, firstCheck ? null : meal || null, observation);
               pending = next.conflicts.length;
               // An empty local cache must not skip withdrawals from the server snapshot.
               return current == null ? next.result ?? null : next.result;
@@ -507,9 +528,9 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
             const { additions, conflicts } = classifyAdditions(previous, records, observedClock);
             pending = additions.length + conflicts.length + leavingCensus(previous, id, observation.people, observedClock).length;
           }
-          await finish({ checkedAt: time, pending: pending || 0, failed: false });
+          await finish({ checkedAt: time, checkedDate: date, pending: pending || 0, failed: false, waiting: false });
         } catch {
-          await finish({ checkedAt: time, failed: true });
+          await finish({ checkedAt: time, failed: true, waiting: false });
           onError?.();
         }
       }));
@@ -531,6 +552,10 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
           fail("A prévia coincide com um registro de outra fonte.", 409);
         }
       };
+      const dailyJob = runtimeApp && source.mapping?.dailyStart
+        ? await get(db.ref(`censoMonitores/${source.id}`)) : null;
+      const reviewed = ["revisao", "automatico"].includes(source.mapping?.monitor) &&
+        (source.mapping.data === mapping.data || (dailyJob?.version === source.version && dailyJob.checkedDate === mapping.data));
       const reconcile = (previous, incoming, time, synced, validate) => {
         if (!clock) return reconcileForPublication(previous, incoming, time, synced, validate);
         // Skip blanket removal of past or filtered meals and retain completed attendance as-is.
@@ -540,7 +565,6 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
             fail("O censo foi atualizado. Gere uma nova prévia.", 409);
           }
         });
-        const reviewed = ["revisao", "automatico"].includes(source.mapping?.monitor) && source.mapping.data === mapping.data;
         if (reviewed) {
           for (const record of incoming) {
             if (!previous[record.id] && record.status === "PENDENTE" && record.refeicao === clock.meal) {
@@ -625,7 +649,8 @@ function createCensusApi(store, { allowedOrigin } = {}) {
     try {
       const ctx = await store.identify(req);
       if (req.method === "GET" && action === "sources") {
-        return send(200, { sources: await store.list(ctx), units: ctx.units, sheetsIdentity: store.sheetsIdentity(ctx) });
+        return send(200, { sources: await store.list(ctx), units: ctx.units, sheetsIdentity: store.sheetsIdentity(ctx),
+          today: operationalClock(Date.now(), ctx.zone).date });
       }
       if (req.method === "GET" && action === "demo-published" && ctx.demo) {
         const date = new URL(req.url, "http://localhost").searchParams.get("data");
@@ -731,8 +756,8 @@ function createCensusApi(store, { allowedOrigin } = {}) {
         const scope = { unidadeId, unidadeNome: ctx.units[unidadeId].nome, setorNome, setorId, pessoaTipo, data };
         const observedClock = operationalClock(now, ctx.zone);
         const clock = !ctx.demo && observedClock.date === data ? observedClock : null;
-        const followUp = Boolean(clock && source.mapping?.data === data &&
-          ["revisao", "automatico"].includes(source.mapping.monitor));
+        const followUp = Boolean(clock && ["revisao", "automatico"].includes(source.mapping?.monitor) &&
+          (source.mapping.data === data || (source.mapping.dailyStart && source.mapping.data < data)));
         const scanned = mappedRows((await readInput(source, ctx, body)).rows, source, body, scope, ctx.company, now, followUp);
         const { mapping, people } = scanned;
         const records = scanned.records.filter((record) => upcomingMeal(record.refeicao, clock));
