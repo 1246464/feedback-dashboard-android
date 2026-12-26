@@ -426,6 +426,24 @@ describe("censo alimentar", () => {
     }));
   });
 
+  test("dados pendentes bloqueiam o atendimento enquanto o complemento é registrado pelo servidor", async () => {
+    const path = `${censusPath}/censo_a`;
+    const attendant = ref(db("copeira_a", "copeira@a.test"), path);
+    const served = { status: "SERVIDO", atualizadoPor: "copeira_a", atualizadoEm: 3000,
+      servidoPor: "copeira_a", servidoEm: 3000 };
+    await env.withSecurityRulesDisabled((context) => update(ref(context.database(), path), {
+      status: "DADOS_PENDENTES", dieta: "", dadosFaltantes: ["dieta"]
+    }));
+    await assertFails(update(attendant, served));
+    await assertFails(update(attendant, { dieta: "Geral", status: "PENDENTE" }));
+    await env.withSecurityRulesDisabled((context) => update(ref(context.database(), path), {
+      status: "PENDENTE", dieta: "Geral", dadosFaltantes: null,
+      complementoCenso: { uid: "copeira_a", em: 2500, campos: { dieta: "Geral" } }
+    }));
+    await assertFails(update(attendant, { complementoCenso: null }));
+    await assertSucceeds(update(attendant, served));
+  });
+
   test("clientes não podem forjar um evento de notificação do censo", async () => {
     const admin = db("admin_a", "admin@a.test");
     await assertFails(set(ref(admin, "censoMonitores/job-ficticio"), { dueAt: 1 }));

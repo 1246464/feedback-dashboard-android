@@ -62,6 +62,36 @@ test("publica somente a prévia confirmada, usando a unidade e as colunas escolh
   assert.equal((await send("sources")).body.sources[0].mapping.columns.almoco, 4);
 });
 
+test("Maternidade reconhece leitos no plural e importa os blocos ativos sem coluna de dieta", async (t) => {
+  const store = demoStore();
+  const identify = store.identify;
+  store.identify = async () => ({ ...await identify(), demo: false });
+  store.readRows = async () => ({ publicLink: true, rows: [
+    ["Data"], ["ALOJAMENTO CONJUNTO"], [],
+    ["LEITOS", "NOME DA PACIENTE", "ID"],
+    ["201-1", "INTERDITADO"], ["201-2", "Pessoa fictícia A"], ["202-1", ""],
+    ["CPN"], ["Leito", "Paciente", "ID"],
+    ["209-1", "Pessoa fictícia B"], ["209-2", "Fechado"],
+    ["Altas", "Pessoa fictícia de alta"], ["300-1", "Pessoa fora do bloco"]
+  ] });
+  const { send } = await start(t, store);
+  const { body: { source } } = await send("test", {
+    tipo: "google_sheets", nome: "Maternidade fictícia",
+    link: "https://docs.google.com/spreadsheets/d/ficticia/edit?gid=0"
+  });
+  assert.equal(source.status, "Pronta", source.message);
+  assert.equal(source.headerRow, 4);
+  const { status, body: preview } = await send("preview", {
+    ...mapping, id: source.id, columns: { leito: 0, nome: 1 },
+    dietMode: "padrao", defaultDiet: "Geral", defaultMeals: ["Almoço"],
+    endMarker: "Altas", ignoredLabels: "Fechado"
+  });
+  assert.equal(status, 200, preview.message);
+  assert.deepEqual(preview.items.map(({ leito, dieta }) => [leito, dieta]), [
+    ["201-2", "Geral"], ["209-1", "Geral"]
+  ]);
+});
+
 test("reteste invalida prévia e fonte sem autorização fica pendente", async (t) => {
   const store = demoStore();
   const original = store.readRows;
@@ -547,4 +577,33 @@ test("a prévia do dia não cria café ou almoço para uma admissão após o mei
   assert.equal(result.status, 200);
   assert.deepEqual([...new Set(result.body.items.map((item) => item.refeicao))], ["Lanche", "Jantar", "Ceia"]);
   assert.equal((await send("publish", { token: result.body.token })).body.count, 9);
+});
+
+test("uma linha incompleta vira pendência e mantém as demais refeições válidas", async (t) => {
+  const { send } = await start(t);
+  const arquivo = Buffer.from("Leito;Pessoa;Dieta\n101;Pessoa A;Geral\n102;Pessoa B;\n;Pessoa C;Pastosa\n103;;Pastosa\n104;;").toString("base64");
+  const { body: { source } } = await send("test", { nome: "Setor fictício", tipo: "csv_arquivo", headerRow: 1, arquivo });
+  const { body: preview } = await send("preview", { ...mapping, id: source.id, arquivo,
+    columns: { leito: 0, nome: 1, dieta: 2 }, defaultMeals: ["Almoço"] });
+  assert.deepEqual(preview.items.map((record) => [record.leito, record.status, record.dadosFaltantes]),
+    [["101", "PENDENTE", []], ["102", "DADOS_PENDENTES", ["dieta"]], ["", "DADOS_PENDENTES", ["leito"]],
+      ["103", "DADOS_PENDENTES", ["nomeExibicao"]]]);
+  const { body: published } = await send("publish", { token: preview.token });
+  assert.equal(published.count, 4);
+  assert.equal(published.records[1].dieta, "");
+});
+
+test("teste por link detecta o cabeçalho mesmo sem dieta e pode deixar a confirmação para o aplicativo", async (t) => {
+  const store = demoStore();
+  const identify = store.identify;
+  store.identify = async () => ({ ...await identify(), demo: false });
+  store.readRows = async () => [["Leito", "Paciente"], ["101-1", "Pessoa A"]];
+  const { send } = await start(t, store);
+  const { body: { source } } = await send("test", { tipo: "google_sheets",
+    link: "https://docs.google.com/spreadsheets/d/ficticia/edit?gid=0" });
+  assert.equal(source.status, "Pronta");
+  const { body: preview } = await send("preview", { ...mapping, id: source.id,
+    columns: { leito: 0, nome: 1 }, defaultMeals: ["Almoço"], dietMode: "copeira", monitor: "automatico" });
+  assert.equal(preview.items[0].status, "DADOS_PENDENTES");
+  assert.equal((await send("publish", { token: preview.token })).body.count, 1);
 });

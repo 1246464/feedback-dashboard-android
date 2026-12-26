@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.text.InputFilter;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.AdapterView;
@@ -34,6 +35,8 @@ import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.Query;
 import com.google.firebase.database.ValueEventListener;
+import com.google.firebase.functions.FirebaseFunctions;
+import com.google.firebase.functions.FirebaseFunctionsException;
 
 import java.text.Normalizer;
 import java.text.SimpleDateFormat;
@@ -390,7 +393,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
         for (DataSnapshot record : ordered) {
             if (!mealMatches(record)) continue;
             String status = text(record, "status");
-            boolean waiting = "PENDENTE".equals(status);
+            boolean waiting = "PENDENTE".equals(status) || "DADOS_PENDENTES".equals(status);
             if ("SERVIDO".equals(status)) servedCount++;
             if (history) {
                 if (isToday && waiting && !CensoHorarioUtil.refeicaoAnterior(text(record, "refeicao"), currentMeal)) continue;
@@ -520,6 +523,17 @@ public class CensoAlimentarActivity extends AppCompatActivity {
             actions.addView(notServed, weightedButtonParams(0));
             actions.addView(servedButton, weightedButtonParams(dp(8)));
             card.addView(actions);
+        } else if (!history && "DADOS_PENDENTES".equals(text(record, "status"))) {
+            List<String> missing = new ArrayList<>();
+            for (Map.Entry<String, String> field : completionLabels().entrySet()) {
+                if (missingField(record, field.getKey())) missing.add(field.getValue());
+            }
+            card.addView(textView("Falta confirmar: " + String.join(", ", missing), 13, Color.rgb(183, 76, 38), true));
+            if (canAttend) {
+                Button complete = actionButton("Completar dados", true);
+                complete.setOnClickListener(view -> askMissingData(record));
+                card.addView(complete);
+            }
         } else if ("SERVIDO".equals(text(record, "status"))) {
             String by = first(text(record, "servidoPorNome"), "Equipe autorizada");
             TextView audit = textView("Registrado por " + by, 11, Color.rgb(88, 117, 103), false);
@@ -532,6 +546,78 @@ public class CensoAlimentarActivity extends AppCompatActivity {
         cardParams.setMargins(0, 0, 0, dp(10));
         card.setLayoutParams(cardParams);
         return card;
+    }
+
+    private static Map<String, String> completionLabels() {
+        Map<String, String> labels = new LinkedHashMap<>();
+        labels.put("nomeExibicao", "Nome");
+        labels.put("leito", "Leito ou sala");
+        labels.put("dieta", "Dieta confirmada");
+        return labels;
+    }
+
+    private static boolean missingField(DataSnapshot record, String key) {
+        String value = normalize(text(record, key));
+        return value.isEmpty() || "-".equals(value) || "—".equals(value) || "n/a".equals(value)
+                || "nao informado".equals(value) || "a confirmar".equals(value);
+    }
+
+    private void askMissingData(DataSnapshot record) {
+        Map<String, EditText> fields = new LinkedHashMap<>();
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(8), dp(20), dp(8));
+        for (Map.Entry<String, String> field : completionLabels().entrySet()) {
+            if (!missingField(record, field.getKey())) continue;
+            EditText input = new EditText(this);
+            input.setHint(field.getValue());
+            input.setFilters(new InputFilter[]{ new InputFilter.LengthFilter(80) });
+            input.setSingleLine();
+            fields.put(field.getKey(), input);
+            content.addView(input);
+        }
+        if (fields.isEmpty()) return;
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Completar dados do atendimento")
+                .setMessage("Preencha só os dados que você confirmou.")
+                .setView(content)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Salvar", null)
+                .create();
+        dialog.setOnShowListener(ignored -> {
+            Button save = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            save.setOnClickListener(view -> {
+                Map<String, String> values = new HashMap<>();
+                fields.forEach((key, input) -> {
+                    String value = input.getText().toString().trim();
+                    if (!value.isEmpty()) values.put(key, value);
+                });
+                if (values.isEmpty()) {
+                    Toast.makeText(this, "Preencha pelo menos um dos campos.", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Map<String, Object> request = new HashMap<>();
+                request.put("id", record.getKey());
+                request.put("data", text(record, "data"));
+                request.put("campos", values);
+                save.setEnabled(false);
+                FirebaseFunctions.getInstance().getHttpsCallable("completeCensusData").call(request)
+                        .addOnCompleteListener(this, task -> {
+                            if (!dialog.isShowing()) return;
+                            save.setEnabled(true);
+                            if (task.isSuccessful()) {
+                                dialog.dismiss();
+                                Toast.makeText(this, "Dados salvos no censo.", Toast.LENGTH_SHORT).show();
+                            } else {
+                                Exception error = task.getException();
+                                String message = error instanceof FirebaseFunctionsException
+                                        ? error.getMessage() : "Não foi possível salvar. Tente novamente.";
+                                Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                            }
+                        });
+            });
+        });
+        dialog.show();
     }
 
     private Button actionButton(String value, boolean primary) {
@@ -648,6 +734,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
 
     private static String statusLabel(String status) {
         if ("PENDENTE".equals(status)) return "Pendente";
+        if ("DADOS_PENDENTES".equals(status)) return "Dados pendentes";
         if ("SERVIDO".equals(status)) return "Servido";
         if ("NAO_SERVIDO".equals(status)) return "Não servido";
         if ("SUSPENSO".equals(status)) return "Suspenso";
@@ -660,7 +747,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
 
     private static int statusColor(String status) {
         if ("SERVIDO".equals(status)) return Color.rgb(36, 122, 88);
-        if ("PENDENTE".equals(status)) return Color.rgb(216, 90, 42);
+        if ("PENDENTE".equals(status) || "DADOS_PENDENTES".equals(status)) return Color.rgb(216, 90, 42);
         return Color.rgb(105, 113, 123);
     }
 

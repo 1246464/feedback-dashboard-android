@@ -154,7 +154,7 @@ pelo terminal.
    desejadas. Cada aba selecionada é cadastrada como uma fonte. As abas que já
    têm uma fonte registrada são sinalizadas na lista. Em **Opções avançadas**,
    **Somente a aba do link** cadastra uma única aba identificada pelo `gid`.
-   A leitura procura nas primeiras 30 linhas pelo cabeçalho de nome, leito e dieta
+   A leitura procura nas primeiras 30 linhas pelo cabeçalho de nome e leito
    e aceita até 5.000 linhas e 80 colunas. Nas opções avançadas, indique um intervalo,
    como `'PS CENTRAL'!A2:L14`, ou informar a linha do cabeçalho contada a partir
    do início do intervalo. No Excel, informe o nome da aba ou deixe em branco para
@@ -363,10 +363,12 @@ na prévia. Qualquer exceção digitada na prévia vale para aquela publicação
 Em fontes com seções de altas, informe um texto exato em **Parar ao encontrar**
 ou preencha **Última linha**. Os títulos repetidos da coluna de nome são ignorados.
 
-Para a planilha pública da Maternidade, informe a linha 4 em **Integrações →
-Opções avançadas**. Mapeie a coluna 1 como Leito e a coluna 2 como Nome.
-Configure o marcador **Altas**, escolha as refeições aplicáveis e confira
-as dietas em **Revisar dietas por pessoa**.
+Na planilha pública da Maternidade, o cabeçalho **LEITOS / NOME DA
+PACIENTE** é identificado automaticamente. Mapeie **Leitos** e **Nome da
+paciente**, use **Altas** em **Parar ao encontrar** e escolha as refeições e a
+origem da dieta. A leitura mantém os blocos com pacientes, pula cabeçalhos
+repetidos e ignora leitos interditados. Use **Rótulos a ignorar em nome ou leito**
+se outra planilha tiver marcadores diferentes, separados por vírgulas.
 
 O monitoramento está disponível para Google Sheets e começa após
 confirmar a primeira publicação da fonte. Sem virada agendada, cada novo dia
@@ -419,3 +421,23 @@ ainda não passou. Quem sai da lista em uma leitura válida deixa a fila atual e
 as próximas, com a situação **Saiu do censo**. As refeições já servidas mantêm
 seus dados. No modo revisão, o gestor confirma as mudanças na nova prévia.
 Use **Histórico** para escolher a data e filtrar por refeição.
+
+### Dados faltantes no censo
+
+Ao encontrar uma pessoa sem nome, leito ou dieta, a importação mantém as
+refeições válidas da origem e marca a linha identificável como **Dados
+pendentes**. Um leito vazio com somente o número continua fora da lista.
+Um dado ausente na coluna de dieta fica pendente. Uma dieta padrão só é usada
+quando foi definida para aquela fonte. Se a planilha inteira não tiver essa
+coluna, selecione **Completar no aplicativo** em **Origem da dieta**, ou use
+uma dieta padrão definida pelo gestor.
+
+No Android, **Completar dados** mostra os campos em branco na refeição da
+vez. A copeiragem autorizada pode salvar os dados confirmados, inclusive em
+etapas. O censo registra a autoria e mantém o complemento nas releituras
+em que a planilha ainda deixa o campo em branco. Enquanto houver dados
+pendentes, o atendimento fica bloqueado para serviço. Os dados são
+gravados no censo do dia no Firebase.
+
+Para publicar, atualize as regras, o painel, o APK e as funções `censoApi`,
+`monitorCensus` e `completeCensusData`.

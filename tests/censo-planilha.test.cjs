@@ -119,3 +119,38 @@ test("saída durante o almoço retira o paciente das próximas filas e preserva 
   for (const record of records.slice(1)) assert.equal(result[record.id].status, "SAIU_CENSO");
   assert.equal(addToCensus(result, [], now + 120000, clock.meal, { sourceId: source.id, people: new Set(), clock }).result, undefined);
 });
+
+test("completar a dieta é restrito à pendência e o valor resiste à releitura", () => {
+  const { addToCensus, applyCensusCompletion, observeComplements } = require("../scripts/lib/censo-monitor");
+  const scope = { ...source, acceptIncomplete: true,
+    columns: { nome: ["Pessoa"] }, defaultMeals: ["Almoço", "Jantar"] };
+  const rows = [["Leito", "Pessoa", "Dieta"], ["101", "Pessoa A", ""]];
+  const [first, later] = buildCensusRecords(rows, scope);
+  const current = { [first.id]: first, [later.id]: later };
+  assert.equal(first.status, "DADOS_PENDENTES");
+  assert.throws(() => applyCensusCompletion(current, first.id, { dieta: "Geral" }, "atende", 10, null, () => false),
+    { status: 403 });
+  assert.throws(() => applyCensusCompletion(current, first.id, { leito: "999" }, "atende", 10, null, () => true),
+    { status: 409 });
+  const filled = applyCensusCompletion(current, first.id, { dieta: "Jejum absoluto" }, "atende", 10, null, () => true);
+  assert.equal(filled[first.id].status, "SUSPENSO");
+  assert.equal(filled[later.id].dieta, "Jejum absoluto");
+  const observed = observeComplements(filled, [first, later]);
+  assert.ok(observed.records.every((record) => record.dieta === "Jejum absoluto" && record.status === "SUSPENSO"));
+  assert.equal(addToCensus(filled, [first, later], 20).result, undefined);
+});
+
+test("a planilha completada encontra a pendência já corrigida sem duplicar a pessoa", () => {
+  const { addToCensus, applyCensusCompletion, personIdentity } = require("../scripts/lib/censo-monitor");
+  const scope = { ...source, tipo: "google_sheets", usarIdentidadeDaPessoa: true, acceptIncomplete: true,
+    defaultMeals: ["Almoço"], columns: { nome: ["Pessoa"] } };
+  const [pending] = buildCensusRecords([["Pessoa", "Leito", "Dieta"], ["", "101-1", "Geral"]], scope);
+  const fixed = applyCensusCompletion({ [pending.id]: pending }, pending.id, { nomeExibicao: "Pessoa A" }, "copeira", 10, null, () => true);
+  const [updated] = buildCensusRecords([["Pessoa", "Leito", "Dieta"], ["Pessoa A", "101-1", "Geral"]], scope);
+  assert.notEqual(pending.id, updated.id);
+  const sync = addToCensus(fixed, [updated], 20, "Almoço", {
+    sourceId: scope.id, people: new Set([personIdentity(updated)])
+  });
+  assert.equal(sync.result, undefined);
+  assert.deepEqual(sync.conflicts, []);
+});

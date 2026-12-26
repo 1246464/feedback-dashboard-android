@@ -2,7 +2,7 @@ const { getApp, initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
 const { getDatabase } = require("firebase-admin/database");
 const { getMessaging } = require("firebase-admin/messaging");
-const { onCall, onRequest } = require("firebase-functions/v2/https");
+const { HttpsError, onCall, onRequest } = require("firebase-functions/v2/https");
 const { onValueCreated, onValueWritten } = require("firebase-functions/v2/database");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const logger = require("firebase-functions/logger");
@@ -119,6 +119,17 @@ exports.notifyMealRequest = onValueWritten(trigger("/solicitacoesRefeicaoEmpresa
       || record.status === event.data.before.val()?.status) return;
   await notifications.send(event, { kind: "refeicao", unit: record.unidadeId, status: record.status,
     title: "Solicitação de refeição", body: "Há uma atualização operacional no MenuGestor." });
+});
+
+exports.completeCensusData = onCall({ region: "us-central1" }, async (request) => {
+  const { firebaseStore } = require("./generated-censo/scripts/lib/censo-painel");
+  try {
+    return await firebaseStore(process.env, { runtimeApp: getApp() }).completeData(request);
+  } catch (error) {
+    const code = { 400: "invalid-argument", 401: "unauthenticated", 403: "permission-denied", 409: "failed-precondition" }[error?.status];
+    if (code) throw new HttpsError(code, error.message);
+    throw new HttpsError("internal", "Não foi possível salvar os dados do censo.");
+  }
 });
 
 exports.monitorCensus = onSchedule({
