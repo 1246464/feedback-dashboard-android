@@ -62,6 +62,36 @@ test("publica somente a prévia confirmada, usando a unidade e as colunas escolh
   assert.equal((await send("sources")).body.sources[0].mapping.columns.almoco, 4);
 });
 
+test("Maternidade reconhece leitos no plural e importa os blocos ativos sem coluna de dieta", async (t) => {
+  const store = demoStore();
+  const identify = store.identify;
+  store.identify = async () => ({ ...await identify(), demo: false });
+  store.readRows = async () => ({ publicLink: true, rows: [
+    ["Data"], ["ALOJAMENTO CONJUNTO"], [],
+    ["LEITOS", "NOME DA PACIENTE", "ID"],
+    ["201-1", "INTERDITADO"], ["201-2", "Pessoa fictícia A"], ["202-1", ""],
+    ["CPN"], ["Leito", "Paciente", "ID"],
+    ["209-1", "Pessoa fictícia B"], ["209-2", "Fechado"],
+    ["Altas", "Pessoa fictícia de alta"], ["300-1", "Pessoa fora do bloco"]
+  ] });
+  const { send } = await start(t, store);
+  const { body: { source } } = await send("test", {
+    tipo: "google_sheets", nome: "Maternidade fictícia",
+    link: "https://docs.google.com/spreadsheets/d/ficticia/edit?gid=0"
+  });
+  assert.equal(source.status, "Pronta", source.message);
+  assert.equal(source.headerRow, 4);
+  const { status, body: preview } = await send("preview", {
+    ...mapping, id: source.id, columns: { leito: 0, nome: 1 },
+    dietMode: "padrao", defaultDiet: "Geral", defaultMeals: ["Almoço"],
+    endMarker: "Altas", ignoredLabels: "Fechado"
+  });
+  assert.equal(status, 200, preview.message);
+  assert.deepEqual(preview.items.map(({ leito, dieta }) => [leito, dieta]), [
+    ["201-2", "Geral"], ["209-1", "Geral"]
+  ]);
+});
+
 test("reteste invalida prévia e fonte sem autorização fica pendente", async (t) => {
   const store = demoStore();
   const original = store.readRows;

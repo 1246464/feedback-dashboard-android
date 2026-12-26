@@ -342,6 +342,7 @@ function renderCensusMapping(body, sources, units, selected, draft = null) {
           ], mapping.dietMode || "coluna")}</select></label>
           <label data-census-default-diet>Dieta padrão<input name="defaultDiet" maxlength="80" value="${escapeHtml(mapping.defaultDiet || "")}"></label>
           <label>Parar ao encontrar<input name="endMarker" maxlength="80" value="${escapeHtml(mapping.endMarker || "")}" placeholder="Ex.: Altas"></label>
+          <label>Rótulos a ignorar em nome ou leito<input name="ignoredLabels" maxlength="300" value="${escapeHtml(mapping.ignoredLabels || "")}" placeholder="Separe por vírgulas"></label>
           <label>Última linha (opcional)<input name="rowLimit" type="number" min="2" max="5000" value="${escapeHtml(mapping.rowLimit < 5000 ? mapping.rowLimit : "")}"></label>
           ${selected.tipo === "google_sheets" ? `<label>Monitorar novos registros<select name="monitor">${options([
             ["desligado", "Desligado"], ["revisao", "Aguardar revisão no painel"], ["automatico", "Incluir e avisar a copeira de plantão"]

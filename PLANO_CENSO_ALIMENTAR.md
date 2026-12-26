@@ -363,10 +363,12 @@ na prévia. Qualquer exceção digitada na prévia vale para aquela publicação
 Em fontes com seções de altas, informe um texto exato em **Parar ao encontrar**
 ou preencha **Última linha**. Os títulos repetidos da coluna de nome são ignorados.
 
-Para a planilha pública da Maternidade, informe a linha 4 em **Integrações →
-Opções avançadas**. Mapeie a coluna 1 como Leito e a coluna 2 como Nome.
-Configure o marcador **Altas**, escolha as refeições aplicáveis e confira
-as dietas em **Revisar dietas por pessoa**.
+Na planilha pública da Maternidade, o cabeçalho **LEITOS / NOME DA
+PACIENTE** é identificado automaticamente. Mapeie **Leitos** e **Nome da
+paciente**, use **Altas** em **Parar ao encontrar** e escolha as refeições e a
+origem da dieta. A leitura mantém os blocos com pacientes, pula cabeçalhos
+repetidos e ignora leitos interditados. Use **Rótulos a ignorar em nome ou leito**
+se outra planilha tiver marcadores diferentes, separados por vírgulas.
 
 O monitoramento está disponível para Google Sheets e começa após
 confirmar a primeira publicação da fonte. Sem virada agendada, cada novo dia

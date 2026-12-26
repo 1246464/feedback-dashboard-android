@@ -90,6 +90,10 @@ function dailyStartMinute(value) {
   return hours * 60 + minutes;
 }
 
+const bedHeading = /^(?:leitos?|quartos?|salas?|box(?:es)?)\b/;
+const personHeading = /^(?:pacientes?|pessoas?|acompanhantes?|nome)\b/;
+const heading = (value) => normalize(value).replace(/^[^a-z0-9]+/, "");
+
 function mappedRows(rows, source, body, scope, company, now, allowEmpty = false) {
   const headers = headersFor(rows, source.headerRow);
   if (JSON.stringify(headers) !== JSON.stringify(source.headers)) fail("O cabeçalho mudou. Teste a fonte novamente em Integrações.", 409);
@@ -117,6 +121,8 @@ function mappedRows(rows, source, body, scope, company, now, allowEmpty = false)
   const monitorMinutes = Number(body.monitorMinutes || 2);
   if (!monitorIntervals.includes(monitorMinutes)) fail("Escolha um intervalo válido para o monitoramento.");
   const endMarker = body.endMarker ? text(body.endMarker, 80, "o marcador de fim") : "";
+  const ignoredLabels = body.ignoredLabels ? text(body.ignoredLabels, 300, "os rótulos a ignorar") : "";
+  const ignored = new Set(["interditado", "interditada", ...ignoredLabels.split(",").map(heading).filter(Boolean)]);
   const rowLimit = body.rowLimit ? Number(body.rowLimit) : 5000;
   if (!Number.isInteger(rowLimit) || rowLimit <= source.headerRow || rowLimit > 5000) fail("Confira a última linha que deve ser lida.");
   const mealNames = MEALS.map(([label]) => label);
@@ -128,8 +134,11 @@ function mappedRows(rows, source, body, scope, company, now, allowEmpty = false)
   const filtered = rows.slice(0, source.headerRow);
   for (const row of rows.slice(source.headerRow, rowLimit)) {
     if (endMarker && row.some((cell) => normalize(cell) === normalize(endMarker))) break;
-    const name = normalize(row[columnIndexes.nome]);
-    if (name && name === normalize(headers[columnIndexes.nome])) continue;
+    const name = heading(row[columnIndexes.nome]);
+    const bed = heading(row[columnIndexes.leito]);
+    const headerRepeated = name && name === heading(headers[columnIndexes.nome]);
+    if (headerRepeated || (personHeading.test(name) && bedHeading.test(bed)) ||
+        ignored.has(name) || ignored.has(bed) || bed === "altas") continue;
     filtered.push(row);
   }
   const people = new Set();
@@ -141,7 +150,7 @@ function mappedRows(rows, source, body, scope, company, now, allowEmpty = false)
   }, { date: data, syncTime: now, onPerson: (person) => people.add(person) });
   if (!allowEmpty && !records.length) fail("Nenhuma refeição encontrada. Confira as marcações e o intervalo.");
   if (records.length > 1000) fail("Divida a fonte em intervalos menores, com até 1000 registros por prévia.");
-  return { records, people: [...people], mapping: { ...scope, columns: body.columns, defaultMeals, dietMode, defaultDiet, endMarker, rowLimit, monitor, monitorMinutes, dailyStart } };
+  return { records, people: [...people], mapping: { ...scope, columns: body.columns, defaultMeals, dietMode, defaultDiet, endMarker, ignoredLabels, rowLimit, monitor, monitorMinutes, dailyStart } };
 }
 
 function personKey(record) {
@@ -225,9 +234,9 @@ function demoStore() {
 
 function detectCensusHeader(rows) {
   const index = rows.slice(0, 30).findIndex((row) => {
-    const fields = row.map((value) => normalize(value).replace(/^[^a-z0-9]+/, ""));
-    return fields.some((field) => /^(leito|quarto|sala|box)\b/.test(field)) &&
-      fields.some((field) => /^(paciente|pessoa|acompanhante|nome)\b/.test(field));
+    const fields = row.map(heading);
+    return fields.some((field) => bedHeading.test(field)) &&
+      fields.some((field) => personHeading.test(field));
   });
   if (index < 0) fail("Não encontrei uma linha com os cabeçalhos de nome e leito. Em Opções avançadas, informe a linha do cabeçalho.", 422);
   return index + 1;
