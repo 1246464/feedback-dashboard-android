@@ -5,7 +5,8 @@ const { getAuth } = require("firebase-admin/auth");
 const { getDatabaseWithUrl } = require("firebase-admin/database");
 const access = require("../../site-menugestor/access-policy");
 const { normalize, DEFAULT_ALIASES, MEALS, reconcileCensus, suspendedDiet } = require("./censo-planilha");
-const { classifyAdditions, addToCensus } = require("./censo-monitor");
+const { classifyAdditions, addToCensus, personIdentity, leavingCensus, markWithdrawals } = require("./censo-monitor");
+const { operationalClock, upcomingMeal } = require("../../functions/census-clock");
 const { readSourceRows, googleSheetTabs, publicGoogleSheetRows, publicGoogleSheetTabs } = require("./censo-fontes");
 const { isFileSource, uploadedRows, MAX_REQUEST } = require("./censo-upload");
 const { firebasePreviewStore } = require("./censo-preview-store");
@@ -124,19 +125,20 @@ function mappedRows(rows, source, body, scope, company, now, allowEmpty = false)
     }
     filtered.push(row);
   }
+  const people = new Set();
   const records = recordsForSource(filtered, {
     ...source, nome: source.id, empresaId: company, unidadeId, unidadeNome: scope.unidadeNome,
     setorId: scope.setorId, setorNome, pessoaTipo, columnIndexes, defaultMeals,
     defaultDiet: dietMode === "manual" ? "A confirmar" : defaultDiet,
     tipo: source.tipo === "demo" ? "google_sheets" : source.tipo, usarIdentidadeDaPessoa: true
-  }, { date: data, syncTime: now });
+  }, { date: data, syncTime: now, onPerson: (person) => people.add(person) });
   if (!allowEmpty && !records.length) fail("Nenhuma refeição encontrada. Confira as marcações e o intervalo.");
   if (records.length > 1000) fail("Divida a fonte em intervalos menores, com até 1000 registros por prévia.");
-  return { records, mapping: { ...scope, columns: body.columns, defaultMeals, dietMode, defaultDiet, endMarker, rowLimit, monitor, monitorMinutes } };
+  return { records, people: [...people], mapping: { ...scope, columns: body.columns, defaultMeals, dietMode, defaultDiet, endMarker, rowLimit, monitor, monitorMinutes } };
 }
 
 function personKey(record) {
-  return createHash("sha256").update(record.chaveOrigem.slice(0, -(record.refeicao.length + 1))).digest("hex").slice(0, 24);
+  return createHash("sha256").update(personIdentity(record)).digest("hex").slice(0, 24);
 }
 
 function applyDiets(records, submitted, required) {
@@ -411,7 +413,8 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
         if (!access.unitAllowed(profile, id) && !access.unitAllowed(profile, unit.codigo || unit.unidadeCodigo)) return [];
         return [[id, { nome: unit.nome || unit.unidadeNome || id }]];
       }));
-      return { company: profile.empresaId, uid: user.uid, demo: false, units };
+      const zone = await get(db.ref(`empresas/${profile.empresaId}/configuracoes/operacao/fusoHorario`));
+      return { company: profile.empresaId, uid: user.uid, demo: false, units, zone };
     },
     async list(ctx) {
       const sources = Object.values(await get(settings(ctx.company)) || {});
@@ -479,27 +482,30 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
           const [zone, unit] = await Promise.all([
             get(company.child("configuracoes/operacao/fusoHorario")), get(company.child("unidades").child(mapping.unidadeId))
           ]);
-          const { date, meal } = clock(time, zone);
+          const observedClock = clock(time, zone);
+          const { date, meal } = observedClock;
           if (mapping.data !== date || unit?.ativo === false || !unit) {
             await finish({ dueAt: 0, ended: true });
             return;
           }
           const { rows } = await readLinkedSheet(source, () => sheets.credentials(ctx.company, source.spreadsheetId), sheetsRequest);
-          const { records } = mappedRows(rows, source, mapping, mapping, ctx.company, time, true);
+          const { records, people } = mappedRows(rows, source, mapping, mapping, ctx.company, time, true);
+          const observation = { sourceId: id, people: new Set(people), clock: observedClock };
           const currentSource = await get(settings(ctx.company).child(id).child("version"));
           if (currentSource !== scheduled.version || clock(Date.now(), zone).date !== date) return;
           const day = db.ref(`censosAlimentaresEmpresas/${ctx.company}/${date}`);
           let pending;
           if (mapping.monitor === "automatico") {
-            await day.get(); // Prime the transaction cache before using undefined to abort on an empty diff.
             await day.transaction((current) => {
-              const next = addToCensus(current, records, time, meal || null);
+              const next = addToCensus(current, records, time, meal || null, observation);
               pending = next.conflicts.length;
-              return next.result;
+              // An empty local cache must not skip withdrawals from the server snapshot.
+              return current == null ? next.result ?? null : next.result;
             }, undefined, false);
           } else {
-            const { additions, conflicts } = classifyAdditions(await get(day), records);
-            pending = additions.length + conflicts.length;
+            const previous = await get(day);
+            const { additions, conflicts } = classifyAdditions(previous, records, observedClock);
+            pending = additions.length + conflicts.length + leavingCensus(previous, id, observation.people, observedClock).length;
           }
           await finish({ checkedAt: time, pending: pending || 0, failed: false });
         } catch {
@@ -514,7 +520,7 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
     async listTabs(source, ctx) {
       return listLinkedTabs(source, () => sheets.credentials(ctx.company, source.spreadsheetId), sheetsRequest);
     },
-    async publish(ctx, { source, mapping, records, now }) {
+    async publish(ctx, { source, mapping, records, now, clock, people }) {
       const day = `censosAlimentaresEmpresas/${ctx.company}/${mapping.data}`;
       const sourceIds = new Set([source.id]);
       const validateExisting = (existing) => {
@@ -525,19 +531,29 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
           fail("A prévia coincide com um registro de outra fonte.", 409);
         }
       };
-      if (runtimeApp) {
-        const result = await db.ref(day).transaction((existing) => {
-          const previous = existing || {};
-          const reviewed = ["revisao", "automatico"].includes(source.mapping?.monitor) && source.mapping.data === mapping.data;
-          const next = reconcileForPublication(previous, records, now, sourceIds, validateExisting);
-          if (reviewed) {
-            for (const record of records) {
-              if (!previous[record.id] && record.status === "PENDENTE") next[record.id].alertaCensoEm = now;
+      const reconcile = (previous, incoming, time, synced, validate) => {
+        if (!clock) return reconcileForPublication(previous, incoming, time, synced, validate);
+        // Skip blanket removal of past or filtered meals and retain completed attendance as-is.
+        const next = reconcileForPublication(previous, incoming, time, new Set(), () => {
+          validate(previous);
+          if (Object.values(previous).some((record) => synced.has(record.fonteId) && record.sincronizadoEm > time)) {
+            fail("O censo foi atualizado. Gere uma nova prévia.", 409);
+          }
+        });
+        const reviewed = ["revisao", "automatico"].includes(source.mapping?.monitor) && source.mapping.data === mapping.data;
+        if (reviewed) {
+          for (const record of incoming) {
+            if (!previous[record.id] && record.status === "PENDENTE" && record.refeicao === clock.meal) {
+              next[record.id].alertaCensoEm = time;
             }
           }
-          // The legacy importer leaves absent audit fields as undefined, which RTDB rejects.
-          return JSON.parse(JSON.stringify(next));
-        }, undefined, false);
+        }
+        markWithdrawals(next, leavingCensus(previous, source.id, new Set(people), clock), time);
+        return next;
+      };
+      if (runtimeApp) {
+        const result = await db.ref(day).transaction((existing) =>
+          JSON.parse(JSON.stringify(reconcile(existing || {}, records, now, sourceIds, validateExisting))), undefined, false);
         if (!result.committed) fail("O Firebase não confirmou a publicação. Tente novamente.", 409);
       } else {
         const token = await accessToken(credentials);
@@ -545,7 +561,7 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
           method, headers: { ...headers, authorization: `Bearer ${token}`, "content-type": "application/json" },
           body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(30_000), redirect: "error"
         });
-        await saveCensus(request, day, records, now, sourceIds, validateExisting);
+        await saveCensus(request, day, records, now, sourceIds, validateExisting, reconcile);
       }
       try {
         const logId = `censo_painel_${randomUUID()}`;
@@ -713,17 +729,24 @@ function createCensusApi(store, { allowedOrigin } = {}) {
         }
         const now = Date.now();
         const scope = { unidadeId, unidadeNome: ctx.units[unidadeId].nome, setorNome, setorId, pessoaTipo, data };
-        const { records, mapping } = mappedRows((await readInput(source, ctx, body)).rows, source, body, scope, ctx.company, now);
-        const preview = { token: randomUUID(), expires: now + previewTTL, now, mapping };
+        const observedClock = operationalClock(now, ctx.zone);
+        const clock = !ctx.demo && observedClock.date === data ? observedClock : null;
+        const followUp = Boolean(clock && source.mapping?.data === data &&
+          ["revisao", "automatico"].includes(source.mapping.monitor));
+        const scanned = mappedRows((await readInput(source, ctx, body)).rows, source, body, scope, ctx.company, now, followUp);
+        const { mapping, people } = scanned;
+        const records = scanned.records.filter((record) => upcomingMeal(record.refeicao, clock));
+        if (!records.length && !followUp) fail("Nenhuma refeição prevista para as próximas horas nesta prévia.");
+        const preview = { token: randomUUID(), expires: now + previewTTL, now, mapping, ...(clock && { clock }) };
         if (persisted) {
           const saved = await persisted.save(ctx, {
-            ...preview, sourceId: source.id, version: source.version, digest: recordsDigest(records)
+            ...preview, sourceId: source.id, version: source.version, digest: recordsDigest([records, people])
           });
           if (!saved) fail("Aguarde a publicação atual antes de gerar outra prévia.", 409);
         } else {
           for (const [key, value] of previews) if (value.expires <= now) previews.delete(key);
           if (!previews.has(cacheKey) && previews.size >= 50) fail("Há prévias em andamento. Tente em alguns minutos.", 503);
-          previews.set(cacheKey, { ...preview, sourceId: source.id, version: source.version, records });
+          previews.set(cacheKey, { ...preview, sourceId: source.id, version: source.version, records, people });
         }
       const items = records.map((record) => {
         const { nomeExibicao, leito, dieta, refeicao, status } = record;
@@ -751,13 +774,23 @@ function createCensusApi(store, { allowedOrigin } = {}) {
           const source = await store.get(ctx, preview.sourceId);
           if (!source || source.version !== preview.version) fail("A fonte mudou. Gere uma nova prévia.", 409);
           let prepared = preview.records;
+          let people = preview.people;
           if (persisted) {
-            const { mapping, now } = preview;
-            prepared = mappedRows((await readInput(source, ctx, body)).rows, source, mapping, mapping, ctx.company, now).records;
-            if (recordsDigest(prepared) !== preview.digest) fail("Os dados da fonte mudaram. Gere uma nova prévia.", 409);
+            const { mapping, now, clock } = preview;
+            const scanned = mappedRows((await readInput(source, ctx, body)).rows, source, mapping, mapping, ctx.company, now, Boolean(clock));
+            prepared = scanned.records.filter((record) => upcomingMeal(record.refeicao, clock));
+            people = scanned.people;
+            if (recordsDigest([prepared, people]) !== preview.digest) fail("Os dados da fonte mudaram. Gere uma nova prévia.", 409);
+          }
+          if (preview.clock) {
+            const current = operationalClock(Date.now(), ctx.zone);
+            if (current.date !== preview.mapping.data || prepared.some((record) => !upcomingMeal(record.refeicao, current))) {
+              fail("O horário da refeição mudou. Gere uma nova prévia.", 409);
+            }
+            preview.clock = current;
           }
           prepared = applyDiets(prepared, body.diets, preview.mapping.dietMode === "manual");
-          const records = await store.publish(ctx, { ...preview, source, records: prepared });
+          const records = await store.publish(ctx, { ...preview, source, records: prepared, people });
           completed = true;
           previews.delete(cacheKey);
           let mappingSaved = true;

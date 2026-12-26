@@ -102,3 +102,20 @@ test("monitoramento insere apenas novidades e preserva entregas e leitos em conf
   assert.equal(classifyAdditions(existing, [record]).additions.length, 1);
   assert.equal(existing.novo, undefined);
 });
+
+test("saída durante o almoço retira o paciente das próximas filas e preserva o almoço servido", () => {
+  const { operationalClock } = require("../functions/census-clock");
+  const { addToCensus } = require("../scripts/lib/censo-monitor");
+  const rows = [["Leito", "Pessoa", "Dieta"], ["101-1", "Pessoa A", "Geral"]];
+  const records = buildCensusRecords(rows, { ...source, columns: { nome: ["Pessoa"] },
+    defaultMeals: ["Almoço", "Lanche", "Jantar", "Ceia"] });
+  records[0].status = "SERVIDO";
+  records[0].servidoEm = 250;
+  const original = Object.fromEntries(records.map((record) => [record.id, record]));
+  const now = Date.parse("2026-12-14T17:25:00Z");
+  const clock = operationalClock(now, "America/Sao_Paulo");
+  const result = addToCensus(original, [], now, clock.meal, { sourceId: source.id, people: new Set(), clock }).result;
+  assert.deepEqual(result[records[0].id], records[0]);
+  for (const record of records.slice(1)) assert.equal(result[record.id].status, "SAIU_CENSO");
+  assert.equal(addToCensus(result, [], now + 120000, clock.meal, { sourceId: source.id, people: new Set(), clock }).result, undefined);
+});

@@ -758,7 +758,7 @@
               ".validate": "!data.exists() || newData.val() === data.val()"
             },
             "status": {
-              ".validate": "(newData.val() === 'PENDENTE' || newData.val() === 'SERVIDO' || newData.val() === 'NAO_SERVIDO' || newData.val() === 'SUSPENSO' || newData.val() === 'CANCELADO' || newData.val() === 'ALTA' || newData.val() === 'TRANSFERIDO') && (!data.exists() ? newData.val() === 'PENDENTE' : (newData.val() === data.val() || (data.val() === 'PENDENTE' && (newData.val() === 'SERVIDO' || newData.val() === 'NAO_SERVIDO' || newData.val() === 'SUSPENSO' || newData.val() === 'CANCELADO' || newData.val() === 'ALTA' || newData.val() === 'TRANSFERIDO'))))"
+              ".validate": "(newData.val() === 'PENDENTE' || newData.val() === 'SERVIDO' || newData.val() === 'NAO_SERVIDO' || newData.val() === 'SUSPENSO' || newData.val() === 'CANCELADO' || newData.val() === 'ALTA' || newData.val() === 'SAIU_CENSO' || newData.val() === 'TRANSFERIDO') && (!data.exists() ? newData.val() === 'PENDENTE' : (newData.val() === data.val() || (data.val() === 'PENDENTE' && (newData.val() === 'SERVIDO' || newData.val() === 'NAO_SERVIDO' || newData.val() === 'SUSPENSO' || newData.val() === 'CANCELADO' || newData.val() === 'ALTA' || newData.val() === 'TRANSFERIDO'))))"
             },
             "atualizadoPor": {
               ".validate": "!newData.exists() || newData.val() === auth.uid"

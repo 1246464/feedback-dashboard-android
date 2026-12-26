@@ -118,16 +118,32 @@
             </LinearLayout>
 
             <TextView
-                android:layout_width="wrap_content"
+                android:id="@+id/txtCensusMeal"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:text="Refeição"
-                android:textColor="#526170"
-                android:textSize="12sp"
+                android:textColor="#15202B"
+                android:textSize="16sp"
                 android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnCensusHistory"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Histórico"
+                android:textAllCaps="false" />
+
+            <Button
+                android:id="@+id/btnCensusHistoryDate"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textAllCaps="false"
+                android:visibility="gone" />
 
             <Spinner
                 android:id="@+id/spinnerCensusMeal"
+                android:contentDescription="Filtrar histórico por refeição"
+                android:visibility="gone"
                 android:layout_width="match_parent"
                 android:layout_height="48dp"
                 android:background="@drawable/edit_text_background"

@@ -533,3 +533,18 @@ test("fonte sem coluna de dieta exige revisão manual ou permite dieta padrão c
   assert.deepEqual(published.records.map((row) => row.dieta).sort(), ["Geral", "Pastosa"]);
   assert.equal((await send("sources")).body.sources[0].mapping.endMarker, "Altas");
 });
+
+test("a prévia do dia não cria café ou almoço para uma admissão após o meio-dia", async (t) => {
+  t.mock.method(Date, "now", () => Date.parse("2026-12-14T15:01:00Z"));
+  const store = demoStore();
+  const identify = store.identify;
+  store.identify = async () => ({ ...await identify(), demo: false, zone: "America/Sao_Paulo" });
+  const { send } = await start(t, store);
+  const { body: { source } } = await send("test", { nome: "Setor", tipo: "google_sheets", headerRow: 1,
+    link: "https://docs.google.com/spreadsheets/d/planilha_ficticia/edit?gid=0" });
+  const result = await send("preview", { ...mapping, data: "2026-12-14", id: source.id,
+    columns: { leito: 0, nome: 1, dieta: 3 }, defaultMeals: ["Café da manhã", "Almoço", "Lanche", "Jantar", "Ceia"] });
+  assert.equal(result.status, 200);
+  assert.deepEqual([...new Set(result.body.items.map((item) => item.refeicao))], ["Lanche", "Jantar", "Ceia"]);
+  assert.equal((await send("publish", { token: result.body.token })).body.count, 9);
+});

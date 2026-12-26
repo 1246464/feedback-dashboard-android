@@ -53,13 +53,13 @@ function reconcileForPublication(existing, records, syncTime, sourceIds, validat
   return reconcileCensus(existing, records, syncTime, sourceIds);
 }
 
-async function saveCensus(request, censusPath, allRecords, syncTime, sourceIds, validateExisting = () => {}) {
+async function saveCensus(request, censusPath, allRecords, syncTime, sourceIds, validateExisting = () => {}, reconcile = reconcileForPublication) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const current = await request(censusPath, "GET", { "X-Firebase-ETag": "true" });
     const etag = current.headers.get("etag");
     if (!current.ok || !etag) throw new Error(`Firebase GET: HTTP ${current.status}, sem versão confirmada.`);
     const existing = await current.json() || {};
-    const reconciled = reconcileForPublication(existing, allRecords, syncTime, sourceIds, validateExisting);
+    const reconciled = reconcile(existing, allRecords, syncTime, sourceIds, validateExisting);
     const result = await request(censusPath, "PUT", { "If-Match": etag }, reconciled);
     if (result.ok) {
       await result.body?.cancel();

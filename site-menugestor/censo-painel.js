@@ -402,6 +402,7 @@ function renderCensusPreview(body, preview, back, file) {
   const people = new Map(preview.items.map((record) => [record.pessoaKey, record]));
   body.innerHTML = `
     <form data-census-preview-form>
+      ${count === 0 ? "<p>Sem novas refeições nesta prévia. Confirme para registrar as saídas identificadas na lista.</p>" : ""}
       <p><strong>${count} registro(s) de refeição</strong> · ${escapeHtml(mapping.unidadeNome)} · ${escapeHtml(mapping.setorNome)} · ${escapeHtml(mapping.data)}</p>
       <p>${mapping.pessoaTipo === "PACIENTE" ? "Pacientes" : "Acompanhantes"} · ${isDemoMode() ? "Publicação de demonstração" : "Confira a lista que será disponibilizada no aplicativo."}</p>
       ${table(["Leito", "Pessoa", "Dieta", "Refeição", "Status"], preview.items.map((record) => `<tr>
