@@ -368,10 +368,15 @@ Opções avançadas**. Mapeie a coluna 1 como Leito e a coluna 2 como Nome.
 Configure o marcador **Altas**, escolha as refeições aplicáveis e confira
 as dietas em **Revisar dietas por pessoa**.
 
-O monitoramento está disponível para Google Sheets e começa com a primeira
-publicação confirmada daquela fonte para a data. Depois de publicar o censo
-do novo dia, o acompanhamento passa para essa data. A função consulta as
-fontes ativas no intervalo escolhido por fonte, de 2, 4, 6 ou 10 minutos.
+O monitoramento está disponível para Google Sheets e começa após
+confirmar a primeira publicação da fonte. Sem virada agendada, cada novo dia
+começa depois que o gestor publica a prévia da data. Para reaproveitar o
+mapeamento todos os dias, marque **Iniciar um novo censo todos os dias** e
+escolha o horário, sugerido às 05:00 no fuso da empresa. A primeira consulta
+do novo dia ocorre no próximo ciclo da função agendada, executada a cada dois
+minutos. Ela lê a planilha novamente e preserva os registros do dia anterior.
+O modo revisão aguarda confirmação do gestor. O modo automático publica os
+registros da leitura válida e segue atualizando no intervalo escolhido por fonte.
 
 - **Aguardar revisão no painel** mostra a quantidade de novas refeições em
   Integrações e no mapeamento da fonte. O gestor abre a prévia e confirma.

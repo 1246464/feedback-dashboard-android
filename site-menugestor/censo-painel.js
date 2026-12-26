@@ -110,6 +110,7 @@ function renderCensusIntegration(body, sources, identity, edit = null, preferred
         <strong>${escapeHtml(source.nome)}</strong> · ${escapeHtml(censusSourceTypes[source.tipo] || "")} · ${escapeHtml(source.status)}
         <p>${escapeHtml(source.message)}</p>
         ${source.monitorInfo?.ended ? "<p>Monitoramento encerrado nesta data. Publique a prévia do novo dia para retomar.</p>" : ""}
+        ${source.monitorInfo?.waiting ? `<p>Aguardando o início do próximo censo às ${escapeHtml(source.mapping?.dailyStart)}.</p>` : ""}
         ${source.monitorInfo?.failed ? "<p>Falha ao consultar a planilha. Confira o link e o cabeçalho.</p>" : ""}
         ${source.monitorInfo?.pending ? `<p>${source.monitorInfo.pending} registro(s) de refeição aguardando revisão no Censo.</p>` : ""}
         ${source.status === "Aguardando autorização" && source.tipo === "google_sheets" && identity?.email ? `
@@ -320,7 +321,7 @@ function renderCensusMapping(body, sources, units, selected, draft = null) {
         <label>Unidade<select name="unidadeId" required><option value="">Selecione</option>${options(Object.entries(units).map(([id, unit]) => [id, unit.nome]), mapping.unidadeId)}</select></label>
         <label>Setor<input name="setorNome" value="${escapeHtml(mapping.setorNome || "")}" maxlength="80" required></label>
         <label>Tipo de pessoa<select name="pessoaTipo">${options([["PACIENTE", "Paciente"], ["ACOMPANHANTE", "Acompanhante"]], mapping.pessoaTipo)}</select></label>
-        <label>Data do censo<input name="data" type="date" value="${escapeHtml(mapping.data || dashboardFilters.censo.data)}" required></label>
+        <label>Data do censo<input name="data" type="date" value="${escapeHtml(draft?.data || body.dataset.censusToday || dashboardFilters.censo.data)}" required></label>
         ${censusFileSource(selected.tipo) ? censusFileInput(selected.tipo, !localFile) : ""}
         ${localFile ? `<p>Arquivo selecionado nesta sessão: ${escapeHtml(localFile.name)}</p>` : ""}
       </div>
@@ -346,7 +347,11 @@ function renderCensusMapping(body, sources, units, selected, draft = null) {
            ], mapping.monitor || "desligado")}</select></label>
           <label>Intervalo de consulta<select name="monitorMinutes">${options([2, 4, 6, 10].map((minutes) =>
             [minutes, `${minutes} min`]), mapping.monitorMinutes || 2)}</select></label>
-          <p>O monitoramento começa após publicar a prévia da data.</p>` : ""}
+          <div class="form-span-2" data-census-daily>
+            <label class="checkbox-form-label"><input type="checkbox" name="dailyEnabled"${mapping.dailyStart ? " checked" : ""}>Iniciar um novo censo todos os dias</label>
+            <label>Horário de início (fuso da empresa)<input type="time" name="dailyStart" value="${escapeHtml(mapping.dailyStart || "05:00")}"></label>
+          </div>
+          <p>Publique a prévia uma vez para salvar a configuração e começar o monitoramento.</p>` : ""}
         </div>
       </fieldset>
       <fieldset><legend>Refeições fixas</legend><p>Use quando a planilha não tem colunas de marcação. Valem para todas as pessoas da fonte.</p>
@@ -370,9 +375,19 @@ function renderCensusMapping(body, sources, units, selected, draft = null) {
       const automatic = form.elements.monitor.querySelector('[value="automatico"]');
       automatic.disabled = mode === "manual";
       if (automatic.disabled && automatic.selected) form.elements.monitor.value = "revisao";
+      updateDailyFields();
     }
   };
+  const updateDailyFields = () => {
+    const enabled = form.elements.monitor.value !== "desligado";
+    form.querySelector("[data-census-daily]").hidden = !enabled;
+    form.elements.dailyEnabled.disabled = !enabled;
+    form.elements.dailyStart.disabled = !enabled || !form.elements.dailyEnabled.checked;
+    form.elements.dailyStart.required = !form.elements.dailyStart.disabled;
+  };
   form.elements.dietMode.addEventListener("change", updateDietFields);
+  form.elements.monitor?.addEventListener("change", updateDailyFields);
+  form.elements.dailyEnabled?.addEventListener("change", updateDailyFields);
   updateDietFields();
   form.elements.id.addEventListener("change", () => renderCensusMapping(body, sources, units, sources.find((source) => source.id === form.elements.id.value)));
   form.addEventListener("submit", (event) => {
@@ -381,6 +396,7 @@ function renderCensusMapping(body, sources, units, selected, draft = null) {
     const file = form.elements.upload?.files[0] || localFile;
     const draft = Object.fromEntries(data);
     delete draft.upload;
+    delete draft.dailyEnabled;
     draft.defaultMeals = data.getAll("defaultMeals");
     draft.columns = Object.fromEntries(Object.keys(censusPanelFields).flatMap((field) => {
       const value = data.get(`col-${field}`);
@@ -451,8 +467,9 @@ async function openCensusMapping(preferredId) {
   if (!canConfigureCensus()) return;
   const body = censusPanelModal("Mapear colunas do censo");
   try {
-    const { sources, units } = await censusPanelRequest("sources");
+    const { sources, units, today } = await censusPanelRequest("sources");
     if (!body.isConnected) return;
+    if (today) body.dataset.censusToday = today;
     const ready = sources.filter((source) => source.status === "Pronta");
     if (!ready.length) {
       body.innerHTML = '<p>Cadastre e teste uma fonte na aba Integrações.</p><button class="secondary-button" type="button" data-action="configurar-censo">Abrir Integrações</button>';
