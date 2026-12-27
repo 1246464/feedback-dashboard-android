@@ -345,6 +345,24 @@ describe("solicitações de refeições", () => {
     })));
   });
 
+  test("um novo setor libera a solicitação e respeita bloqueios individuais e do módulo", async () => {
+    const requester = db("solicitante_errado", "recepcao@a.test");
+    const profilePath = "usuarios/solicitante_errado";
+    const configPath = "empresas/" + empresaA + "/configuracoes/solicitacoesRefeicao";
+    const path = "solicitacoesRefeicaoEmpresas/" + empresaA;
+    const newRequest = (id) => request({ id, criadoPor: "solicitante_errado", setorId: "pediatria", setorNome: "Pediatria" });
+    const configure = (data) => env.withSecurityRulesDisabled((context) => update(ref(context.database()), data));
+    await configure({
+      [profilePath + "/setor"]: "Pediatria",
+      [configPath + "/setores/pediatria"]: { nome: "Pediatria", criar: true, ativo: true }
+    });
+    await assertSucceeds(set(ref(requester, path + "/novo_setor"), newRequest("novo_setor")));
+    await configure({ [profilePath + "/permissions/solicitacoesRefeicaoCriar"]: false });
+    await assertFails(set(ref(requester, path + "/legado_bloqueado"), newRequest("legado_bloqueado")));
+    await configure({ [profilePath + "/permissions/solicitacoesRefeicaoCriar"]: null, [configPath + "/ativo"]: false });
+    await assertFails(set(ref(requester, path + "/modulo_inativo"), newRequest("modulo_inativo")));
+  });
+
   test("médico consulta e aprova somente a própria unidade", async () => {
     const doctor = db("medico_a", "medico@a.test");
     await assertSucceeds(get(query(ref(doctor, `solicitacoesRefeicaoEmpresas/${empresaA}`), orderByChild("unidadeId"), equalTo("unidade_a"))));
@@ -401,6 +419,17 @@ describe("solicitações de refeições", () => {
 
 describe("censo alimentar", () => {
   const censusPath = `censosAlimentaresEmpresas/${empresaA}/2026-08-27`;
+
+  test("censo da Maternidade pode ser consultado pelo código da unidade vinculado ao perfil", async () => {
+    const path = "censosAlimentaresEmpresas/" + empresaA + "/2026-08-27";
+    await env.withSecurityRulesDisabled((context) => update(ref(context.database(), path + "/censo_a"), {
+      unidadeId: "UA", setorId: "maternidade", setorNome: "Maternidade"
+    }));
+    const census = ref(db("copeira_a", "copeira@a.test"), path);
+    const results = await assertSucceeds(get(query(census, orderByChild("unidadeId"), equalTo("UA"))));
+    assert.equal(results.child("censo_a/setorNome").val(), "Maternidade");
+    await assertFails(get(query(census, orderByChild("unidadeId"), equalTo("unidade_b"))));
+  });
 
   test("gestor consulta o censo completo e usuário comum não acessa", async () => {
     await assertSucceeds(get(ref(db("admin_a", "admin@a.test"), censusPath)));

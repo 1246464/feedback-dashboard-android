@@ -3,6 +3,9 @@ package com.example.visualizadorapp.utils;
 import com.example.visualizadorapp.model.Cargo;
 import com.google.firebase.database.DataSnapshot;
 
+import java.text.Normalizer;
+import java.util.Locale;
+
 /** Resolve permissões individuais com fallback para o padrão do cargo. */
 public final class PermissaoAcesso {
 
@@ -37,12 +40,10 @@ public final class PermissaoAcesso {
         String grupo = chave.startsWith(SOLICITACOES_REFEICAO) ? SOLICITACOES_REFEICAO
                 : chave.startsWith(CENSO_ALIMENTAR) ? CENSO_ALIMENTAR : null;
         if (grupo != null && !grupo.equals(chave)) {
-            DataSnapshot parent = usuario.child("permissoes").child(grupo);
-            if (!parent.exists()) parent = usuario.child("permissions").child(grupo);
+            DataSnapshot parent = individual(usuario, grupo);
             if (parent.exists() && !booleanValue(parent)) return false;
         }
-        DataSnapshot valor = usuario.child("permissoes").child(chave);
-        if (!valor.exists()) valor = usuario.child("permissions").child(chave);
+        DataSnapshot valor = individual(usuario, chave);
         if (valor.exists()) return booleanValue(valor);
         if (SOLICITACOES_REFEICAO.equals(chave)) {
             return permitido(usuario, SOLICITACOES_REFEICAO_CRIAR, cargoRaw)
@@ -61,6 +62,50 @@ public final class PermissaoAcesso {
             return true;
         }
         return padraoDoCargo(Cargo.fromString(cargoRaw), chave);
+    }
+
+    public static String setorSolicitante(DataSnapshot usuario, DataSnapshot config) {
+        String id = stringValue(usuario.child(FirebaseConstants.FIELD_SETOR_ID));
+        String nome = stringValue(usuario.child(FirebaseConstants.FIELD_SETOR));
+        DataSnapshot setores = config.child("setores");
+        String slug = Normalizer.normalize(nome, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
+        if (!nome.isEmpty()) {
+            for (DataSnapshot setor : setores.getChildren()) {
+                if (nome.equals(stringValue(setor.child("nome")))) return setor.getKey();
+            }
+        }
+        if (!id.isEmpty()) return id;
+        return slug.isEmpty() ? "nao_informado" : slug;
+    }
+
+    public static boolean podeSolicitarRefeicao(DataSnapshot usuario, DataSnapshot config) {
+        if (!booleanValue(usuario.child("ativo")) || booleanValue(usuario.child("excluido"))
+                || Boolean.FALSE.equals(config.child("ativo").getValue())) return false;
+        DataSnapshot module = individual(usuario, SOLICITACOES_REFEICAO);
+        if (module.exists() && !booleanValue(module)) return false;
+        DataSnapshot explicit = individual(usuario, SOLICITACOES_REFEICAO_CRIAR);
+        if (explicit.exists()) return booleanValue(explicit);
+        if (permitido(usuario, SOLICITACOES_REFEICAO_CRIAR,
+                stringValue(usuario.child(FirebaseConstants.FIELD_CARGO)))) return true;
+        String setorId = setorSolicitante(usuario, config);
+        DataSnapshot setor = config.child("setores").child(setorId);
+        String setorNome = stringValue(usuario.child(FirebaseConstants.FIELD_SETOR));
+        boolean vinculado = setorId.equals(stringValue(usuario.child(FirebaseConstants.FIELD_SETOR_ID)))
+                || (!setorNome.isEmpty() && setorNome.equals(stringValue(setor.child("nome"))));
+        return vinculado && !Boolean.FALSE.equals(setor.child("ativo").getValue())
+                && booleanValue(setor.child("criar"));
+    }
+
+    private static DataSnapshot individual(DataSnapshot usuario, String chave) {
+        DataSnapshot valor = usuario.child("permissoes").child(chave);
+        return valor.exists() ? valor : usuario.child("permissions").child(chave);
+    }
+
+    private static String stringValue(DataSnapshot snapshot) {
+        Object value = snapshot.getValue();
+        return value instanceof String ? ((String) value).trim() : "";
     }
 
     public static boolean padraoDoCargo(Cargo cargo, String chave) {

@@ -86,6 +86,8 @@
 .meal-request-config-options input,
 .meal-request-sector-config input { width: 18px; height: 18px; margin: 0; }
 .meal-request-config-options span,
+.meal-request-sector-config .meal-request-sector-new { grid-template-columns: 1fr; }
+.meal-request-sector-new input[name="novoSetor"] { width: 100%; height: auto; min-height: 38px; border: 1px solid var(--line); padding: 8px 10px; border-radius: 5px; }
 .meal-request-sector-config span { display: grid; gap: 2px; }
 .meal-request-config-options small,
 .meal-request-sector-config small { color: var(--muted); font-size: .7rem; }
@@ -4077,6 +4079,8 @@ tr.selected td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 .user-drawer-permissions { padding: 18px 0 10px; }
 .user-drawer-permissions h3 { margin: 0 0 10px; font-size: .76rem; }
 .user-permission-toggle { display: grid; grid-template-columns: 1fr 38px; gap: 12px; align-items: center; min-height: 54px; cursor: pointer; }
+.user-permission-toggle.user-permission-choice { grid-template-columns: minmax(0, 1fr) auto; }
+.user-permission-choice select { min-height: 34px; border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; background: white; }
 .user-permission-toggle > span { display: grid; gap: 3px; }
 .user-permission-toggle strong { font-size: .65rem; }
 .user-permission-toggle small { color: #738095; font-size: .56rem; line-height: 1.35; }

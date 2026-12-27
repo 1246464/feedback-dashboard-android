@@ -107,6 +107,23 @@ test('prévia de cardápio respeita horário, plantão, referência e opção de
   } finally { h.dom.window.close(); }
 });
 
+test('gestor cadastra setor de solicitações e o usuário comum pode seguir o setor', async () => {
+  const h = await open();
+  try {
+    const { window } = h.dom;
+    window.eval('currentEmpresaId = "demo_empresa"; currentData = buildDemoData(); openMealRequestConfigModal()');
+    const form = h.document.querySelector('[data-meal-request-config-form]');
+    form.elements.novoSetor.value = 'Pediatria';
+    await window.eval('saveMealRequestConfig(document.querySelector("[data-meal-request-config-form]"))');
+    const result = JSON.parse(window.eval('JSON.stringify([currentData.mealRequestConfig.setores.pediatria, buildUserPermissions("Usuário comum")])'));
+    assert.deepEqual(result[0], { nome: 'Pediatria', criar: true, ativo: true });
+    assert.equal(Object.hasOwn(result[1], 'solicitacoesRefeicaoCriar'), false);
+    window.eval('openEmployeeModal()');
+    assert.equal(h.document.querySelector('#employeeSectorOptions option[value="Pediatria"]').value, 'Pediatria');
+    assert.deepEqual(h.errors, []);
+  } finally { h.dom.window.close(); }
+});
+
 test('piloto do censo mantém a dieta de cada entrega e separa paciente de acompanhante', async () => {
   const h = await open();
   try {

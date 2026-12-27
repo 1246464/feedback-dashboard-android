@@ -609,7 +609,8 @@ function isDemoMode() {
 
 function buildUserPermissions(role) {
   const normalized = String(role || "").trim().toLowerCase();
-  const permissions = Object.fromEntries(userPermissionCatalog.map(([key]) => [key, false]));
+  const permissions = Object.fromEntries(userPermissionCatalog
+    .filter(([key]) => key !== "solicitacoesRefeicaoCriar").map(([key]) => [key, false]));
   permissions.cardapios = true;
   permissions.notificacoes = true;
   if (normalized.includes("admin") || normalized.includes("gerente")) {
@@ -730,6 +731,9 @@ async function saveUserToFirebase(user) {
       updates[`${basePath}/${field}`] = value;
     });
   });
+  if (!Object.hasOwn(payload.permissoes, "solicitacoesRefeicaoCriar")) {
+    paths.forEach((basePath) => { updates[`${basePath}/permissions/solicitacoesRefeicaoCriar`] = null; });
+  }
   await firebase.database().ref().update(updates);
 }
 
@@ -754,6 +758,8 @@ async function logUserAudit(action, target, detail) {
 
 function employeeModalTemplate(userData = null) {
   const editing = Boolean(userData?.id);
+  const configuredSectors = Object.values(currentData.mealRequestConfig?.setores || {})
+    .filter((sector) => sector.ativo !== false).map((sector) => sector.nome);
   const unitOptions = currentData.units.map((unit) => `<option value="${escapeHtml(unit.id)}" ${userData?.unitId === unit.id || userData?.unit === unit.nome ? "selected" : ""}>${escapeHtml(unit.nome)}</option>`).join("");
   const roleOptions = employeeRoles.map((role) => `<option value="${escapeHtml(role)}" ${userData?.role === role ? "selected" : ""}>${escapeHtml(role)}</option>`).join("");
   return `
@@ -768,7 +774,8 @@ function employeeModalTemplate(userData = null) {
             <label>Telefone<input name="phone" value="${escapeHtml(userData?.phone || "")}" placeholder="(00) 00000-0000"></label>
             <label>Cargo<select name="role" required>${roleOptions}</select></label>
             <label>Unidade<select name="unitId" required><option value="">Selecione</option>${unitOptions}</select></label>
-            <label>Setor<input name="sector" value="${escapeHtml(userData?.sector || "")}" placeholder="Cozinha, estoque, administrativo..."></label>
+            <label>Setor<input name="sector" value="${escapeHtml(userData?.sector || "")}" placeholder="Cozinha, estoque, administrativo..." list="employeeSectorOptions"></label>
+            <datalist id="employeeSectorOptions">${configuredSectors.map((sector) => `<option value="${escapeHtml(sector)}"></option>`).join("")}</datalist>
             <label>Turno<select name="shift"><option value="MANHA" ${userData?.shift === "MANHA" ? "selected" : ""}>Manhã</option><option value="NOITE" ${userData?.shift === "NOITE" ? "selected" : ""}>Noite</option><option value="5X2" ${userData?.shift === "5X2" ? "selected" : ""}>5x2</option><option value="12X36" ${userData?.shift === "12X36" ? "selected" : ""}>12x36</option></select></label>
             <label>Horário<input name="schedule" value="${escapeHtml(userData?.horario || "07:00-17:00")}" placeholder="07:00-17:00"></label>
             <label>Plantão<select name="plantao"><option value="">Não se aplica</option><option value="Plantão A" ${userData?.plantao === "Plantão A" ? "selected" : ""}>Plantão A</option><option value="Plantão B" ${userData?.plantao === "Plantão B" ? "selected" : ""}>Plantão B</option></select></label>
@@ -1006,7 +1013,8 @@ function mealRequestConfigModalTemplate() {
             <label><input type="checkbox" name="ativo" ${config.ativo ? "checked" : ""}><span><strong>Módulo ativo</strong><small>Permite novas solicitações nas unidades da empresa.</small></span></label>
             <label><input type="checkbox" name="exigirAprovacaoClinica" ${config.exigirAprovacaoClinica ? "checked" : ""}><span><strong>Exigir aprovação clínica</strong><small>Impede que a demanda entre na produção antes da validação.</small></span></label>
           </div>
-          <div class="meal-request-sector-config"><h3>Setores</h3>${[...sectors.values()].map((sector) => `<label><input type="checkbox" name="setor_${escapeHtml(sector.id)}" data-meal-sector-id="${escapeHtml(sector.id)}" data-meal-sector-name="${escapeHtml(sector.nome)}" ${sector.criar ? "checked" : ""}><span><strong>${escapeHtml(sector.nome)}</strong><small>${sector.criar ? "Usuários do setor veem a função" : "Função oculta por padrão"}</small></span></label>`).join("")}</div>
+          <div class="meal-request-sector-config"><h3>Setores</h3>
+            <label class="meal-request-sector-new"><span><strong>Adicionar setor habilitado</strong><small>Use o mesmo nome no cadastro dos usuários do setor.</small></span><input type="text" name="novoSetor" maxlength="80" placeholder="Ex.: Pediatria"></label>${[...sectors.values()].map((sector) => `<label><input type="checkbox" name="setor_${escapeHtml(sector.id)}" data-meal-sector-id="${escapeHtml(sector.id)}" data-meal-sector-name="${escapeHtml(sector.nome)}" data-meal-sector-active="${sector.ativo !== false}" ${sector.criar ? "checked" : ""}><span><strong>${escapeHtml(sector.nome)}</strong><small>${sector.criar ? "Usuários do setor veem a função" : "Função oculta por padrão"}</small></span></label>`).join("")}</div>
           <footer><button class="secondary-button" type="button" data-close-operational>Cancelar</button><button class="primary-button" type="submit">Salvar configuração</button></footer>
         </form>
       </section>
@@ -1373,6 +1381,7 @@ async function saveEmployeeForm(form) {
   const editingId = form.dataset.userId;
   const unit = currentData.units.find((item) => item.id === data.get("unitId"));
   const role = String(data.get("role") || "Usuário");
+  const sector = String(data.get("sector") || "").trim() || "Não informado";
   const existing = editingId ? currentData.users.find((item) => item.id === editingId) : null;
   const email = String(data.get("email") || "").trim().toLowerCase();
   const name = String(data.get("name") || "").trim();
@@ -1388,7 +1397,7 @@ async function saveEmployeeForm(form) {
         operationId: form.dataset.operationId, empresaId: currentEmpresaId,
         nome: name, email, senha: String(data.get("password") || ""), cargo: role,
         unidadeId: unit.id, telefone: String(data.get("phone") || "").trim(),
-        setor: String(data.get("sector") || "").trim() || "Não informado",
+        setor: sector,
         turno: String(data.get("shift") || ""), horario: String(data.get("schedule") || ""),
         plantao: String(data.get("plantao") || "")
       }));
@@ -1403,7 +1412,8 @@ async function saveEmployeeForm(form) {
     role,
     unitId: unit.id,
     unit: unit.nome,
-    sector: String(data.get("sector") || "").trim() || "Não informado",
+    sector,
+    sectorId: existing?.sector === sector ? existing.sectorId : slugify(sector),
     shift: String(data.get("shift") || "Não informado"),
     horario: String(data.get("schedule") || "").trim(),
     plantao: String(data.get("plantao") || ""),
@@ -1500,7 +1510,10 @@ async function saveUserDrawerPermissions() {
   user.active = nextActive;
   user.ativo = nextActive;
   const nextPermissions = { ...(user.permissions || {}) };
-  userPermissionCatalog.forEach(([key]) => {
+  const creation = document.querySelector("[data-meal-request-create-mode]")?.value || "setor";
+  if (creation === "setor") delete nextPermissions.solicitacoesRefeicaoCriar;
+  else nextPermissions.solicitacoesRefeicaoCriar = creation === "permitir";
+  userPermissionCatalog.filter(([key]) => key !== "solicitacoesRefeicaoCriar").forEach(([key]) => {
     nextPermissions[key] = document.querySelector(`[data-user-permission="${key}"]`)?.checked === true;
   });
   user.permissions = nextPermissions;
@@ -1545,12 +1558,16 @@ function initials(value) {
 }
 
 function slugify(value) {
+  return normalizedSlug(value) || "item";
+}
+
+function normalizedSlug(value) {
   return String(value || "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "") || "item";
+    .replace(/^_+|_+$/g, "");
 }
 
 // Small inline SVG icons used in exec-style KPIs and bottom nav
@@ -4907,7 +4924,14 @@ function userManagementPanel(selected, activities) {
         ${userPermissionToggle("active", "Usuário ativo", "Permite que o usuário acesse o sistema.", selected.active)}
         <details class="user-permission-groups" open>
           <summary>Atribuições funcionais <span>${Object.values(permissions).filter(Boolean).length}</span></summary>
-          ${userPermissionCatalog.map(([key, title, description]) => userPermissionToggle(key, title, description, permissions[key] === true)).join("")}
+          <label class="user-permission-toggle user-permission-choice"><span><strong>Criar refeição extra</strong><small>A configuração do setor vale para quem usa a opção automática.</small></span>
+            <select data-meal-request-create-mode>
+              <option value="setor">Seguir setor</option>
+              <option value="permitir" ${permissions.solicitacoesRefeicaoCriar === true ? "selected" : ""}>Permitir</option>
+              <option value="bloquear" ${permissions.solicitacoesRefeicaoCriar === false ? "selected" : ""}>Bloquear</option>
+            </select>
+          </label>
+          ${userPermissionCatalog.filter(([key]) => key !== "solicitacoesRefeicaoCriar").map(([key, title, description]) => userPermissionToggle(key, title, description, permissions[key] === true)).join("")}
         </details>
         <details class="user-unit-access">
           <summary>Unidades permitidas <span>${units.length}</span></summary>
@@ -7780,10 +7804,18 @@ async function saveMealRequestForm(form) {
 
 async function saveMealRequestConfig(form) {
   const data = new FormData(form);
-  const sectors = {};
-  form.querySelectorAll("[data-meal-sector-id]").forEach((field) => {
-    sectors[field.dataset.mealSectorId] = { nome: field.dataset.mealSectorName, criar: field.checked, ativo: true };
-  });
+  const sectors = Object.fromEntries([...form.querySelectorAll("[data-meal-sector-id]")].map((field) => [
+    field.dataset.mealSectorId,
+    { nome: field.dataset.mealSectorName, criar: field.checked,
+      ativo: field.checked || field.dataset.mealSectorActive !== "false" }
+  ]));
+  const newName = String(data.get("novoSetor") || "").trim();
+  if (newName) {
+    const id = normalizedSlug(newName);
+    if (!id || newName.length > 80) throw new Error("Informe um nome válido para o setor.");
+    if (Object.hasOwn(sectors, id)) throw new Error("Esse setor já está na lista. Marque a opção para habilitá-lo.");
+    sectors[id] = { nome: newName, criar: true, ativo: true };
+  }
   const config = defaultMealRequestConfig({
     ativo: data.get("ativo") === "on",
     exigirAprovacaoClinica: data.get("exigirAprovacaoClinica") === "on",

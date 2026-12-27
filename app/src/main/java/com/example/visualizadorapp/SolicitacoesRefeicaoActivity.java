@@ -31,7 +31,6 @@ import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.Query;
 import com.google.firebase.database.ValueEventListener;
 
-import java.text.Normalizer;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -60,13 +59,17 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
     private String setorId;
     private String setorNome;
     private String plantao;
-    private boolean moduleActive;
     private boolean approvalRequired = true;
     private boolean canCreate;
     private boolean canApprove;
     private boolean canAttend;
     private boolean canManage;
     private boolean firstQueueLoad = true;
+
+    private DatabaseReference configRef;
+    private ValueEventListener configListener;
+    private Query queueQuery;
+    private ValueEventListener queueListener;
 
     private Button btnNew;
     private ProgressBar progress;
@@ -110,6 +113,7 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
+                        if (isFinishing() || isDestroyed()) return;
                         if (!snapshot.exists()) {
                             showFatal("Perfil de usuário não encontrado.");
                             return;
@@ -119,7 +123,6 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
                         unidadeId = first(text(snapshot, FirebaseConstants.FIELD_UNIDADE_ID), text(snapshot, FirebaseConstants.FIELD_UNIDADE_CODIGO));
                         unidadeNome = first(text(snapshot, FirebaseConstants.FIELD_UNIDADE_NOME), "Unidade");
                         setorNome = first(text(snapshot, FirebaseConstants.FIELD_SETOR), "Não informado");
-                        setorId = first(text(snapshot, FirebaseConstants.FIELD_SETOR_ID), slug(setorNome));
                         plantao = first(text(snapshot, FirebaseConstants.FIELD_PLANTAO), text(snapshot, FirebaseConstants.FIELD_HORARIO), "Não informado");
                         cargo = text(snapshot, FirebaseConstants.FIELD_CARGO);
                         userName = first(text(snapshot, FirebaseConstants.FIELD_NOME), "Usuário");
@@ -137,34 +140,34 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
     }
 
     private void loadConfiguration() {
-        root.child(FirebaseConstants.NODE_EMPRESAS).child(empresaId)
-                .child(FirebaseConstants.NODE_CONFIGURACOES).child("solicitacoesRefeicao")
-                .addListenerForSingleValueEvent(new ValueEventListener() {
-                    @Override
-                    public void onDataChange(@NonNull DataSnapshot config) {
-                        moduleActive = !config.child("ativo").exists() || bool(config.child("ativo"));
-                        approvalRequired = !config.child("exigirAprovacaoClinica").exists()
-                                || bool(config.child("exigirAprovacaoClinica"));
-                        DataSnapshot sector = config.child("setores").child(setorId);
-                        boolean sectorAllowed = sector.exists() && bool(sector.child("criar"));
-                        DataSnapshot explicit = userSnapshot.child("permissoes")
-                                .child(PermissaoAcesso.SOLICITACOES_REFEICAO_CRIAR);
-                        boolean roleCreate = PermissaoAcesso.permitido(userSnapshot,
-                                PermissaoAcesso.SOLICITACOES_REFEICAO_CRIAR, cargo);
-                        canCreate = explicit.exists() ? bool(explicit) : (roleCreate || sectorAllowed);
-                        canCreate = moduleActive && canCreate;
-                        btnNew.setVisibility(canCreate ? View.VISIBLE : View.GONE);
-                        context.setText(unidadeNome + " · " + setorNome + " · " + plantao);
-                        requestsRef = root.child(FirebaseConstants.NODE_SOLICITACOES_REFEICAO_EMPRESAS).child(empresaId);
-                        if (canApprove || canAttend || canManage) listenQueue();
-                        else showRequesterMode();
-                    }
+        configRef = root.child(FirebaseConstants.NODE_EMPRESAS).child(empresaId)
+                .child(FirebaseConstants.NODE_CONFIGURACOES).child("solicitacoesRefeicao");
+        configListener = new ValueEventListener() {
+            @Override public void onDataChange(@NonNull DataSnapshot config) {
+                if (isFinishing() || isDestroyed()) return;
+                approvalRequired = !Boolean.FALSE.equals(config.child("exigirAprovacaoClinica").getValue());
+                setorId = PermissaoAcesso.setorSolicitante(userSnapshot, config);
+                canCreate = PermissaoAcesso.podeSolicitarRefeicao(userSnapshot, config);
+                btnNew.setVisibility(canCreate ? View.VISIBLE : View.GONE);
+                context.setText(unidadeNome + " · " + setorNome + " · " + plantao);
+                requestsRef = root.child(FirebaseConstants.NODE_SOLICITACOES_REFEICAO_EMPRESAS).child(empresaId);
+                if (canApprove || canAttend || canManage) {
+                    if (queueListener == null) listenQueue();
+                } else showRequesterMode();
+            }
 
-                    @Override
-                    public void onCancelled(@NonNull DatabaseError error) {
-                        showFatal("Não foi possível carregar a configuração do setor.");
-                    }
-                });
+            @Override public void onCancelled(@NonNull DatabaseError error) {
+                canCreate = false;
+                showFatal("Não foi possível carregar a configuração do setor.");
+            }
+        };
+        configRef.addValueEventListener(configListener);
+    }
+
+    @Override protected void onDestroy() {
+        if (configListener != null) configRef.removeEventListener(configListener);
+        if (queueListener != null) queueQuery.removeEventListener(queueListener);
+        super.onDestroy();
     }
 
     private void showRequesterMode() {
@@ -179,8 +182,8 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
     }
 
     private void listenQueue() {
-        Query queueQuery = requestsRef.orderByChild("unidadeId").equalTo(unidadeId);
-        queueQuery.addValueEventListener(new ValueEventListener() {
+        queueQuery = requestsRef.orderByChild("unidadeId").equalTo(unidadeId);
+        queueListener = new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
                 visibleRequests.clear();
@@ -229,7 +232,8 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
                 empty.setVisibility(View.VISIBLE);
                 empty.setText("A fila está indisponível para este perfil.");
             }
-        });
+        };
+        queueQuery.addValueEventListener(queueListener);
     }
 
     private boolean requestVisible(DataSnapshot request) {
@@ -406,6 +410,10 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
     private void createRequest(EditText name, EditText age, Spinner localType, EditText local,
                                Spinner meal, Spinner diet, CheckBox companion, EditText companionName,
                                EditText companionAge, EditText note, AlertDialog dialog) {
+        if (!canCreate) {
+            Toast.makeText(this, "O acesso a novas solicitações foi desativado.", Toast.LENGTH_SHORT).show();
+            return;
+        }
         DatabaseReference ref = requestsRef.push();
         String id = ref.getKey();
         if (id == null) return;
@@ -509,12 +517,6 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
         return value == null ? "" : String.valueOf(value).trim();
     }
 
-    private static boolean bool(DataSnapshot snapshot) {
-        Object value = snapshot.getValue();
-        return value instanceof Boolean ? (Boolean) value
-                : value != null && Boolean.parseBoolean(String.valueOf(value));
-    }
-
     private static int number(DataSnapshot snapshot, int fallback) {
         Object value = snapshot.getValue();
         if (value instanceof Number) return ((Number) value).intValue();
@@ -528,13 +530,6 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
     private static String first(String... values) {
         for (String value : values) if (value != null && !value.trim().isEmpty()) return value.trim();
         return "";
-    }
-
-    private static String slug(String value) {
-        String normalized = Normalizer.normalize(value == null ? "" : value, Normalizer.Form.NFD)
-                .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
-        return normalized.isEmpty() ? "nao_informado" : normalized;
     }
 
     private static String statusLabel(String status) {
