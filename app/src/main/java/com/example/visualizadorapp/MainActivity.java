@@ -34,7 +34,6 @@ import com.example.visualizadorapp.utils.TurnoUtil;
 import com.example.visualizadorapp.utils.PermissaoAcesso;
 import com.example.visualizadorapp.viewmodel.MainActivityViewModel;
 import java.text.SimpleDateFormat;
-import java.text.Normalizer;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
@@ -63,6 +62,9 @@ public class MainActivity extends AppCompatActivity {
     private boolean cardapioListenerIniciado = false;
     private boolean empresaCarregada = false;
     private boolean trabalhaHoje = true;
+    private DatabaseReference requestUserRef, requestConfigRef;
+    private ValueEventListener requestUserListener, requestConfigListener;
+    private DataSnapshot requestUser, requestConfig;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -104,15 +106,11 @@ public class MainActivity extends AppCompatActivity {
             viewModel.carregarMensagemDoDia();
             viewModel.verificarVotoHoje(uid, hoje, empresaIdAtual);
             viewModel.verificarAvaliacaoHoje(uid, hoje, empresaIdAtual);
-            configurarAcessoSolicitacoes(uid);
             iniciarCardapioSeCompleto(uid);
         });
 
         // --- Observadores ---
-        viewModel.getSetor().observe(this, s -> {
-            setorUsuario = s;
-            if (empresaCarregada) configurarAcessoSolicitacoes(uid);
-        });
+        viewModel.getSetor().observe(this, s -> setorUsuario = s);
 
         viewModel.getHorario().observe(this, h -> {
             horarioUsuario = h;
@@ -449,58 +447,74 @@ public class MainActivity extends AppCompatActivity {
                 .child(node);
     }
 
-    private void configurarAcessoSolicitacoes(String uid) {
-        if (!empresaCarregada || setorUsuario == null || setorUsuario.trim().isEmpty()) return;
-        database.child(FirebaseConstants.NODE_USUARIOS).child(uid)
-                .addListenerForSingleValueEvent(new ValueEventListener() {
-                    @Override
-                    public void onDataChange(@NonNull DataSnapshot user) {
-                        String cargo = value(user.child(FirebaseConstants.FIELD_CARGO));
-                        boolean roleCreate = PermissaoAcesso.permitido(user,
-                                PermissaoAcesso.SOLICITACOES_REFEICAO_CRIAR, cargo);
-                        DataSnapshot explicit = user.child("permissoes")
-                                .child(PermissaoAcesso.SOLICITACOES_REFEICAO_CRIAR);
-                        empresaNode(FirebaseConstants.NODE_CONFIGURACOES)
-                                .child("solicitacoesRefeicao")
-                                .addListenerForSingleValueEvent(new ValueEventListener() {
-                                    @Override
-                                    public void onDataChange(@NonNull DataSnapshot config) {
-                                        boolean active = !config.child("ativo").exists() || boolValue(config.child("ativo"));
-                                        String sectorId = value(user.child(FirebaseConstants.FIELD_SETOR_ID));
-                                        if (sectorId.isEmpty()) sectorId = slugSetor(setorUsuario);
-                                        boolean sectorAllowed = boolValue(config.child("setores").child(sectorId).child("criar"));
-                                        boolean allowed = explicit.exists() ? boolValue(explicit) : (roleCreate || sectorAllowed);
-                                        btnSolicitarRefeicaoExtra.setVisibility(active && allowed
-                                                ? View.VISIBLE : View.GONE);
-                                    }
+    @Override protected void onStart() {
+        super.onStart();
+        FirebaseUser authUser = FirebaseAuth.getInstance().getCurrentUser();
+        if (authUser == null || database == null) return;
+        showRequestAccess();
+        requestUserRef = database.child(FirebaseConstants.NODE_USUARIOS).child(authUser.getUid());
+        requestUserListener = new ValueEventListener() {
+            @Override public void onDataChange(@NonNull DataSnapshot user) {
+                if (requestUserListener != this) return;
+                requestUser = user;
+                String company = user.child(FirebaseConstants.FIELD_EMPRESA_ID).getValue(String.class);
+                DatabaseReference configRef = company == null || company.trim().isEmpty() ? null
+                        : database.child(FirebaseConstants.NODE_EMPRESAS)
+                        .child(EmpresaContext.normalizarEmpresaId(company))
+                        .child(FirebaseConstants.NODE_CONFIGURACOES).child("solicitacoesRefeicao");
+                if (configRef == null || !configRef.equals(requestConfigRef)) {
+                    stopRequestConfig();
+                    if (configRef != null) watchRequestConfig(configRef);
+                }
+                showRequestAccess();
+            }
 
-                                    @Override public void onCancelled(@NonNull DatabaseError error) {
-                                        btnSolicitarRefeicaoExtra.setVisibility(View.GONE);
-                                    }
-                                });
-                    }
-
-                    @Override public void onCancelled(@NonNull DatabaseError error) {
-                        btnSolicitarRefeicaoExtra.setVisibility(View.GONE);
-                    }
-                });
+            @Override public void onCancelled(@NonNull DatabaseError error) {
+                if (requestUserListener != this) return;
+                requestUser = null;
+                stopRequestConfig();
+                showRequestAccess();
+            }
+        };
+        requestUserRef.addValueEventListener(requestUserListener);
     }
 
-    private static String value(DataSnapshot snapshot) {
-        Object value = snapshot.getValue();
-        return value == null ? "" : String.valueOf(value).trim();
+    private void watchRequestConfig(DatabaseReference configRef) {
+        requestConfigRef = configRef;
+        requestConfigListener = new ValueEventListener() {
+            @Override public void onDataChange(@NonNull DataSnapshot config) {
+                if (requestConfigListener != this) return;
+                requestConfig = config;
+                showRequestAccess();
+            }
+
+            @Override public void onCancelled(@NonNull DatabaseError error) {
+                if (requestConfigListener != this) return;
+                requestConfig = null;
+                showRequestAccess();
+            }
+        };
+        configRef.addValueEventListener(requestConfigListener);
     }
 
-    private static boolean boolValue(DataSnapshot snapshot) {
-        Object value = snapshot.getValue();
-        return value instanceof Boolean ? (Boolean) value
-                : value != null && Boolean.parseBoolean(String.valueOf(value));
+    private void showRequestAccess() {
+        boolean allowed = requestUser != null && requestConfig != null
+                && PermissaoAcesso.podeSolicitarRefeicao(requestUser, requestConfig);
+        btnSolicitarRefeicaoExtra.setVisibility(allowed ? View.VISIBLE : View.GONE);
     }
 
-    private static String slugSetor(String value) {
-        String normalized = Normalizer.normalize(value == null ? "" : value, Normalizer.Form.NFD)
-                .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT)
-                .replaceAll("[^a-z0-9]+", "_").replaceAll("^_+|_+$", "");
-        return normalized.isEmpty() ? "nao_informado" : normalized;
+    private void stopRequestConfig() {
+        if (requestConfigListener != null) requestConfigRef.removeEventListener(requestConfigListener);
+        requestConfigRef = null;
+        requestConfigListener = null;
+        requestConfig = null;
+    }
+
+    @Override protected void onStop() {
+        if (requestUserListener != null) requestUserRef.removeEventListener(requestUserListener);
+        requestUserListener = null;
+        requestUser = null;
+        stopRequestConfig();
+        super.onStop();
     }
 }
