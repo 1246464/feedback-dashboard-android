@@ -111,7 +111,7 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
     }
 
     private void configureClicks() {
-        findViewById(R.id.cardEmployeeMenu).setOnClickListener(v -> openScreen(MainActivity.class));
+        findViewById(R.id.cardEmployeeMenu).setOnClickListener(v -> openScreen(CardapioDiaActivity.class));
         findViewById(R.id.cardEmployeeTasks).setOnClickListener(v -> openScreen(GestaoPreparoActivity.class));
         findViewById(R.id.cardEmployeeStock).setOnClickListener(v -> openScreen(GestaoIngredientesActivity.class));
         findViewById(R.id.cardEmployeeQuality).setOnClickListener(v -> openScreen(QualidadeOperacionalActivity.class));
@@ -278,7 +278,7 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
     }
 
     private String permissionForDestination(Class<?> destination) {
-        if (destination == MainActivity.class || destination == HistoricoMudancasActivity.class) {
+        if (destination == CardapioDiaActivity.class || destination == HistoricoMudancasActivity.class) {
             return PermissaoAcesso.CARDAPIOS;
         }
         if (destination == VisaoSemanalActivity.class || destination == PlanejamentoDesperdicioActivity.class) {

@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat;
 import com.example.visualizadorapp.DashboardPreparoActivity;
 import com.example.visualizadorapp.GestaoIngredientesActivity;
 import com.example.visualizadorapp.MainActivity;
+import com.example.visualizadorapp.CardapioDiaActivity;
 import com.example.visualizadorapp.PassagemTurnoActivity;
 import com.example.visualizadorapp.R;
 import com.example.visualizadorapp.SolicitacoesRefeicaoActivity;
@@ -115,8 +116,7 @@ public class NotificationHelper {
 
     /** Notifica novo cardápio publicado (para todos os funcionários). */
     public static void notificarNovoCardapio(Context context, String mensagem) {
-        Intent intent = new Intent(context, MainActivity.class);
-        intent.putExtra("from_notification", true);
+        Intent intent = new Intent(context, CardapioDiaActivity.class);
         enviarNotificacao(context, "📋 Novo Cardápio Disponível", mensagem,
             intent, CHANNEL_ID_DEFAULT, NotificationCompat.PRIORITY_DEFAULT);
     }

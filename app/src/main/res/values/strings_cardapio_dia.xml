@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cardapio_dia_titulo">Cardápio do dia</string>
+    <string name="cardapio_dia_voltar">Voltar</string>
+    <string name="cardapio_dia_carregando">Carregando o cardápio…</string>
+    <string name="cardapio_dia_sem_sessao">Entre na sua conta para consultar o cardápio.</string>
+    <string name="cardapio_dia_sem_acesso">Seu perfil não tem acesso ao cardápio.</string>
+    <string name="cardapio_dia_indisponivel">O cardápio está indisponível. Tente abrir a tela novamente.</string>
+    <string name="cardapio_dia_vazio">Nenhum cardápio publicado para esta refeição.</string>
+    <string name="cardapio_dia_contexto">%1$s · %2$s</string>
+    <string name="cardapio_dia_almoco">Almoço</string>
+    <string name="cardapio_dia_jantar">Jantar</string>
+    <string name="cardapio_dia_prato">Prato principal</string>
+    <string name="cardapio_dia_guarnicao">Guarnição</string>
+    <string name="cardapio_dia_acompanhamento">Acompanhamento</string>
+    <string name="cardapio_dia_salada">Salada</string>
+    <string name="cardapio_dia_sobremesa">Sobremesa</string>
+    <string name="cardapio_dia_sobremesa_transporte">Sobremesa para transporte</string>
+    <string name="cardapio_dia_prato_paciente">Prato do paciente</string>
+    <string name="cardapio_dia_guarnicao_paciente">Guarnição do paciente</string>
+    <string name="cardapio_dia_alergenicos">Alergênicos</string>
+    <string name="cardapio_dia_observacao">Observações</string>
+    <string name="cardapio_dia_ver_completo">Ver cardápio completo</string>
+    <string name="cardapio_dia_editar">Editar cardápio</string>
+</resources>
