@@ -285,8 +285,10 @@ public class AdminActivity extends ProfileDashboardActivity {
         findViewById(R.id.cardManagerPurchases).setOnClickListener(abrirCompras);
         findViewById(R.id.navManagerPurchases).setOnClickListener(abrirCompras);
 
-        findViewById(R.id.cardManagerMenu).setOnClickListener(v -> alternarSecao(managerEditorSection));
-        findViewById(R.id.btnViewFullMenu).setOnClickListener(v -> alternarSecao(managerEditorSection));
+        View.OnClickListener abrirCardapio = v -> startActivity(new Intent(this, CardapioDiaActivity.class));
+        findViewById(R.id.cardManagerMenu).setOnClickListener(abrirCardapio);
+        findViewById(R.id.btnViewFullMenu).setOnClickListener(abrirCardapio);
+        findViewById(R.id.btnEditDailyMenu).setOnClickListener(v -> alternarSecao(managerEditorSection));
         findViewById(R.id.navManagerHome).setOnClickListener(v -> managerScroll.smoothScrollTo(0, 0));
         findViewById(R.id.navManagerMore).setOnClickListener(v -> alternarSecao(managerMoreSection));
         findViewById(R.id.cardManagerAdmin).setOnClickListener(v -> alternarSecao(managerMoreSection));

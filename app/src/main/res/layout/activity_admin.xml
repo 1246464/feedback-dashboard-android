@@ -202,14 +202,16 @@
                     android:layout_marginTop="10dp"
                     android:background="@drawable/manager_divider" />
 
-                <TextView
+                <Button
                     android:id="@+id/btnViewFullMenu"
-                    android:layout_width="match_parent"
-                    android:layout_height="42dp"
-                    android:gravity="center_vertical"
-                    android:text="Ver cardápio completo                                      ›"
-                    android:textColor="#1764B5"
-                    android:textSize="13sp" />
+                    style="@style/ToolSecondaryButton"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/cardapio_dia_ver_completo" />
+
+                <Button
+                    android:id="@+id/btnEditDailyMenu"
+                    style="@style/ToolSecondaryButton"
+                    android:text="@string/cardapio_dia_editar" />
             </LinearLayout>
 
             <LinearLayout
