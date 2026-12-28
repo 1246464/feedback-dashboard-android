@@ -12,6 +12,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 
 import com.example.visualizadorapp.model.Cargo;
+import com.example.visualizadorapp.utils.CardapioPublicado;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.SessionManager;
 import com.example.visualizadorapp.utils.PermissaoAcesso;
@@ -51,6 +52,7 @@ public abstract class BaseEmployeeDashboardActivity extends ProfileDashboardActi
     private DataSnapshot currentUserSnapshot;
     private String currentCargoRaw;
     private int summaryGeneration;
+    private Runnable stopWatchingMenu;
 
     private TextView txtGreeting;
     private TextView txtProfile;
@@ -169,6 +171,7 @@ public abstract class BaseEmployeeDashboardActivity extends ProfileDashboardActi
     }
 
     @Override protected void onDashboardProfile(DataSnapshot snapshot) {
+        stopMenu();
         summaryGeneration++;
         empresaId = stringValue(snapshot.child(FirebaseConstants.FIELD_EMPRESA_ID));
         unidadeId = firstNonEmpty(stringValue(snapshot.child(FirebaseConstants.FIELD_UNIDADE_ID)),
@@ -263,6 +266,7 @@ public abstract class BaseEmployeeDashboardActivity extends ProfileDashboardActi
     }
 
     @Override protected void onStop() {
+        stopMenu();
         summaryGeneration++;
         super.onStop();
     }
@@ -277,30 +281,30 @@ public abstract class BaseEmployeeDashboardActivity extends ProfileDashboardActi
         loadLatestWaste(company);
     }
 
-    private void loadTodayMenu(DatabaseReference company, String today) {
-        int generation = summaryGeneration;
-        company.child(FirebaseConstants.NODE_CARDAPIOS).child(today)
-                .addListenerForSingleValueEvent(new ValueEventListener() {
-                    @Override
-                    public void onDataChange(@NonNull DataSnapshot snapshot) {
-                        if (generation != summaryGeneration) return;
-                        DataSnapshot source = menuSource(snapshot);
-                        pratoAtual = firstNonEmpty(stringValue(source.child("pratoPrincipal")),
-                                stringValue(source.child("proteina")), stringValue(source.child("prato")));
-                        String side = firstNonEmpty(stringValue(source.child("guarnicao")),
-                                stringValue(source.child("acompanhamento")), stringValue(source.child("salada")));
-                        txtMenuMeal.setText(pratoAtual.isEmpty() ? "Nenhum cardápio publicado hoje" : pratoAtual);
-                        txtMenuSide.setText(side.isEmpty() ? "Consulte o planejamento da unidade" : side);
-                        loadTechnicalSheet(company);
-                    }
+    private void stopMenu() {
+        if (stopWatchingMenu != null) stopWatchingMenu.run();
+        stopWatchingMenu = null;
+    }
 
-                    @Override
-                    public void onCancelled(@NonNull DatabaseError error) {
-                        if (generation != summaryGeneration) return;
-                        txtMenuMeal.setText("Cardápio indisponível");
-                        txtMenuSide.setText(error.getMessage());
-                    }
-                });
+    private void loadTodayMenu(DatabaseReference company, String today) {
+        pratoAtual = "";
+        txtMenuMeal.setText("Nenhum cardápio publicado hoje");
+        txtMenuSide.setText("Consulte o planejamento da unidade");
+        txtMenuAllergens.setText("");
+        if (!PermissaoAcesso.permitido(currentUserSnapshot, PermissaoAcesso.CARDAPIOS, currentCargoRaw)) return;
+        int generation = summaryGeneration;
+        stopWatchingMenu = CardapioPublicado.observar(company, today, currentUserSnapshot, day -> {
+            if (generation != summaryGeneration) return;
+            boolean lunch = Calendar.getInstance().get(Calendar.HOUR_OF_DAY) < 16;
+            DataSnapshot meal = day.refeicao(lunch);
+            if (meal == null) meal = day.refeicao(!lunch);
+            pratoAtual = meal == null ? "" : CardapioPublicado.texto(meal, "pratoPrincipal", "prato", "proteina", "principal");
+            String side = meal == null ? "" : CardapioPublicado.texto(meal, "guarnicao", "acompanhamento", "salada");
+            txtMenuMeal.setText(pratoAtual.isEmpty() ? "Nenhum cardápio publicado hoje" : pratoAtual);
+            txtMenuSide.setText(side.isEmpty() ? "Consulte o planejamento da unidade" : side);
+            txtMenuAllergens.setText("");
+            if (meal != null) loadTechnicalSheet(company);
+        });
     }
 
     private void loadTechnicalSheet(DatabaseReference company) {
@@ -427,15 +431,6 @@ public abstract class BaseEmployeeDashboardActivity extends ProfileDashboardActi
                         txtQualityStatus.setText("Não foi possível consultar qualidade");
                     }
                 });
-    }
-
-    private DataSnapshot menuSource(DataSnapshot snapshot) {
-        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
-        String preferred = hour >= 16 ? FirebaseConstants.TURNO_NOITE : FirebaseConstants.TURNO_TARDE;
-        if (snapshot.hasChild(preferred)) return snapshot.child(preferred);
-        if (snapshot.hasChild(FirebaseConstants.TURNO_TARDE)) return snapshot.child(FirebaseConstants.TURNO_TARDE);
-        if (snapshot.hasChild(FirebaseConstants.TURNO_NOITE)) return snapshot.child(FirebaseConstants.TURNO_NOITE);
-        return snapshot;
     }
 
     private boolean belongsToUnit(DataSnapshot snapshot) {

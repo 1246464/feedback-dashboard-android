@@ -86,7 +86,7 @@ exports.notifyReservation = onValueCreated(trigger("/empresas/{empresaId}/reserv
     exceptUid: record.userId, title: "Nova reserva", body: "Consulte a lista de reservas no MenuGestor." });
 });
 
-exports.notifyMenu = onValueWritten(trigger("/empresas/{empresaId}/cardapios/{date}/{meal}"), async event => {
+async function sendMenuNotification(event) {
   const before = event.data.before.val();
   const menu = event.data.after.val();
   const meal = shift(event.params.meal);
@@ -96,10 +96,17 @@ exports.notifyMenu = onValueWritten(trigger("/empresas/{empresaId}/cardapios/{da
     settings.child("notificacoes/cardapioPublicado").get(), settings.child("plantaoReferencia").get()
   ]);
   if (enabled.val() === false) return;
-  await notifications.send(event, { kind: "cardapio", unit: menu.unidadeId, shift: meal,
+  const scope = event.params.unit;
+  const unit = scope ? (scope === "_todas" ? "" : scope) : menu.unidadeId;
+  await notifications.send(event, { kind: "cardapio", unit, shift: meal,
     date: event.params.date, reference: reference.val(),
     title: "Cardápio atualizado", body: "Consulte o cardápio do seu turno no MenuGestor." });
-});
+}
+
+exports.notifyMenu = onValueWritten(trigger("/empresas/{empresaId}/cardapios/{date}/{meal}"), sendMenuNotification);
+exports.notifyUnitMenu = onValueWritten(
+  trigger("/empresas/{empresaId}/cardapiosPublicados/{unit}/{date}/{meal}"), sendMenuNotification);
+
 
 exports.notifyHandoff = onValueCreated(trigger("/empresas/{empresaId}/passagemTurno/{id}"), async event => {
   const record = event.data.val();

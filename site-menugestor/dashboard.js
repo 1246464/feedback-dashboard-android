@@ -2087,14 +2087,17 @@ function formatEstimate(value) {
 }
 
 function menuPlannerForm(menu) {
-  const unitOptions = currentData.units.map((unit) => `
+  const canShare = isDemoMode() || MenuGestorAccess.manager(currentAccessProfile);
+  const units = canShare ? currentData.units
+    : currentData.units.filter(unit => MenuGestorAccess.unitAllowed(currentAccessProfile, unit.id));
+  const unitOptions = units.map((unit) => `
     <option value="${escapeHtml(unit.id)}" ${menu?.unidadeId === unit.id ? "selected" : ""}>${escapeHtml(unit.nome)}</option>
   `).join("");
   const perCapitaRows = currentData.perCapitas.filter((item) => item.ativo !== false).slice(0, 6).map((item) => `
     <li><strong>${escapeHtml(item.item)}</strong> · ${escapeHtml(item.preparo)} · ${escapeHtml(item.valor)} ${escapeHtml(item.publico || "Todos")}</li>
   `).join("");
   const statusOptions = ["Rascunho", "A vencer", "Alteração", "Aprovado"].map((status) => `
-    <option value="${escapeHtml(status)}" ${menu?.status === status ? "selected" : ""}>${escapeHtml(status)}</option>
+    <option value="${escapeHtml(status)}" ${menu?.status === status ? "selected" : ""} ${status === "Aprovado" ? "disabled" : ""}>${escapeHtml(status)}</option>
   `).join("");
   const sheetOptions = currentData.technicalSheets.map((sheet) => `<option value="${escapeHtml(sheet.id)}" ${menu?.fichaTecnicaId === sheet.id || (!menu?.fichaTecnicaId && slugify(menu?.prato) === slugify(sheet.nome)) ? "selected" : ""}>${escapeHtml(sheet.nome)} · ${currencyPt(sheet.custoPorcao)}/porção</option>`).join("");
   return `
@@ -2103,7 +2106,7 @@ function menuPlannerForm(menu) {
         <input name="dataIso" type="date" value="${escapeHtml(menuField(menu, "dataIso", dateIsoFromToday(0)))}">
       </label>
       <label>Unidade
-        <select name="unidadeId"><option value="">Todas as unidades</option>${unitOptions}</select>
+        <select name="unidadeId">${canShare ? '<option value="">Todas as unidades</option>' : ""}${unitOptions}</select>
       </label>
       <label>Refeição
         <select name="turno">
@@ -3430,8 +3433,13 @@ function findProteinPerCapitaRule(dish, publicName) {
   });
 }
 
-function destinationPerCapitaProjection(summary) {
-  const menu = currentData.menus.find((item) => productionPlanDateIso(item) === dashboardFilters.destinos.data && normalizeTurno(item.turno) === normalizeTurno(dashboardFilters.destinos.refeicao));
+function destinationPerCapitaProjection(summary, plans) {
+  const units = new Set(plans.map(plan => plan.unidadeId
+    || currentData.destinations.find(item => item.id === plan.destinoId)?.unidadeId || ""));
+  const candidates = currentData.menus.filter(item => productionPlanDateIso(item) === dashboardFilters.destinos.data
+    && normalizeTurno(item.turno) === normalizeTurno(dashboardFilters.destinos.refeicao));
+  const menu = (units.size === 1 && candidates.find(item => units.has(item.unidadeId)))
+    || candidates.find(item => !item.unidadeId);
   const collaboratorProtein = findProteinPerCapitaRule(menu?.prato, "colaborador");
   const patientProtein = findProteinPerCapitaRule(menu?.proteinaPaciente, "paciente");
   const components = [
@@ -3809,7 +3817,7 @@ function renderDestinos() {
   const filters = dashboardFilters.destinos;
   const plans = destinationPlansForSelection();
   const summary = destinationAudienceSummary(plans);
-  const projection = destinationPerCapitaProjection(summary);
+  const projection = destinationPerCapitaProjection(summary, plans);
   const projectedKg = projection.reduce((total, item) => total + item.quantity, 0);
   const dietRows = ["Geral", "HAS", "HAS/DM", "Leve", "Branda", "Pastosa", "Líquida"]
     .map((diet) => `<div><span>${diet}</span><strong>${summary.dietas[diet] || 0}</strong></div>`).join("");
@@ -5442,7 +5450,7 @@ function normalizeMenuText(value) {
     };
   }
   return {
-    prato: value.prato || value.principal || value.nome || value.descricao || "Cardápio não informado",
+    prato: value.prato || value.pratoPrincipal || value.principal || value.nome || value.descricao || "Cardápio não informado",
     proteinaPaciente: value.proteinaPaciente || value.pratoPaciente || value.proteina_paciente || "",
     guarnicao: value.guarnicao || value.acompanhamento || "-",
     guarnicaoPaciente: value.guarnicaoPaciente || value.guarnicao_paciente || "",
@@ -5460,7 +5468,7 @@ function normalizeMenuText(value) {
   };
 }
 
-function parseFirebaseMenus(cardapiosSnap, cardapiosTurnoSnap, units) {
+function parseFirebaseMenus(cardapiosSnap, cardapiosTurnoSnap, units, publishedSnap, draftsSnap) {
   const menus = [];
   const unitById = new Map(units.map((unit) => [unit.id, unit]));
 
@@ -5468,10 +5476,10 @@ function parseFirebaseMenus(cardapiosSnap, cardapiosTurnoSnap, units) {
     cardapiosSnap.forEach((dateSnap) => {
       const dateKey = dateSnap.key;
       const value = dateSnap.val() || {};
-      ["tarde", "noite", "almoco", "janta"].forEach((turnoKey) => {
+      ["tarde", "noite", "almoco", "janta", "jantar"].forEach((turnoKey) => {
         if (!value[turnoKey]) return;
         const normalized = normalizeMenuText(value[turnoKey]);
-        const turno = turnoKey === "noite" || turnoKey === "janta" ? "Jantar" : "Almoço";
+        const turno = normalizeTurno(turnoKey) === "NOITE" ? "Jantar" : "Almoço";
         menus.push({
           id: `${dateKey}_${turnoKey}`,
           data: formatDatePt(dateKey),
@@ -5525,7 +5533,37 @@ function parseFirebaseMenus(cardapiosSnap, cardapiosTurnoSnap, units) {
     });
   }
 
-  return menus;
+  const bySlot = new Map();
+  // Daily records take precedence over the older list of shift menus.
+  for (const menu of menus) {
+    const unit = units.find(item => item.id === menu.unidadeId || item.codigo === menu.unidadeId
+      || (!menu.unidadeId && menu.unidadeNome !== "Todas" && item.nome === menu.unidadeNome));
+    if (unit) Object.assign(menu, { unidadeId: unit.id, unidadeNome: unit.nome });
+    const slot = menuSlot(menu).path;
+    if (!bySlot.has(slot)) bySlot.set(slot, menu);
+  }
+  for (const collection of [publishedSnap, draftsSnap]) {
+    collection?.forEach(unitSnap => {
+      const unidadeId = unitSnap.key === "_todas" ? "" : unitSnap.key;
+      unitSnap.forEach(dateSnap => {
+        dateSnap.forEach(mealSnap => {
+          if (!["tarde", "noite"].includes(mealSnap.key)) return;
+          const record = mealSnap.val();
+          const normalized = normalizeMenuText(record);
+          const menu = {
+            ...normalized, dataIso: dateSnap.key, data: formatDatePt(dateSnap.key),
+            turno: mealSnap.key === "noite" ? "Jantar" : "Almoço", unidadeId,
+            unidadeNome: unitById.get(unidadeId)?.nome || record.unidadeNome || "Todas",
+            fichaTecnicaId: record.fichaTecnicaId || "", status: record.status,
+            publicadoEm: record.publicadoEm
+          };
+          const { path, id } = menuSlot(menu);
+          bySlot.set(path, { ...menu, id });
+        });
+      });
+    });
+  }
+  return [...bySlot.values()];
 }
 
 function parseFirebaseProducts(ingredientesSnap, units) {
@@ -5770,7 +5808,8 @@ function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
   })).filter(unit => !currentAccessProfile || MenuGestorAccess.unitAllowed(currentAccessProfile, unit.id)
     || MenuGestorAccess.unitAllowed(currentAccessProfile, unit.codigo));
   const users = baseUsers.map((item) => normalizeUserRecord(item, units.find((unitItem) => unitItem.id === (item.unidadeId || "") || unitItem.nome === (item.unidadeNome || item.unidade))));
-  const menus = parseFirebaseMenus(cardapiosSnap, cardapiosTurnoSnap, units);
+  const menus = parseFirebaseMenus(cardapiosSnap, cardapiosTurnoSnap, units,
+    empresaSnap.child("cardapiosPublicados"), empresaSnap.child("cardapiosRascunhos"));
   const products = parseFirebaseProducts(ingredientesSnap, units);
   const productionPlans = parseCollection(productionSnap);
   const deliveries = parseCollection(deliveriesSnap);
@@ -6439,45 +6478,39 @@ function menuFirebasePayload(menu, extra = {}) {
   };
 }
 
-async function writeMenuPlan(menu, payload) {
+function menuSlot(menu) {
   const turno = normalizeTurno(menu.turno) === "NOITE" ? "noite" : "tarde";
-  const ref = firebase.database().ref(`empresas/${currentEmpresaId}/cardapios/${menu.dataIso}`);
-  const unit = (value) => value === "todas" ? "" : (value || "");
-  const result = await ref.transaction((day) => {
-    const existing = day?.[turno];
-    if (existing && unit(existing.unidadeId ?? day.unidadeId) !== unit(payload.unidadeId)) return;
-    return { ...day, [turno]: payload };
-  }, undefined, false);
-  if (!result.committed) throw new Error("Outra unidade já tem um cardápio para esta data e refeição.");
+  const unit = !menu.unidadeId || menu.unidadeId === "todas" ? "_todas" : menu.unidadeId;
+  return { path: `${unit}/${menu.dataIso}/${turno}`, id: `cardapio:${unit}:${menu.dataIso}:${turno}` };
+}
+
+async function writeMenuPlan(menu, payload, publish = false) {
+  const { path } = menuSlot(menu);
+  const base = `empresas/${currentEmpresaId}`;
+  const draft = `${base}/cardapiosRascunhos/${path}`;
+  const db = firebase.database();
+  if (publish) {
+    await db.ref().update({
+      [`${base}/cardapiosPublicados/${path}`]: payload,
+      [draft]: null
+    });
+  } else {
+    await db.ref(draft).set(payload);
+  }
 }
 
 async function publishMenu() {
-  const menu = selectedMenu();
-  if (!menu) return;
-  const notificationsEnabled = currentData.settings?.notificacoes?.cardapioPublicado !== false;
-  if (!isDemoMode()) {
-    if (!menu.dataIso) throw new Error("Selecione a data do cardápio.");
-    await writeMenuPlan(menu, menuFirebasePayload(menu, {
-      status: "Aprovado",
-      unidadeId: menu.unidadeId || "",
-      publicadoEm: firebase.database.ServerValue.TIMESTAMP,
-      atualizadoEm: Date.now()
-    }));
-  }
-  menu.status = "Aprovado";
-  render();
-  showToast(notificationsEnabled && !isDemoMode()
-    ? "Cardápio publicado. O serviço de notificações avisará os destinatários elegíveis."
-    : "Cardápio publicado.");
-
+  await saveMenuPlan(true);
 }
 
-async function saveMenuPlan() {
+async function saveMenuPlan(publish = false) {
   const form = root.querySelector("[data-menu-form]");
   const menu = selectedMenu();
   if (!form || !menu) return;
   const formData = new FormData(form);
-  const unit = currentData.units.find((item) => item.id === formData.get("unidadeId"));
+  const unitId = formData.get("unidadeId") || "";
+  const unit = currentData.units.find((item) => item.id === unitId);
+  if (unitId && !unit) throw new Error("Selecione uma unidade cadastrada.");
   if (!String(formData.get("prato") || "").trim() || !String(formData.get("guarnicao") || "").trim()) {
     throw new Error("Informe ao menos a proteína do colaborador e a guarnição.");
   }
@@ -6488,7 +6521,8 @@ async function saveMenuPlan() {
     unidadeId: unit?.id || "",
     unidadeNome: unit?.nome || "Todas",
     turno: formData.get("turno") || "Almoço",
-    status: formData.get("status") || "Rascunho",
+    status: publish ? "Aprovado" : ["A vencer", "Alteração"].includes(formData.get("status"))
+      ? formData.get("status") : "Rascunho",
     prato: formData.get("prato") || "",
     proteinaPaciente: formData.get("proteinaPaciente") || "",
     guarnicao: formData.get("guarnicao") || "",
@@ -6502,20 +6536,28 @@ async function saveMenuPlan() {
     atualizadoEm: Date.now()
   };
 
+  const target = menuSlot(draft);
   if (!isDemoMode()) {
-    await writeMenuPlan(draft, menuFirebasePayload(draft));
+    if (publish) draft.publicadoEm = firebase.database.ServerValue.TIMESTAMP;
+    else delete draft.publicadoEm;
+    await writeMenuPlan(draft, menuFirebasePayload(draft, {
+      atualizadoEm: draft.atualizadoEm, ...(publish ? { publicadoEm: draft.publicadoEm } : {})
+    }), publish);
   }
-
-  Object.assign(menu, draft);
-
+  const sameSlot = menuSlot(menu).path === target.path;
+  currentData.menus = currentData.menus.filter(item => menuSlot(item).path !== target.path
+    && (item !== menu || (!sameSlot && !menu.rascunhoLocal)));
+  currentData.menus.unshift({ ...draft, id: target.id, rascunhoLocal: false });
+  selectedRows.cardapios = target.id;
   render();
-  showToast("Planejamento do cardápio salvo.");
+  showToast(publish ? "Cardápio publicado." : "Planejamento salvo como rascunho.");
 }
 
 function createMenuDraft() {
-  const unit = currentData.units[0] || {};
+  const unit = currentData.units.find(item => isDemoMode() || MenuGestorAccess.unitAllowed(currentAccessProfile, item.id)) || {};
   const menu = {
     id: `cardapio_${Date.now()}`,
+    rascunhoLocal: true,
     dataIso: dateIsoFromToday(0),
     data: formatDatePt(dateIsoFromToday(0)),
     turno: "Almoço",
