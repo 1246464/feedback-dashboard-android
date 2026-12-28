@@ -58,6 +58,7 @@ public class DashboardPreparoActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_dashboard_preparo);
+        AtalhosDashboard.conectar(this);
         
         dataHoje = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Calendar.getInstance().getTime());
         

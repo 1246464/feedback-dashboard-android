@@ -78,15 +78,17 @@ test("habilita a conta depois de gravar o perfil e repete o cadastro com o mesmo
   assert.equal(f.read(`usuarios/${first.uid}`).senha, undefined);
 });
 
-test("revoga o acesso antes de excluir o Auth e limpa os perfis", async () => {
+test("revoga o acesso antes de excluir o Auth e limpa os perfis e o histórico", async () => {
   const f = fixture();
   const { uid } = await f.service.create(f.request("manager"));
+  f.write(`notificationInbox/${uid}/acme/evento`, { criadaEm: 1 });
   f.events.length = 0;
   await f.service.remove(f.request("manager", { uid }));
   assert.deepEqual(f.events, ["persist", "disable", "revoke", "delete", "persist"]);
   assert.deepEqual(f.read(`usuarios/${uid}`),
     { empresaId: "acme", ativo: false, excluido: true, exclusaoDefinitiva: true });
   assert.equal(f.read(`empresas/acme/funcionarios/${uid}`), undefined);
+  assert.equal(f.read(`notificationInbox/${uid}`), undefined);
   assert.equal(f.read(`empresas/acme/solicitacoesExclusao/${uid}`).status, "CONCLUIDA");
   await f.service.remove(f.request("manager", { uid }));
   assert.equal(f.accounts.size, 0);

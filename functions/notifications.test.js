@@ -57,14 +57,25 @@ test("o registro atrasado da conta anterior não sobrescreve o aparelho", async 
   assert.deepEqual(stored, { sequence: 5 });
 });
 
+function inboxMock(entries, path) {
+  return {
+    async transaction(update) {
+      const next = update(entries.get(path) ?? null);
+      if (next !== undefined) entries.set(path, next);
+    }
+  };
+}
+
 test("envia dados sem conteúdo pessoal e ignora a repetição de evento concluído", async () => {
   const devices = {
     a: { uid: "one", token: "token-unidade-um", sequence: 1 },
     b: { uid: "two", token: "token-unidade-dois", sequence: 1 }
   };
+  const inbox = new Map();
   let receipt;
   let sent;
   const db = { ref(path) {
+    if (path.startsWith("notificationInbox/")) return inboxMock(inbox, path);
     if (path === "pushDevices") return {
       orderByChild: () => ({ equalTo: () => ({ get: async () => ({ val: () => devices }) }) })
     };
@@ -94,6 +105,8 @@ test("envia dados sem conteúdo pessoal e ignora a repetição de evento conclu�
   assert.equal(sent[0].data.targetUid, "one");
   assert.equal(sent[0].notification, undefined);
   assert.equal(receipt.status, "ENVIADO");
+  assert.deepEqual([...inbox], [[`notificationInbox/one/acme/${sent[0].data.eventId}`,
+    { tipo: "reserva", titulo: "Nova reserva", mensagem: "Consulte o aplicativo.", criadaEm: Date.parse(event.time) }]]);
 });
 
 test("censo só notifica a copeira do setor, unidade, refeição e horário de trabalho", () => {
@@ -124,9 +137,11 @@ test("envio do censo usa apenas o aparelho em serviço e não duplica a mesma at
   const day = { ...cook, cargo: "COPEIRA", setor: "Maternidade", horario: "06:00-18:00", plantao: "A" };
   const profiles = { day, night: { ...day, horario: "18:00-06:00" }, wrongSector: { ...day, setor: "Emergência" } };
   const devices = Object.fromEntries(Object.keys(profiles).map((uid) => [uid, { uid, token: uid }]));
+  const inbox = new Map();
   let receipt;
   const sent = [];
   const db = { ref(path) {
+    if (path.startsWith("notificationInbox/")) return inboxMock(inbox, path);
     if (path === "pushDevices") return {
       orderByChild: () => ({ equalTo: () => ({ get: async () => ({ val: () => devices }) }) })
     };
@@ -151,4 +166,46 @@ test("envio do censo usa apenas o aparelho em serviço e não duplica a mesma at
   await service.send(event, alert);
   assert.deepEqual(sent.map((message) => [message.token, message.android.ttl]), [["day", 3000]]);
   assert.deepEqual(Object.keys(sent[0].data).sort(), ["empresaId", "eventId", "mensagem", "targetUid", "tipo", "titulo"]);
+});
+
+test("histórico permanece único por conta em dois aparelhos e preserva leitura após falha de FCM", async () => {
+  const inbox = new Map();
+  const devices = {
+    a: { uid: "one", token: "token-telefone" },
+    b: { uid: "one", token: "token-tablet" }
+  };
+  let receipt;
+  let sends = 0;
+  const db = { ref(path) {
+    if (path.startsWith("notificationInbox/")) return inboxMock(inbox, path);
+    if (path === "pushDevices") return {
+      orderByChild: () => ({ equalTo: () => ({ get: async () => ({ val: () => devices }) }) })
+    };
+    if (path === "usuarios/one") return { get: async () => ({ val: () => cook }) };
+    return {
+      async transaction(update) {
+        receipt = update(receipt);
+        return { committed: true };
+      },
+      async set(value) { receipt = value; },
+      async remove() { receipt = null; }
+    };
+  } };
+  const messaging = { sendEach: async messages => {
+    sends++;
+    assert.equal(messages.length, 2);
+    return { responses: messages.map(() => sends === 1
+      ? { success: false, error: { code: "messaging/server-unavailable" } } : { success: true }) };
+  } };
+  const service = createNotificationService(db, messaging, {});
+  const event = { id: "reserva-repetida", time: new Date().toISOString(), params: { empresaId: "acme" } };
+  const notice = { kind: "reserva", unit: "u1", title: "Nova reserva", body: "Consulte o aplicativo." };
+  await assert.rejects(service.send(event, notice), /Falha transitória/);
+  assert.equal(inbox.size, 1);
+  const entry = [...inbox.values()][0];
+  entry.lida = true;
+  await service.send(event, notice);
+  assert.equal(inbox.size, 1);
+  assert.equal([...inbox.values()][0].lida, true);
+  assert.equal(sends, 2);
 });

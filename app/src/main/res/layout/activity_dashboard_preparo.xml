@@ -38,6 +38,7 @@
                     android:textColor="#FFFFFF"
                     android:gravity="start"
                     android:layout_weight="1" />
+                <include layout="@layout/atalhos_dashboard" />
             </LinearLayout>
             <TextView
                 android:id="@+id/txtDashDataAtual"

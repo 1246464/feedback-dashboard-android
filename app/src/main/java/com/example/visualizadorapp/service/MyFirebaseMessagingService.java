@@ -50,6 +50,7 @@ public class MyFirebaseMessagingService extends FirebaseMessagingService {
         Intent intent = new Intent(this, RedirecionadorActivity.class)
                 .setData(Uri.parse("menugestor://notificacao/" + eventId))
                 .putExtra(DestinoNotificacao.EXTRA_TIPO, type)
+                .putExtra(DestinoNotificacao.EXTRA_EVENTO, eventId)
                 .putExtra(DestinoNotificacao.EXTRA_UID, data.get("targetUid"))
                 .putExtra(DestinoNotificacao.EXTRA_EMPRESA, data.get("empresaId"));
         PendingIntent openApp = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);

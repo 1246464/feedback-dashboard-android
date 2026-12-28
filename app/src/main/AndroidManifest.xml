@@ -96,6 +96,9 @@
             android:screenOrientation="portrait"
             android:label="Sugestões" />
 
+        <activity android:name=".PerfilActivity" android:exported="false" />
+        <activity android:name=".NotificacoesActivity" android:exported="false" />
+
         <!-- Novas Activities -->
         <activity 
             android:name=".ConfiguracoesActivity" 

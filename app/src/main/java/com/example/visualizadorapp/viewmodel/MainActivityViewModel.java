@@ -24,7 +24,6 @@ public class MainActivityViewModel extends AndroidViewModel {
     private final MutableLiveData<String> setor = new MutableLiveData<>();
     private final MutableLiveData<String> horario = new MutableLiveData<>();
     private final MutableLiveData<String> plantao = new MutableLiveData<>();
-    private final MutableLiveData<String> tipoUsuario = new MutableLiveData<>();
     private final MutableLiveData<String> dataPlantaoRef = new MutableLiveData<>();
     private final MutableLiveData<String> plantaoRef = new MutableLiveData<>();
     private final MutableLiveData<Cardapio> cardapio = new MutableLiveData<>();
@@ -68,16 +67,6 @@ public class MainActivityViewModel extends AndroidViewModel {
             }
         };
         perfilRef.addValueEventListener(perfilListener);
-    }
-
-    public void carregarTipoUsuario(String uid) {
-        db.getReference("usuarios").child(uid).child("tipo").addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
-                String tipo = snapshot.getValue(String.class);
-                tipoUsuario.setValue(tipo != null && !tipo.trim().isEmpty() ? tipo : "usuario");
-            }
-            @Override public void onCancelled(@NonNull DatabaseError error) {}
-        });
     }
 
     private String getStringOuPadrao(DataSnapshot snapshot, String campo, String padrao) {
@@ -171,7 +160,6 @@ public class MainActivityViewModel extends AndroidViewModel {
     public LiveData<String> getSetor() { return setor; }
     public LiveData<String> getHorario() { return horario; }
     public LiveData<String> getPlantao() { return plantao; }
-    public LiveData<String> getTipoUsuario() { return tipoUsuario; }
     public LiveData<String> getDataPlantaoRef() { return dataPlantaoRef; }
     public LiveData<String> getPlantaoRef() { return plantaoRef; }
     public LiveData<Cardapio> getCardapio() { return cardapio; }

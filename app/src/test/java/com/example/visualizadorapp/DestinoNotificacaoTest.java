@@ -23,7 +23,7 @@ public class DestinoNotificacaoTest {
         when(perfil.child("cargo").getValue(String.class)).thenReturn("GERENTE");
         when(perfil.child("ativo").getValue()).thenReturn(true);
 
-        assertEquals(VisaoSemanalActivity.class, destino("cardapio"));
+        assertEquals(CardapioDiaActivity.class, destino("cardapio"));
         assertEquals(ListaReservasActivity.class, destino("reserva"));
         assertEquals(PassagemTurnoActivity.class, destino("passagem"));
         assertEquals(GestaoIngredientesActivity.class, destino("estoque"));

@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.EmailVerification;
 import com.example.visualizadorapp.utils.DestinoNotificacao;
+import com.example.visualizadorapp.utils.CaixaNotificacoes;
 import com.example.visualizadorapp.utils.FcmSubscriptionManager;
 import com.example.visualizadorapp.utils.PushDeviceRegistration;
 import com.example.visualizadorapp.utils.SessionManager;
@@ -121,6 +122,11 @@ public class RedirecionadorActivity extends AppCompatActivity {
                 origem.getStringExtra(DestinoNotificacao.EXTRA_TIPO),
                 origem.getStringExtra(DestinoNotificacao.EXTRA_UID),
                 origem.getStringExtra(DestinoNotificacao.EXTRA_EMPRESA), uid, snapshot);
+        String evento = origem.getStringExtra(DestinoNotificacao.EXTRA_EVENTO);
+        if (destino != null && evento != null && evento.matches("[a-f0-9]{64}")) {
+            String empresa = origem.getStringExtra(DestinoNotificacao.EXTRA_EMPRESA);
+            CaixaNotificacoes.referencia(uid, empresa).child(evento).child("lida").setValue(true);
+        }
         if (destino == null || destino == inicio) {
             startActivity(home);
         } else {

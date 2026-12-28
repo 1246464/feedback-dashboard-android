@@ -14,7 +14,6 @@ import androidx.annotation.NonNull;
 import com.example.visualizadorapp.model.Cargo;
 import com.example.visualizadorapp.utils.CardapioPublicado;
 import com.example.visualizadorapp.utils.FirebaseConstants;
-import com.example.visualizadorapp.utils.SessionManager;
 import com.example.visualizadorapp.utils.PermissaoAcesso;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
@@ -71,6 +70,7 @@ public abstract class BaseEmployeeDashboardActivity extends ProfileDashboardActi
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_employee_dashboard);
+        AtalhosDashboard.conectar(this);
         root = FirebaseConstants.getDatabase().getReference();
         bindViews();
         configureClicks();
@@ -112,7 +112,6 @@ public abstract class BaseEmployeeDashboardActivity extends ProfileDashboardActi
         findViewById(R.id.cardEmployeeTasks).setOnClickListener(v -> openScreen(GestaoPreparoActivity.class));
         findViewById(R.id.cardEmployeeStock).setOnClickListener(v -> openScreen(GestaoIngredientesActivity.class));
         findViewById(R.id.cardEmployeeQuality).setOnClickListener(v -> openScreen(QualidadeOperacionalActivity.class));
-        findViewById(R.id.btnEmployeeLogout).setOnClickListener(v -> logout());
     }
 
     private void renderActions() {
@@ -455,9 +454,6 @@ public abstract class BaseEmployeeDashboardActivity extends ProfileDashboardActi
         }
     }
 
-    private void logout() {
-        SessionManager.signOutAndOpenLogin(this);
-    }
 
     private static String firstName(String name) {
         String clean = name == null ? "" : name.trim();

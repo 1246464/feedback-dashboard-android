@@ -143,6 +143,7 @@ function createAccountService(db, auth) {
     await Promise.all(cleanup);
     await db.ref().update({
       [`accountDeletions/${target}`]: null,
+      [`notificationInbox/${target}`]: null,
       [`${statusPath}/status`]: "CONCLUIDA",
       [`${statusPath}/processadoEm`]: Date.now(),
       [`${base}/auditoriaUsuarios/exclusao_${target}`]: {

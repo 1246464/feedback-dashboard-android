@@ -6,6 +6,19 @@
     "censoMonitores": { ".indexOn": ["dueAt"] },
     "pushDevices": { ".indexOn": ["empresaId", "uid"] },
     "pushDeliveries": { ".indexOn": ["processadoEm"] },
+    "notificationInbox": {
+      "$uid": {
+        "$empresaId": {
+          ".read": "auth != null && auth.uid === $uid && auth.token.email_verified === true && root.child('usuarios').child($uid).child('empresaId').val() === $empresaId && root.child('usuarios').child($uid).child('ativo').val() === true && root.child('usuarios').child($uid).child('excluido').val() !== true && (root.child('usuarios').child($uid).child('permissoes').child('notificacoes').exists() ? root.child('usuarios').child($uid).child('permissoes').child('notificacoes').val() === true : (!root.child('usuarios').child($uid).child('permissions').child('notificacoes').exists() || root.child('usuarios').child($uid).child('permissions').child('notificacoes').val() === true))",
+          ".indexOn": ["criadaEm"],
+          "$eventId": {
+            "lida": {
+              ".write": "auth != null && auth.uid === $uid && auth.token.email_verified === true && root.child('usuarios').child($uid).child('empresaId').val() === $empresaId && root.child('usuarios').child($uid).child('ativo').val() === true && root.child('usuarios').child($uid).child('excluido').val() !== true && (root.child('usuarios').child($uid).child('permissoes').child('notificacoes').exists() ? root.child('usuarios').child($uid).child('permissoes').child('notificacoes').val() === true : (!root.child('usuarios').child($uid).child('permissions').child('notificacoes').exists() || root.child('usuarios').child($uid).child('permissions').child('notificacoes').val() === true)) && data.parent().child('criadaEm').isNumber() && newData.val() === true"
+            }
+          }
+        }
+      }
+    },
     "codigosAtivacao": {
       "$codigo": {
         ".read": true,
