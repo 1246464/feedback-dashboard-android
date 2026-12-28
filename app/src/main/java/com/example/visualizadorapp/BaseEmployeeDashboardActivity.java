@@ -10,14 +10,11 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.visualizadorapp.model.Cargo;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.SessionManager;
 import com.example.visualizadorapp.utils.PermissaoAcesso;
-import com.google.firebase.auth.FirebaseAuth;
-import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
@@ -29,7 +26,7 @@ import java.util.Calendar;
 import java.util.Locale;
 
 /** Base visual e de dados dos painéis operacionais. */
-public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
+public abstract class BaseEmployeeDashboardActivity extends ProfileDashboardActivity {
 
     protected static class DashboardAction {
         final String title;
@@ -53,6 +50,7 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
     private String pratoAtual;
     private DataSnapshot currentUserSnapshot;
     private String currentCargoRaw;
+    private int summaryGeneration;
 
     private TextView txtGreeting;
     private TextView txtProfile;
@@ -73,10 +71,7 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
         setContentView(R.layout.activity_employee_dashboard);
         root = FirebaseConstants.getDatabase().getReference();
         bindViews();
-        configureDashboardActions();
-        renderActions();
         configureClicks();
-        loadCurrentUserContext();
     }
 
     protected abstract String getFallbackRoleName();
@@ -173,66 +168,36 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
         }
     }
 
-    private void loadCurrentUserContext() {
-        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
-        if (user == null) {
-            logout();
+    @Override protected void onDashboardProfile(DataSnapshot snapshot) {
+        summaryGeneration++;
+        empresaId = stringValue(snapshot.child(FirebaseConstants.FIELD_EMPRESA_ID));
+        unidadeId = firstNonEmpty(stringValue(snapshot.child(FirebaseConstants.FIELD_UNIDADE_ID)),
+                stringValue(snapshot.child(FirebaseConstants.FIELD_UNIDADE_CODIGO)));
+        unidadeNome = stringValue(snapshot.child(FirebaseConstants.FIELD_UNIDADE_NOME));
+        currentUserSnapshot = snapshot;
+        currentCargoRaw = stringValue(snapshot.child(FirebaseConstants.FIELD_CARGO));
+
+        actions.clear();
+        configureDashboardActions();
+        addGrantedSupplementalActions(snapshot, currentCargoRaw);
+        renderActions();
+        applySummaryPermissions(snapshot, currentCargoRaw);
+
+        String nome = stringValue(snapshot.child(FirebaseConstants.FIELD_NOME));
+        String cargo = currentCargoRaw.isEmpty() ? getFallbackRoleName() : Cargo.fromString(currentCargoRaw).getNome();
+        String jornada = firstNonEmpty(stringValue(snapshot.child(FirebaseConstants.FIELD_TURNO)),
+                stringValue(snapshot.child(FirebaseConstants.FIELD_HORARIO)),
+                stringValue(snapshot.child(FirebaseConstants.FIELD_PLANTAO)));
+        txtGreeting.setText("Olá, " + firstNonEmpty(firstName(nome), getFallbackRoleName()));
+        String local = unidadeNome.isEmpty() ? "Unidade não informada" : unidadeNome;
+        txtProfile.setText(cargo + " · " + local + (jornada.isEmpty() ? "" : " · " + jornada));
+        if (empresaId.isEmpty() || unidadeId.isEmpty()) {
+            showContextError(empresaId.isEmpty() ? "Sua conta não está vinculada a uma empresa."
+                    : "Sua conta não está vinculada a uma unidade.");
             return;
         }
-
-        root.child(FirebaseConstants.NODE_USUARIOS).child(user.getUid())
-                .addListenerForSingleValueEvent(new ValueEventListener() {
-                    @Override
-                    public void onDataChange(@NonNull DataSnapshot snapshot) {
-                        FirebaseUser current = FirebaseAuth.getInstance().getCurrentUser();
-                        if (isFinishing() || isDestroyed() || current == null
-                                || !user.getUid().equals(current.getUid())) return;
-                        if (!snapshot.exists() || Boolean.FALSE.equals(snapshot.child("ativo").getValue(Boolean.class))) {
-                            Toast.makeText(BaseEmployeeDashboardActivity.this,
-                                    "Conta sem acesso ao sistema.", Toast.LENGTH_LONG).show();
-                            logout();
-                            return;
-                        }
-
-                        empresaId = stringValue(snapshot.child(FirebaseConstants.FIELD_EMPRESA_ID));
-                        if (empresaId.isEmpty()) {
-                            showContextError("Sua conta não está vinculada a uma empresa.");
-                            return;
-                        }
-
-                        unidadeId = firstNonEmpty(
-                                stringValue(snapshot.child(FirebaseConstants.FIELD_UNIDADE_ID)),
-                                stringValue(snapshot.child(FirebaseConstants.FIELD_UNIDADE_CODIGO)));
-                        unidadeNome = stringValue(snapshot.child(FirebaseConstants.FIELD_UNIDADE_NOME));
-                        if (unidadeId.isEmpty()) {
-                            showContextError("Sua conta não está vinculada a uma unidade.");
-                            return;
-                        }
-                        String nome = stringValue(snapshot.child(FirebaseConstants.FIELD_NOME));
-                        String cargoRaw = stringValue(snapshot.child(FirebaseConstants.FIELD_CARGO));
-                        String cargo = cargoRaw.isEmpty() ? getFallbackRoleName() : Cargo.fromString(cargoRaw).getNome();
-                        String jornada = firstNonEmpty(
-                                stringValue(snapshot.child(FirebaseConstants.FIELD_TURNO)),
-                                stringValue(snapshot.child(FirebaseConstants.FIELD_HORARIO)),
-                                stringValue(snapshot.child(FirebaseConstants.FIELD_PLANTAO)));
-
-                        txtGreeting.setText("Olá, " + firstNonEmpty(firstName(nome), getFallbackRoleName()));
-                        String local = unidadeNome.isEmpty() ? "Unidade não informada" : unidadeNome;
-                        txtProfile.setText(cargo + " · " + local + (jornada.isEmpty() ? "" : " · " + jornada));
-                        txtSyncStatus.setText("Dados da unidade sincronizados");
-                        currentUserSnapshot = snapshot;
-                        currentCargoRaw = cargoRaw;
-                        addGrantedSupplementalActions(snapshot, cargoRaw);
-                        renderActions();
-                        applySummaryPermissions(snapshot, cargoRaw);
-                        loadOperationalSummary();
-                    }
-
-                    @Override
-                    public void onCancelled(@NonNull DatabaseError error) {
-                        showContextError("Não foi possível validar sua empresa.");
-                    }
-                });
+        txtSyncStatus.setText("Dados da unidade sincronizados");
+        loadOperationalSummary();
     }
 
     private void addGrantedSupplementalActions(DataSnapshot user, String cargoRaw) {
@@ -297,6 +262,11 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
         return PermissaoAcesso.CARDAPIOS;
     }
 
+    @Override protected void onStop() {
+        summaryGeneration++;
+        super.onStop();
+    }
+
     private void loadOperationalSummary() {
         String today = new SimpleDateFormat("yyyy-MM-dd", Locale.US)
                 .format(Calendar.getInstance().getTime());
@@ -308,10 +278,12 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
     }
 
     private void loadTodayMenu(DatabaseReference company, String today) {
+        int generation = summaryGeneration;
         company.child(FirebaseConstants.NODE_CARDAPIOS).child(today)
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
+                        if (generation != summaryGeneration) return;
                         DataSnapshot source = menuSource(snapshot);
                         pratoAtual = firstNonEmpty(stringValue(source.child("pratoPrincipal")),
                                 stringValue(source.child("proteina")), stringValue(source.child("prato")));
@@ -324,6 +296,7 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
 
                     @Override
                     public void onCancelled(@NonNull DatabaseError error) {
+                        if (generation != summaryGeneration) return;
                         txtMenuMeal.setText("Cardápio indisponível");
                         txtMenuSide.setText(error.getMessage());
                     }
@@ -331,10 +304,12 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
     }
 
     private void loadTechnicalSheet(DatabaseReference company) {
+        int generation = summaryGeneration;
         company.child(FirebaseConstants.NODE_FICHAS_TECNICAS).orderByChild("unidadeId").equalTo(unidadeId)
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
+                        if (generation != summaryGeneration) return;
                         DataSnapshot selected = null;
                         String normalizedMeal = normalize(pratoAtual);
                         for (DataSnapshot child : snapshot.getChildren()) {
@@ -359,16 +334,19 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
                     }
 
                     @Override public void onCancelled(@NonNull DatabaseError error) {
+                        if (generation != summaryGeneration) return;
                         txtMenuAllergens.setText("Alergênicos indisponíveis");
                     }
                 });
     }
 
     private void loadTaskCount(DatabaseReference company, String today) {
+        int generation = summaryGeneration;
         company.child(FirebaseConstants.NODE_TAREFAS).orderByChild("unidadeId").equalTo(unidadeId)
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
+                        if (generation != summaryGeneration) return;
                         int pending = 0;
                         for (DataSnapshot child : snapshot.getChildren()) {
                             if (!belongsToUnit(child)) continue;
@@ -381,16 +359,19 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
                     }
 
                     @Override public void onCancelled(@NonNull DatabaseError error) {
+                        if (generation != summaryGeneration) return;
                         txtTasks.setText("-");
                     }
                 });
     }
 
     private void loadStockCount(DatabaseReference company) {
+        int generation = summaryGeneration;
         company.child(FirebaseConstants.NODE_INGREDIENTES).orderByChild("unidadeId").equalTo(unidadeId)
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
+                        if (generation != summaryGeneration) return;
                         int low = 0;
                         for (DataSnapshot child : snapshot.getChildren()) {
                             if (!belongsToUnit(child)) continue;
@@ -404,16 +385,19 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
                     }
 
                     @Override public void onCancelled(@NonNull DatabaseError error) {
+                        if (generation != summaryGeneration) return;
                         txtLowStock.setText("-");
                     }
                 });
     }
 
     private void loadLatestWaste(DatabaseReference company) {
+        int generation = summaryGeneration;
         company.child(FirebaseConstants.NODE_DESPERDICIOS).orderByChild("unidadeId").equalTo(unidadeId)
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
                     public void onDataChange(@NonNull DataSnapshot snapshot) {
+                        if (generation != summaryGeneration) return;
                         DataSnapshot latest = null;
                         long latestTimestamp = Long.MIN_VALUE;
                         for (DataSnapshot child : snapshot.getChildren()) {
@@ -438,6 +422,7 @@ public abstract class BaseEmployeeDashboardActivity extends AppCompatActivity {
                     }
 
                     @Override public void onCancelled(@NonNull DatabaseError error) {
+                        if (generation != summaryGeneration) return;
                         txtWasteRate.setText("Indisponível");
                         txtQualityStatus.setText("Não foi possível consultar qualidade");
                     }
