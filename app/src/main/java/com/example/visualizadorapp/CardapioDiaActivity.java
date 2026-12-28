@@ -8,6 +8,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.example.visualizadorapp.utils.CardapioPublicado;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.PermissaoAcesso;
 import com.google.firebase.auth.FirebaseAuth;
@@ -20,6 +21,8 @@ import com.google.firebase.database.ValueEventListener;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -32,12 +35,9 @@ public class CardapioDiaActivity extends AppCompatActivity {
     private LinearLayout menuContainer;
     private DatabaseReference profileRef;
     private ValueEventListener profileListener;
-    private DatabaseReference menuRef;
-    private ValueEventListener menuListener;
-    private DataSnapshot currentMenu;
-    private String unitId;
-    private String unitCode;
-    private String unitName;
+    private Runnable stopWatching;
+    private List<String> scope = Collections.emptyList();
+    private String observedDate;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -71,15 +71,18 @@ public class CardapioDiaActivity extends AppCompatActivity {
                 }
 
                 LocalDate today = LocalDate.now();
-                unitId = value(profile, "unidadeId");
-                unitCode = value(profile, "unidadeCodigo");
-                unitName = value(profile, "unidadeNome");
+                String unitName = value(profile, "unidadeNome");
                 context.setText(unitName.isEmpty() ? today.format(DATA)
                         : getString(R.string.cardapio_dia_contexto, unitName, today.format(DATA)));
-                DatabaseReference day = root.child(FirebaseConstants.NODE_EMPRESAS).child(company)
-                        .child(FirebaseConstants.NODE_CARDAPIOS).child(today.toString());
-                if (!day.equals(menuRef)) watchMenu(day);
-                else if (currentMenu != null) render(currentMenu);
+                List<String> nextScope = CardapioPublicado.escopo(profile);
+                String date = today.toString();
+                if (nextScope.equals(scope) && date.equals(observedDate)) return;
+                stopMenu();
+                scope = nextScope;
+                observedDate = date;
+                showMessage(R.string.cardapio_dia_carregando);
+                stopWatching = CardapioPublicado.observar(root.child(FirebaseConstants.NODE_EMPRESAS).child(company),
+                        date, profile, CardapioDiaActivity.this::render);
             }
 
             @Override public void onCancelled(@NonNull DatabaseError error) {
@@ -100,31 +103,11 @@ public class CardapioDiaActivity extends AppCompatActivity {
         super.onStop();
     }
 
-    private void watchMenu(DatabaseReference day) {
-        stopMenu();
-        showMessage(R.string.cardapio_dia_carregando);
-        menuRef = day;
-        menuListener = new ValueEventListener() {
-            @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if (menuListener != this) return;
-                currentMenu = snapshot;
-                render(snapshot);
-            }
-
-            @Override public void onCancelled(@NonNull DatabaseError error) {
-                if (menuListener != this) return;
-                currentMenu = null;
-                showMessage(R.string.cardapio_dia_indisponivel);
-            }
-        };
-        day.addValueEventListener(menuListener);
-    }
-
     private void stopMenu() {
-        if (menuListener != null) menuRef.removeEventListener(menuListener);
-        menuRef = null;
-        menuListener = null;
-        currentMenu = null;
+        if (stopWatching != null) stopWatching.run();
+        stopWatching = null;
+        scope = Collections.emptyList();
+        observedDate = null;
     }
 
     private void showMessage(int resource) {
@@ -133,37 +116,11 @@ public class CardapioDiaActivity extends AppCompatActivity {
         message.setVisibility(View.VISIBLE);
     }
 
-    private void render(DataSnapshot day) {
+    private void render(CardapioPublicado.Dia day) {
         menuContainer.removeAllViews();
         message.setVisibility(View.GONE);
-        DataSnapshot lunch = selectMeal(day, unitId, unitCode, unitName, true);
-        DataSnapshot dinner = selectMeal(day, unitId, unitCode, unitName, false);
-        addMeal(R.string.cardapio_dia_almoco, lunch);
-        addMeal(R.string.cardapio_dia_jantar, dinner);
-    }
-
-    static DataSnapshot selectMeal(DataSnapshot day, String unit, String code, String name, boolean lunch) {
-        String[] keys = lunch ? new String[]{"tarde", "almoco"} : new String[]{"noite", "janta", "jantar"};
-        for (String key : keys) {
-            DataSnapshot candidate = day.child(key);
-            if (matchesPublishedMeal(day, candidate, unit, code, name)) return candidate;
-        }
-        if (lunch && matchesPublishedMeal(day, day, unit, code, name)) return day;
-        return null;
-    }
-
-    private static boolean matchesPublishedMeal(DataSnapshot day, DataSnapshot meal, String unit, String code, String name) {
-        if (!meal.exists() || mealFields(meal).isEmpty()) return false;
-        String state = value(meal, "status");
-        if (state.isEmpty()) state = value(day, "status");
-        if (!state.isEmpty() && !"Aprovado".equalsIgnoreCase(state) && !"Publicado".equalsIgnoreCase(state)) return false;
-        DataSnapshot scope = meal.hasChild("unidadeId") || meal.hasChild("unidadeNome")
-                || meal.hasChild("idUnidade") || meal.hasChild("unidade_id") || meal.hasChild("nomeUnidade")
-                ? meal : day;
-        String id = value(scope, "unidadeId", "idUnidade", "unidade_id");
-        if (!id.isEmpty()) return "todas".equalsIgnoreCase(id) || id.equals(unit) || id.equals(code);
-        String unitLabel = value(scope, "unidadeNome", "nomeUnidade");
-        return unitLabel.isEmpty() || "todas".equalsIgnoreCase(unitLabel) || unitLabel.equalsIgnoreCase(name);
+        addMeal(R.string.cardapio_dia_almoco, day.refeicao(true));
+        addMeal(R.string.cardapio_dia_jantar, day.refeicao(false));
     }
 
     private void addMeal(int title, DataSnapshot meal) {

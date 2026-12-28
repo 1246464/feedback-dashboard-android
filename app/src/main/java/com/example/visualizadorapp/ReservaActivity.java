@@ -10,8 +10,9 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.example.visualizadorapp.model.Cardapio;
 import com.example.visualizadorapp.model.Reserva;
-import com.example.visualizadorapp.viewmodel.CardapioViewModel;
+import com.example.visualizadorapp.utils.CardapioPublicado;
 import com.example.visualizadorapp.viewmodel.ReservaViewModel;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -42,7 +43,7 @@ public class ReservaActivity extends AppCompatActivity {
     private MaterialButton btnReservar, btnCancelarReserva, btnVoltar;
     private MaterialCardView cardMinhasReservas;
     
-    private CardapioViewModel cardapioViewModel;
+    private Runnable fecharCardapio;
     private ReservaViewModel reservaViewModel;
     private FirebaseAuth mAuth;
     private DatabaseReference database;
@@ -111,7 +112,6 @@ public class ReservaActivity extends AppCompatActivity {
             database = FirebaseDatabase.getInstance().getReference();
             dataHoje = new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
 
-            cardapioViewModel = new ViewModelProvider(this).get(CardapioViewModel.class);
             reservaViewModel = new ViewModelProvider(this).get(ReservaViewModel.class);
 
             inicializarComponentes();
@@ -157,8 +157,7 @@ public class ReservaActivity extends AppCompatActivity {
                 horarioUsuario = snapshot.child("horario").getValue(String.class);
                 plantaoUsuario = snapshot.child("plantao").getValue(String.class);
                 empresaIdAtual = EmpresaContext.normalizarEmpresaId(snapshot.child("empresaId").getValue(String.class));
-                cardapioViewModel.configurarEmpresa(empresaIdAtual);
-                loadCardapio();
+                loadCardapio(snapshot);
 
                 // 2. Após dados do usuário, carrega referência de plantão para cálculo 12x36
                 carregarReferenciaPlantao(() -> {
@@ -231,9 +230,18 @@ public class ReservaActivity extends AppCompatActivity {
         return turno.equals(turnoReservaEmEnvio) ? " (aguardando confirmação)" : " ✅ (Confirmado)";
     }
 
-    private void loadCardapio() {
+    @Override protected void onDestroy() {
+        if (fecharCardapio != null) fecharCardapio.run();
+        super.onDestroy();
+    }
+
+    private void loadCardapio(DataSnapshot perfil) {
+        if (isDestroyed()) return;
         txtPratoPrincipal.setText("🍗 Prato: Carregando...");
-        cardapioViewModel.getCardapioByData(dataHoje).observe(this, cardapio -> {
+        DatabaseReference empresa = database.child(FirebaseConstants.NODE_EMPRESAS).child(empresaIdAtual);
+        boolean almoco = !TurnoUtil.TURNO_JANTA.equals(TurnoUtil.getTurnoDoUsuario(horarioUsuario));
+        fecharCardapio = CardapioPublicado.observar(empresa, dataHoje, perfil, dia -> {
+            Cardapio cardapio = CardapioPublicado.modelo(dataHoje, dia.refeicao(almoco));
             if (cardapio != null && cardapio.getPratoPrincipal() != null && !cardapio.getPratoPrincipal().isEmpty()) {
                 txtPratoPrincipal.setText("🍗 Prato: " + cardapio.getPratoPrincipal());
                 txtGuarnicao.setText("🍖 Guarnição: " + (cardapio.getGuarnicao() != null ? cardapio.getGuarnicao() : "---"));

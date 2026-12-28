@@ -26,3 +26,18 @@ test('consultas restritas usam filtros no servidor e não pedem a raiz da empres
   const assembled=policy.assemble(stock,Object.fromEntries(stock.map((s,i)=>[s.key,policy.snapshot({['item'+i]:{unidadeId:s.ref.value}})])));
   assert.deepEqual(Object.keys(assembled.empresaSnap.child('ingredientes').val()),['item0','item1']);
 });
+
+test('cardápios do painel reúnem publicações das unidades autorizadas sem incluir seus rascunhos para leitores', () => {
+  const db = { ref: path => ({ path, orderByChild: () => ({ equalTo: () => ({ path }) }) }) };
+  const reader = profile({ cargo: 'USUARIO_COMUM', unidadesAcesso: { u2: true, u3: false } });
+  const sources = policy.sources(db, 'a', reader, '2026-10-22')
+    .filter(source => source.ref.path.includes('cardapiosPublicados') || source.ref.path.includes('cardapiosRascunhos'));
+  assert.deepEqual(sources.map(source => source.scopeKey), ['_todas', 'u1', 'u2']);
+  const snapshots = Object.fromEntries(sources.map(source => [
+    source.key, policy.snapshot({ '2026-10-22': { tarde: { pratoPrincipal: source.scopeKey } } })
+  ]));
+  const assembled = policy.assemble(sources, snapshots).empresaSnap.child('cardapiosPublicados');
+  assert.equal(assembled.child('u1/2026-10-22/tarde/pratoPrincipal').val(), 'u1');
+  assert.equal(assembled.child('u2/2026-10-22/tarde/pratoPrincipal').val(), 'u2');
+  assert.equal(assembled.child('u3').exists(), false);
+});

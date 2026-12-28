@@ -238,3 +238,37 @@ test('estoque insuficiente e histórico inválido não alteram o saldo', async (
   assert.equal(item.quantidadeNumero,10);
   assert.equal(item.movimentos,undefined);
 });
+
+test('publica cardápios no mesmo horário por unidade e mantém o rascunho restrito à equipe', async () => {
+  const date = '2026-10-22';
+  const root = `empresas/${company}`;
+  const path = (node, unit) => `${root}/${node}/${unit}/${date}/tarde`;
+  const published = unit => path('cardapiosPublicados', unit);
+  const draft = unit => path('cardapiosRascunhos', unit);
+  await env.withSecurityRulesDisabled(ctx => set(ref(ctx.database(), 'usuarios/branch_reader'),
+    profile({ unidadeId: 'unit_b' })));
+  const payload = (unidadeId, pratoPrincipal, status) => ({ unidadeId, pratoPrincipal, status });
+
+  await assertSucceeds(set(ref(db('stock'), draft('unit_a')), payload('unit_a', 'Arroz', 'Rascunho')));
+  await assertFails(get(ref(db('owner'), draft('unit_a'))));
+  await assertSucceeds(update(ref(db('stock')), {
+    [published('unit_a')]: { ...payload('unit_a', 'Arroz', 'Aprovado'), publicadoEm: serverTimestamp() },
+    [draft('unit_a')]: null
+  }));
+  await assertSucceeds(set(ref(db('admin'), published('unit_b')),
+    { ...payload('unit_b', 'Peixe', 'Aprovado'), publicadoEm: serverTimestamp() }));
+
+  const currentA = await assertSucceeds(get(ref(db('owner'), published('unit_a'))));
+  const currentB = await assertSucceeds(get(ref(db('branch_reader'), published('unit_b'))));
+  assert.equal(currentA.val().pratoPrincipal, 'Arroz');
+  assert.equal(currentB.val().pratoPrincipal, 'Peixe');
+  await assertFails(get(ref(db('owner'), published('unit_b'))));
+  await assertFails(set(ref(db('stock'), draft('unit_b')), payload('unit_b', 'Peixe', 'Rascunho')));
+  await assertSucceeds(set(ref(db('stock'), draft('unit_a')), payload('unit_a', 'Frango', 'Rascunho')));
+  assert.equal((await get(ref(db('owner'), published('unit_a')))).val().pratoPrincipal, 'Arroz');
+
+  await assertSucceeds(set(ref(db('admin'), published('_todas')),
+    { ...payload('', 'Sopa', 'Aprovado'), publicadoEm: serverTimestamp() }));
+  await assertSucceeds(get(ref(db('owner'), published('_todas'))));
+  await assertFails(get(ref(db('outsider'), published('_todas'))));
+});

@@ -66,6 +66,18 @@
     for (const [node,key] of Object.entries({cardapios:'cardapios',cardapios_turno:'cardapios',mudancas_cardapio:'cardapios',reservas:'reservas',escolhas:'reservas',avaliacoes:'qualidade',sugestoes:'qualidade'})) {
       if (allowed(p,key)) add(`${base}/${node}`, `empresa/${node}`);
     }
+    if (allowed(p, 'cardapios')) {
+      const staff = p.funcionario === true;
+      for (const node of ['cardapiosPublicados', 'cardapiosRascunhos']) {
+        const target = `empresa/${node}`;
+        if (manager(p)) add(`${base}/${node}`, target);
+        else if (node === 'cardapiosPublicados' || staff) {
+          const ids = node === 'cardapiosPublicados' ? new Set(['_todas', ...units(p)]) : units(p).filter(id => id !== '_todas');
+          for (const id of ids) result.push({key: `${target}:${id}`, target, scopeKey: id,
+            merge: true, ref: db.ref(`${base}/${node}/${id}`), label: target});
+        }
+      }
+    }
     if (manager(p)) for (const [node,key] of Object.entries({usuarios:'usuarios',funcionarios:'usuarios',auditoriaUsuarios:'usuarios',solicitacoesExclusao:'usuarios',historicoIndicadores:'relatorios',clientes:'usuarios',faturas:'financeiro',integracoes:'configuracoes',logsIntegracoes:'configuracoes',movimentacoesEstoque:'estoque'})) {
       if (allowed(p,key)) add(`${base}/${node}`, `empresa/${node}`);
     }
@@ -80,7 +92,8 @@
     for (const source of definitions) {
       const value = values[source.key]?.val();
       if (value == null) continue;
-      targets[source.target] = source.merge ? {...targets[source.target], ...value} : value;
+      targets[source.target] = source.merge
+        ? {...targets[source.target], ...(source.scopeKey ? {[source.scopeKey]: value} : value)} : value;
     }
     const empresa = {}, result = {};
     for (const [target,value] of Object.entries(targets)) {

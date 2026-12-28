@@ -2,87 +2,89 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { snapshot } = require('../site-menugestor/access-policy');
 
 const source = fs.readFileSync('site-menugestor/dashboard.js', 'utf8');
-const start = source.indexOf('async function writeMenuPlan(');
+const start = source.indexOf('function menuSlot(');
 const end = source.indexOf('\nfunction createMenuDraft(', start);
+const parseStart = source.indexOf('function normalizeMenuText(');
+const parseEnd = source.indexOf('\nfunction parseFirebaseProducts(', parseStart);
 
-test('cardápio confirma mudanças da mesma unidade e preserva outro cardápio quando há conflito ou falha', async () => {
+test('duas unidades publicam a mesma refeição e editar o rascunho mantém o publicado', async () => {
   const values = { dataIso: '2026-10-21', turno: 'Almoço', prato: 'Arroz', guarnicao: 'Feijão', unidadeId: 'u1' };
-  const menu = {};
+  const currentData = { units: [{ id: 'u1', nome: 'A' }, { id: 'u2', nome: 'B' }], menus: [{rascunhoLocal: true}] };
   const stored = new Map();
   const messages = [];
   let connectionFailure = false;
   const context = {
-    currentEmpresaId: 'empresa',
-    currentData: { units: [{ id: 'u1', nome: 'A' }, { id: 'u2', nome: 'B' }] },
-    root: { querySelector: () => ({}) },
-    selectedMenu: () => menu,
+    currentEmpresaId: 'empresa', currentData, selectedRows: {},
+    root: { querySelector: () => ({}) }, selectedMenu: () => currentData.menus[0],
     FormData: class { get(key) { return values[key] || ''; } },
-    normalizeTurno: () => 'TARDE',
+    normalizeTurno: value => ['noite', 'Jantar'].includes(value) ? 'NOITE' : 'TARDE',
     formatDatePt: value => value,
     menuFirebasePayload: (value, extra) => ({ ...value, ...extra }),
-    isDemoMode: () => false,
-    render() {},
-    showToast: message => messages.push(message)
+    isDemoMode: () => false, render() {}, showToast: message => messages.push(message)
   };
-  const database = () => ({
-    ref: path => ({
-      async transaction(update) {
-        if (connectionFailure) throw new Error('permission_denied');
-        const next = update(stored.get(path));
-        if (next !== undefined) stored.set(path, next);
-        return { committed: next !== undefined };
-      }
-    })
-  });
+  const apply = updates => {
+    if (connectionFailure) throw new Error('permission_denied');
+    for (const [path, value] of Object.entries(updates)) {
+      if (value === null) stored.delete(path);
+      else stored.set(path, value);
+    }
+  };
+  const database = () => ({ ref: path => ({ set: value => apply({[path]: value}), update: apply }) });
   database.ServerValue = { TIMESTAMP: 1 };
   context.firebase = { database };
 
   vm.createContext(context);
   vm.runInContext(source.slice(start, end), context);
+  const publicPath = unit => `empresas/empresa/cardapiosPublicados/${unit}/2026-10-21/tarde`;
+  const draftPath = unit => `empresas/empresa/cardapiosRascunhos/${unit}/2026-10-21/tarde`;
   await context.saveMenuPlan();
-  const path = 'empresas/empresa/cardapios/2026-10-21';
-  assert.equal(stored.get(path).tarde.unidadeId, 'u1');
-  values.prato = 'Macarrão';
-  await context.saveMenuPlan();
-  assert.equal(stored.get(path).tarde.prato, 'Macarrão');
+  assert.equal(stored.get(draftPath('u1')).status, 'Rascunho');
+  assert.equal(stored.has(publicPath('u1')), false);
+  await context.publishMenu();
+  assert.equal(stored.get(publicPath('u1')).prato, 'Arroz');
+  assert.equal(stored.has(draftPath('u1')), false);
 
   values.unidadeId = 'u2';
-  await assert.rejects(context.saveMenuPlan(), /Outra unidade/);
-  assert.equal(menu.unidadeId, 'u1');
-  assert.equal(stored.get(path).tarde.unidadeId, 'u1');
+  values.prato = 'Macarrão';
+  await context.publishMenu();
+  assert.equal(stored.get(publicPath('u1')).prato, 'Arroz');
+  assert.equal(stored.get(publicPath('u2')).prato, 'Macarrão');
+  assert.equal(currentData.menus.length, 2);
 
-  menu.unidadeId = 'u2';
-  await assert.rejects(context.publishMenu(), /Outra unidade/);
-  assert.equal(stored.get(path).tarde.publicadoEm, undefined);
-  assert.equal(messages.length, 2);
-
-  menu.unidadeId = 'u1';
-  values.unidadeId = 'u1';
   values.prato = 'Risoto';
+  values.status = 'Aprovado';
+  await context.saveMenuPlan();
+  assert.equal(stored.get(draftPath('u2')).prato, 'Risoto');
+  assert.equal(stored.get(draftPath('u2')).status, 'Rascunho');
+  assert.equal(stored.get(publicPath('u2')).prato, 'Macarrão');
+
   connectionFailure = true;
-  await assert.rejects(context.saveMenuPlan(), /permission_denied/);
-  assert.equal(menu.prato, 'Macarrão');
-  assert.equal(messages.length, 2);
+  await assert.rejects(context.publishMenu(), /permission_denied/);
+  assert.equal(stored.get(publicPath('u2')).prato, 'Macarrão');
+  assert.equal(stored.get(draftPath('u2')).prato, 'Risoto');
+  assert.equal(messages.length, 4);
 });
 
-test('a transação preserva a outra refeição e permite editar cardápios antigos da mesma unidade', async () => {
-  let day = { unidadeId: 'u1', tarde: { pratoPrincipal: 'Arroz' }, noite: { pratoPrincipal: 'Sopa' } };
-  const context = {
-    currentEmpresaId: 'empresa',
-    normalizeTurno: () => 'TARDE',
-    firebase: { database: () => ({ ref: () => ({
-      async transaction(update) {
-        const next = update(day);
-        if (next !== undefined) day = next;
-        return { committed: next !== undefined };
-      }
-    }) }) }
-  };
-  vm.createContext(context);
-  vm.runInContext(source.slice(start, end), context);
-  await context.writeMenuPlan({ dataIso: '2026-10-21' }, { unidadeId: 'u1', pratoPrincipal: 'Feijão' });
-  assert.equal(day.tarde.pratoPrincipal, 'Feijão');
-  assert.equal(day.noite.pratoPrincipal, 'Sopa');
+test('painel mantém ambos os horários e unidades e evita duplicar cardápios legados', () => {
+  const date = '2026-10-21';
+  const context = vm.createContext({
+    normalizeTurno: v => ['noite', 'Jantar'].includes(v) ? 'NOITE' : 'TARDE',
+    formatDatePt: v => v
+  });
+  vm.runInContext(source.slice(start, end) + source.slice(parseStart, parseEnd), context);
+  const legacy = snapshot({ [date]: { unidadeId: 'A', tarde: { prato: 'Antigo' }, noite: { prato: 'Sopa' } } });
+  const published = snapshot({
+    u1: { [date]: { tarde: { prato: 'Frango', status: 'Aprovado' } } },
+    u2: { [date]: { tarde: { prato: 'Peixe', status: 'Aprovado' } } }
+  });
+  const drafts = snapshot({u2: { [date]: { tarde: { prato: 'Risoto', status: 'Rascunho' } } }});
+  const menus = context.parseFirebaseMenus(legacy, null, [{id:'u1', codigo:'A'}, {id:'u2', codigo:'B'}], published, drafts);
+  assert.equal(menus.length, 3);
+  assert.equal(new Set(menus.map(menu => menu.id)).size, 3);
+  assert.equal(menus.find(menu => menu.unidadeId === 'u1' && menu.turno === 'Almoço').prato, 'Frango');
+  assert.equal(menus.find(menu => menu.unidadeId === 'u1' && menu.turno === 'Jantar').prato, 'Sopa');
+  assert.equal(menus.find(menu => menu.unidadeId === 'u2').prato, 'Risoto');
 });
