@@ -28,7 +28,6 @@ import com.google.firebase.database.ValueEventListener;
 import com.example.visualizadorapp.utils.FiltroVisibilidadeCardapio;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
-import com.example.visualizadorapp.utils.SessionManager;
 import com.example.visualizadorapp.utils.TurnoUtil;
 import com.example.visualizadorapp.utils.RegrasHorarioUnidade;
 import com.example.visualizadorapp.utils.PermissaoAcesso;
@@ -47,7 +46,7 @@ public class MainActivity extends ProfileDashboardActivity {
     private ProgressBar progressBar;
     private ScrollView contentScrollView;
     private TextView txtMensagemVoto;
-    private Button btnConfirmarEscolha, btnVerEstatisticas, btnEnviarAvaliacao, btnSugestoes, btnReservarPrato, btnSolicitarRefeicaoExtra;
+    private Button btnConfirmarEscolha, btnEnviarAvaliacao, btnSugestoes, btnReservarPrato, btnSolicitarRefeicaoExtra;
     private RadioGroup radioGrupoEscolha, radioGrupoAvaliacao;
     private EditText edtComentario;
     private LinearLayout cardapioContainer;
@@ -80,6 +79,7 @@ public class MainActivity extends ProfileDashboardActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        AtalhosDashboard.conectar(this);
 
         FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
         if (currentUser == null) {
@@ -107,7 +107,6 @@ public class MainActivity extends ProfileDashboardActivity {
 
         // Iniciar carregamento
         viewModel.carregarDadosUsuario(uid);
-        viewModel.carregarTipoUsuario(uid);
         EmpresaContext.carregarEmpresaIdUsuarioAtual(empresaId -> {
             empresaIdAtual = EmpresaContext.normalizarEmpresaId(empresaId);
             empresaCarregada = true;
@@ -141,10 +140,6 @@ public class MainActivity extends ProfileDashboardActivity {
         viewModel.getPlantaoRef().observe(this, p -> {
             plantaoRef = p;
             iniciarCardapioSeCompleto(uid);
-        });
-
-        viewModel.getTipoUsuario().observe(this, tipo -> {
-            if ("admin".equals(tipo)) btnVerEstatisticas.setVisibility(View.VISIBLE);
         });
 
         viewModel.getCardapio().observe(this, cardapioData -> {
@@ -347,7 +342,6 @@ public class MainActivity extends ProfileDashboardActivity {
         contentScrollView = findViewById(R.id.contentScrollView);
         txtMensagemVoto = findViewById(R.id.txtMensagemVoto);
         btnConfirmarEscolha = findViewById(R.id.btnConfirmarEscolha);
-        btnVerEstatisticas = findViewById(R.id.btnVerEstatisticas);
         btnEnviarAvaliacao = findViewById(R.id.btnEnviarAvaliacao);
         btnSugestoes = findViewById(R.id.btnSugestoes);
         btnReservarPrato = findViewById(R.id.btnReservarPrato);
@@ -457,7 +451,6 @@ public class MainActivity extends ProfileDashboardActivity {
             }
         });
 
-        btnVerEstatisticas.setOnClickListener(v -> startActivity(new Intent(this, EstatisticasActivity.class)));
         btnSugestoes.setOnClickListener(v -> {
             if (!trabalhaHoje) return;
             startActivity(new Intent(this, SugestoesActivity.class));
@@ -469,7 +462,6 @@ public class MainActivity extends ProfileDashboardActivity {
         });
         btnSolicitarRefeicaoExtra.setOnClickListener(v ->
                 startActivity(new Intent(this, SolicitacoesRefeicaoActivity.class)));
-        findViewById(R.id.btnSair).setOnClickListener(v -> SessionManager.signOutAndOpenLogin(this));
     }
 
     private DatabaseReference empresaNode(String node) {

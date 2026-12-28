@@ -9,12 +9,13 @@ import com.example.visualizadorapp.GestaoIngredientesActivity;
 import com.example.visualizadorapp.ListaReservasActivity;
 import com.example.visualizadorapp.PassagemTurnoActivity;
 import com.example.visualizadorapp.SolicitacoesRefeicaoActivity;
-import com.example.visualizadorapp.VisaoSemanalActivity;
+import com.example.visualizadorapp.CardapioDiaActivity;
 import com.example.visualizadorapp.model.Cargo;
 import com.google.firebase.database.DataSnapshot;
 
 public final class DestinoNotificacao {
     public static final String EXTRA_TIPO = "menugestor.notificacao.tipo";
+    public static final String EXTRA_EVENTO = "menugestor.notificacao.evento";
     public static final String EXTRA_UID = "menugestor.notificacao.uid";
     public static final String EXTRA_EMPRESA = "menugestor.notificacao.empresa";
 
@@ -31,7 +32,7 @@ public final class DestinoNotificacao {
 
         switch (tipo) {
             case "cardapio":
-                return permitido(perfil, PermissaoAcesso.CARDAPIOS, cargo) ? VisaoSemanalActivity.class : null;
+                return permitido(perfil, PermissaoAcesso.CARDAPIOS, cargo) ? CardapioDiaActivity.class : null;
             case "reserva":
                 Cargo cargoReserva = Cargo.fromString(cargo);
                 boolean equipe = cargoReserva.isAdmin() || cargoReserva.isCozinha()

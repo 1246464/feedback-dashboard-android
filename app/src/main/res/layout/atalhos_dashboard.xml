@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
+
+    <FrameLayout
+        android:id="@+id/dashboardBellContainer"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/dashboardBell"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/conta_icon_button"
+            android:contentDescription="@string/notificacoes_titulo"
+            android:scaleType="center"
+            android:src="@drawable/ic_dashboard_bell" />
+
+        <TextView
+            android:id="@+id/dashboardBellBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="18dp"
+            android:layout_gravity="top|end"
+            android:minWidth="18dp"
+            android:background="@drawable/conta_badge"
+            android:gravity="center"
+            android:importantForAccessibility="no"
+            android:paddingHorizontal="3dp"
+            android:textColor="#FFFFFF"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <ImageButton
+        android:id="@+id/dashboardProfile"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="4dp"
+        android:background="@drawable/conta_icon_button"
+        android:contentDescription="@string/conta_perfil"
+        android:scaleType="center"
+        android:src="@drawable/ic_dashboard_profile" />
+</LinearLayout>

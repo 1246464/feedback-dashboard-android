@@ -29,7 +29,8 @@
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical">
+                    android:orientation="vertical"
+                    android:layout_toStartOf="@+id/dashboardAccountActions">
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -49,16 +50,12 @@
                         android:textSize="13sp" />
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/btnManagerNotifications"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_alignParentEnd="true"
-                    android:contentDescription="Notificações"
-                    android:gravity="center"
-                    android:text="♧"
-                    android:textColor="#FFFFFF"
-                    android:textSize="29sp" />
+                <include
+                    android:id="@+id/dashboardAccountActions"
+                    layout="@layout/atalhos_dashboard"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_alignParentEnd="true" />
             </RelativeLayout>
 
             <LinearLayout
@@ -305,10 +302,7 @@
                     android:padding="14dp">
 
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="⚙  Administração" android:textColor="#18212B" android:textSize="15sp" android:textStyle="bold" />
-                    <TextView android:id="@+id/btnGerenciarUsuarios" android:layout_width="match_parent" android:layout_height="36dp" android:layout_marginTop="10dp" android:background="?android:attr/selectableItemBackground" android:gravity="center_vertical" android:text="Usuários                                      ›" android:textColor="#222B35" android:textSize="12sp" />
-                    <TextView android:id="@+id/btnGerenciarUnidades" android:layout_width="match_parent" android:layout_height="36dp" android:background="?android:attr/selectableItemBackground" android:gravity="center_vertical" android:text="Unidades                                     ›" android:textColor="#222B35" android:textSize="12sp" />
-                    <TextView android:id="@+id/btnIrParaEstatisticas" android:layout_width="match_parent" android:layout_height="36dp" android:background="?android:attr/selectableItemBackground" android:gravity="center_vertical" android:text="Relatórios                                   ›" android:textColor="#222B35" android:textSize="12sp" />
-                    <TextView android:id="@+id/btnConfigurarPlantao" android:layout_width="match_parent" android:layout_height="36dp" android:background="?android:attr/selectableItemBackground" android:gravity="center_vertical" android:text="Configurações                                ›" android:textColor="#222B35" android:textSize="12sp" />
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Usuários, unidades e configurações em Meu perfil." android:textColor="#222B35" android:textSize="14sp" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -334,31 +328,6 @@
                 <Button android:id="@+id/btnLimpar" android:layout_width="match_parent" android:layout_height="46dp" android:layout_marginTop="6dp" android:backgroundTint="#A53D3D" android:text="Zerar pedidos do dia" android:textAllCaps="false" android:textColor="#FFFFFF" />
             </LinearLayout>
 
-            <LinearLayout
-                android:id="@+id/managerMoreSection"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:background="@drawable/manager_card_background"
-                android:elevation="2dp"
-                android:orientation="vertical"
-                android:padding="15dp"
-                android:visibility="gone">
-
-                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="10dp" android:text="Mais ferramentas" android:textColor="#17202B" android:textSize="18sp" android:textStyle="bold" />
-                <Button android:id="@+id/btnVerComentarios" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Comentários dos funcionários" />
-                <Button android:id="@+id/btnGerenciarSugestoes" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Sugestões de cardápio" />
-                <Button android:id="@+id/btnCardapioSemanal" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Planejamento semanal" />
-                <Button android:id="@+id/btnGestaoPreparo" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Gestão de pré-preparo" />
-                <Button android:id="@+id/btnPassagemTurno" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Passagem de turno" />
-                <Button android:id="@+id/btnDashboardPreparo" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Dashboard de pré-preparo" />
-                <Button android:id="@+id/btnGestaoIngredientes" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Gestão completa do estoque" />
-                <Button android:id="@+id/btnListaReservas" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Lista de reservas" />
-                <Button android:id="@+id/btnCodigoEmpresa" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Código da empresa" />
-                <Button android:id="@+id/btnPublicarAtualizacao" style="@style/AdminDashboardButton" android:backgroundTint="#344F6D" android:text="Publicar atualização" />
-                <Button android:id="@+id/btnSair" style="@style/AdminDashboardButton" android:backgroundTint="#9E3D3D" android:text="Sair da conta" />
-                <Button android:id="@+id/btnVoltar" android:layout_width="1dp" android:layout_height="1dp" android:visibility="gone" />
-            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 
@@ -375,6 +344,6 @@
         <TextView android:id="@+id/navManagerOrders" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="♧\nPedidos" android:textColor="#D4DEE8" android:textSize="11sp" />
         <TextView android:id="@+id/navManagerStock" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="▣\nEstoque" android:textColor="#D4DEE8" android:textSize="11sp" />
         <TextView android:id="@+id/navManagerPurchases" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="🛒\nCompras" android:textColor="#D4DEE8" android:textSize="11sp" />
-        <TextView android:id="@+id/navManagerMore" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="•••\nMais" android:textColor="#D4DEE8" android:textSize="11sp" />
+        <TextView android:id="@+id/navManagerProfile" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:text="◎\nPerfil" android:textColor="#D4DEE8" android:textSize="11sp" />
     </LinearLayout>
 </FrameLayout>

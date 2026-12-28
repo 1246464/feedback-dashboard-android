@@ -26,7 +26,7 @@
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_toStartOf="@id/btnEmployeeLogout"
+                    android:layout_toStartOf="@+id/dashboardAccountActions"
                     android:orientation="vertical">
 
                     <TextView
@@ -47,18 +47,12 @@
                         android:textSize="13sp" />
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/btnEmployeeLogout"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:layout_alignParentEnd="true"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="Sair da conta"
-                    android:gravity="center"
-                    android:text="Sair"
-                    android:textColor="#FFFFFF"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                <include
+                    android:id="@+id/dashboardAccountActions"
+                    layout="@layout/atalhos_dashboard"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_alignParentEnd="true" />
             </RelativeLayout>
 
             <TextView

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conta_perfil">Meu perfil</string>
+    <string name="conta_voltar">‹ Voltar</string>
+    <string name="conta_carregando">Carregando…</string>
+    <string name="conta_sem_acesso">Entre com uma conta ativa e com e-mail confirmado.</string>
+    <string name="conta_configuracoes">Configurações do aplicativo</string>
+    <string name="conta_sair">Sair da conta</string>
+    <string name="notificacoes_titulo">Notificações</string>
+    <string name="notificacoes_vazio">Nenhuma notificação no seu histórico.</string>
+    <string name="notificacoes_sem_acesso">Sua conta não tem acesso às notificações.</string>
+    <string name="notificacoes_indisponivel">Não foi possível carregar as notificações.</string>
+    <string name="notificacoes_ler_todas">Marcar todas como lidas</string>
+    <string name="notificacoes_erro_leitura">Não foi possível marcar a notificação como lida.</string>
+    <string name="notificacoes_nova">Nova</string>
+    <plurals name="notificacoes_nao_lidas">
+        <item quantity="one">%d notificação não lida</item>
+        <item quantity="other">%d notificações não lidas</item>
+    </plurals>
+</resources>

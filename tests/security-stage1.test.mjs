@@ -272,3 +272,25 @@ test('publica cardápios no mesmo horário por unidade e mantém o rascunho rest
   await assertSucceeds(get(ref(db('owner'), published('_todas'))));
   await assertFails(get(ref(db('outsider'), published('_todas'))));
 });
+
+test('histórico de notificações é privado e permite ao titular marcar a leitura', async () => {
+  const list = `notificationInbox/owner/${company}`;
+  const item = `${list}/evento1`;
+  await env.withSecurityRulesDisabled(async context => {
+    const store = context.database();
+    await set(ref(store, item), { criadaEm: 100, tipo: 'cardapio', titulo: 'Cardápio', mensagem: 'Consulte o app.' });
+    await set(ref(store, 'notificationInbox/owner/outra_empresa/evento1'), { criadaEm: 90 });
+  });
+  await assertSucceeds(get(ref(db('owner'), list)));
+  await assertFails(get(ref(db('owner'), 'notificationInbox/owner/outra_empresa')));
+  await assertFails(get(ref(db('other'), list)));
+  await assertFails(get(ref(db('admin'), list)));
+  await assertFails(set(ref(db('other'), `${item}/lida`), true));
+  await assertFails(set(ref(db('owner'), `${item}/titulo`), 'Novo título'));
+  await assertFails(set(ref(db('owner'), `${list}/inventado/lida`), true));
+  await assertSucceeds(set(ref(db('owner'), `${item}/lida`), true));
+  await assertFails(set(ref(db('owner'), `${item}/lida`), false));
+  await env.withSecurityRulesDisabled(ctx =>
+    set(ref(ctx.database(), 'usuarios/owner/permissoes/notificacoes'), false));
+  await assertFails(get(ref(db('owner'), list)));
+});

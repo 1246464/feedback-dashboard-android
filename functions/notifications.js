@@ -104,7 +104,8 @@ function createNotificationService(db, messaging, accounts) {
 
   async function send(event, alert) {
     const { empresaId } = event.params;
-    if (Date.now() - Date.parse(event.time) > 3_600_000) return;
+    const createdAt = Date.parse(event.time);
+    if (!Number.isFinite(createdAt) || Date.now() - createdAt > 3_600_000) return;
     const eventId = createHash("sha256").update(event.id).digest("hex");
     const receipt = db.ref(`pushDeliveries/${eventId}`);
     const now = Date.now();
@@ -132,6 +133,12 @@ function createNotificationService(db, messaging, accounts) {
           return ttl > 0 ? [[id, entry, ttl]] : [];
         });
         if (!batch.length) continue;
+        const recipients = new Set(batch.map(([, entry]) => entry.uid));
+        const item = { tipo: alert.kind, titulo: alert.title, mensagem: alert.body, criadaEm: createdAt };
+        // Store one entry per account and event, preserving read state on FCM retries.
+        await Promise.all([...recipients].map(uid =>
+          db.ref(`notificationInbox/${uid}/${empresaId}/${eventId}`)
+            .transaction(current => current == null ? item : undefined)));
         const result = await messaging.sendEach(batch.map(([, entry, ttl]) => ({
           token: entry.token,
           data: { eventId, targetUid: entry.uid, empresaId, tipo: alert.kind, titulo: alert.title, mensagem: alert.body },
