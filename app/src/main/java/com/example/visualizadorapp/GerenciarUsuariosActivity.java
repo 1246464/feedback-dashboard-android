@@ -658,7 +658,7 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
                 dados.put("plantao", null);
             }
 
-            salvarEdicaoFuncionario(usuario.getUid(), dados, dialog);
+            salvarEdicaoFuncionario(usuario, dados, dialog);
         });
     }
 
@@ -711,10 +711,16 @@ public class GerenciarUsuariosActivity extends AppCompatActivity implements Usua
         }
     }
 
-    private void salvarEdicaoFuncionario(String uid, Map<String, Object> dados, AlertDialog dialog) {
+    private void salvarEdicaoFuncionario(Usuario usuario, Map<String, Object> dados, AlertDialog dialog) {
         if (progressBar != null) progressBar.setVisibility(View.VISIBLE);
 
+        String uid = usuario.getUid();
         Cargo c = Cargo.fromString((String) dados.get("cargo"));
+        if (c != Cargo.fromString(usuario.getCargo())) {
+            // Como no painel web, o novo cargo começa com as permissões padrão.
+            dados.put("permissoes", null);
+            dados.put("permissions", null);
+        }
         boolean gestor = c != null && c.isAdmin();
         dados.put("tipo", gestor ? "admin" : "usuario");
         dados.put("papel", gestor ? "GESTOR" : "FUNCIONARIO");

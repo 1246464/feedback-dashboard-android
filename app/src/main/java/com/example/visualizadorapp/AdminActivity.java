@@ -16,7 +16,6 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
-import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 import com.example.visualizadorapp.model.MudancaCardapio;
 import com.example.visualizadorapp.model.PassagemTurno;
@@ -48,7 +47,7 @@ import java.util.Date;
 import java.util.Locale;
 import java.util.UUID;
 
-public class AdminActivity extends AppCompatActivity {
+public class AdminActivity extends ProfileDashboardActivity {
     private AutoCompleteTextView edtPrincipal, edtAcompanhamento, edtSalada, edtSobremesa, edtGuarnicao;
     private TextView txtContagemOvos, txtContagemPrato, txtTotalPedidos, txtP_View, txtG_View, txtA_View, txtS_View, txtSob_View;
     private Button btnSalvar, btnSair, btnLimpar, btnVoltar;
