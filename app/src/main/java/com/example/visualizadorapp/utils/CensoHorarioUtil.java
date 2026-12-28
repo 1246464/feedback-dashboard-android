@@ -79,6 +79,31 @@ public final class CensoHorarioUtil {
                 .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
     }
 
+    public static int ordemRefeicao(String refeicao) {
+        String label = normalizar(refeicao);
+        for (int i = 0; i < REFEICOES.size(); i++) {
+            if (normalizar(REFEICOES.get(i)).equals(label)) return i;
+        }
+        return REFEICOES.size();
+    }
+
+    public static String chavePessoaNoHistorico(String tipo, String nome, String leito, String fonte,
+                                               String identificador, String origem, String refeicao, String id) {
+        String person = normalizar(nome);
+        String place = normalizar(leito);
+        String key;
+        if (!fonte.isEmpty() && !identificador.isEmpty()) {
+            key = "fonte|" + fonte + "|" + identificador + "|" + person;
+        } else if (!person.isEmpty() && !place.isEmpty()) {
+            key = "leito|" + place + "|" + person;
+        } else if (!refeicao.isEmpty() && origem.contains(":pessoa:") && origem.endsWith(":" + refeicao)) {
+            key = "origem|" + origem.substring(0, origem.length() - refeicao.length() - 1);
+        } else {
+            key = "registro|" + id;
+        }
+        return tipo + "|" + key;
+    }
+
     public static List<String> opcoesRefeicao() {
         return Arrays.asList("Todas", "Café da manhã", "Almoço", "Lanche", "Jantar", "Ceia");
     }
