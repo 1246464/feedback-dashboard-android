@@ -22,6 +22,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.visualizadorapp.utils.CensoHorarioUtil;
@@ -33,7 +34,9 @@ import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
+import com.google.firebase.database.MutableData;
 import com.google.firebase.database.Query;
+import com.google.firebase.database.Transaction;
 import com.google.firebase.database.ValueEventListener;
 import com.google.firebase.functions.FirebaseFunctions;
 import com.google.firebase.functions.FirebaseFunctionsException;
@@ -53,6 +56,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /** Censo diário de pacientes e acompanhantes visível por unidade. */
 public class CensoAlimentarActivity extends AppCompatActivity {
@@ -762,11 +766,28 @@ public class CensoAlimentarActivity extends AppCompatActivity {
             updates.put("motivoNaoServido", reason);
             updates.put("naoServidoPorNome", userName);
         }
-        record.getRef().updateChildren(updates)
-                .addOnSuccessListener(unused -> Toast.makeText(this,
-                        "Atendimento registrado.", Toast.LENGTH_SHORT).show())
-                .addOnFailureListener(error -> Toast.makeText(this,
-                        "Não foi possível registrar. Verifique sua permissão.", Toast.LENGTH_LONG).show());
+        Object displayedDiet = record.child("dieta").getValue();
+        record.getRef().runTransaction(new Transaction.Handler() {
+            @NonNull
+            @Override
+            public Transaction.Result doTransaction(@NonNull MutableData current) {
+                if (current.getValue() == null) return Transaction.success(current);
+                if (!"PENDENTE".equals(current.child("status").getValue())
+                        || !Objects.equals(displayedDiet, current.child("dieta").getValue())) {
+                    return Transaction.abort();
+                }
+                updates.forEach((field, value) -> current.child(field).setValue(value));
+                return Transaction.success(current);
+            }
+
+            @Override
+            public void onComplete(@Nullable DatabaseError error, boolean committed, @Nullable DataSnapshot saved) {
+                String message = error != null ? "Não foi possível registrar. Verifique sua permissão."
+                        : committed && saved != null && saved.exists() ? "Atendimento registrado."
+                        : "A refeição mudou no censo. Confira a dieta e tente novamente.";
+                Toast.makeText(CensoAlimentarActivity.this, message, Toast.LENGTH_LONG).show();
+            }
+        }, false);
     }
 
     private void showFatal(String message) {

@@ -9,11 +9,13 @@ const logger = require("firebase-functions/logger");
 const { createAccountService, active, key, normalize } = require("./accounts");
 const { createNotificationService, shift } = require("./notifications");
 const { operationalClock } = require("./census-schedule");
+const { createDeliveryStockService, DeliveryStockError } = require("./stock-deliveries");
 
 initializeApp();
 const db = getDatabase();
 const accounts = createAccountService(db, getAuth());
 const notifications = createNotificationService(db, getMessaging(), accounts);
+const receiveDelivery = createDeliveryStockService(db);
 
 let censusHandler;
 exports.censoApi = onRequest({
@@ -52,6 +54,14 @@ exports.censoApi = onRequest({
 exports.createManagedAccount = onCall(accounts.create);
 exports.deleteManagedAccount = onCall(accounts.remove);
 exports.registerPushDevice = onCall(notifications.register);
+exports.sendDeliveryToStock = onCall({ region: "us-central1" }, async request => {
+  try {
+    return await receiveDelivery(request);
+  } catch (error) {
+    if (error instanceof DeliveryStockError) throw new HttpsError(error.code, error.message);
+    throw error;
+  }
+});
 
 const trigger = ref => ({ ref, retry: true, timeoutSeconds: 90 });
 

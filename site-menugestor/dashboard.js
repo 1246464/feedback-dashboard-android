@@ -1359,7 +1359,7 @@ function currentAuthUser() {
   }
 }
 
-async function callAccountFunction(name, data) {
+async function callFirebaseFunction(name, data) {
   await initFirebase();
   const user = currentAuthUser();
   if (!user) throw new Error("Entre novamente para continuar.");
@@ -1371,7 +1371,7 @@ async function callAccountFunction(name, data) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok || !payload.result) {
-    throw new Error(payload.error?.message || "Não foi possível confirmar a operação de conta.");
+    throw new Error(payload.error?.message || "Não foi possível confirmar a operação no Firebase.");
   }
   return payload.result;
 }
@@ -1393,7 +1393,7 @@ async function saveEmployeeForm(form) {
     if (isDemoMode()) uid = `demo_user_${Date.now()}`;
     else {
       form.dataset.operationId ||= crypto.randomUUID();
-      ({ uid } = await callAccountFunction("createManagedAccount", {
+      ({ uid } = await callFirebaseFunction("createManagedAccount", {
         operationId: form.dataset.operationId, empresaId: currentEmpresaId,
         nome: name, email, senha: String(data.get("password") || ""), cargo: role,
         unidadeId: unit.id, telefone: String(data.get("phone") || "").trim(),
@@ -5911,7 +5911,15 @@ async function updateCensusStatus(recordId, nextStatus) {
     updates.naoServidoPorNome = currentAdminLabel();
   }
   if (!isDemoMode()) {
-    await firebase.database().ref(`censosAlimentaresEmpresas/${currentEmpresaId}/${record.data}/${record.id}`).update(updates);
+    const ref = firebase.database().ref(`censosAlimentaresEmpresas/${currentEmpresaId}/${record.data}/${record.id}`);
+    const result = await ref.transaction((current) => {
+      if (current == null) return null;
+      if (current.status !== "PENDENTE" || (current.dieta || "Dieta pendente") !== record.dieta) return;
+      return { ...current, ...updates };
+    }, undefined, false);
+    if (!result.committed || !result.snapshot.exists()) {
+      throw new Error("A refeição mudou no censo. Confira a dieta e tente novamente.");
+    }
   }
   Object.assign(record, updates);
   render();
@@ -6289,7 +6297,7 @@ async function deleteSelectedUser() {
   }
 
   if (!isDemoMode()) {
-    await callAccountFunction("deleteManagedAccount", { uid: selected.id, empresaId: currentEmpresaId });
+    await callFirebaseFunction("deleteManagedAccount", { uid: selected.id, empresaId: currentEmpresaId });
     currentData.users = currentData.users.filter(item => item.id !== selected.id);
     selectedRows.usuarios = null;
   } else {
@@ -6826,12 +6834,25 @@ async function saveStockMovement(form) {
   showToast(demo ? "Movimentação registrada na demonstração." : "Saldo e histórico salvos no Firebase.");
 }
 
-async function saveDelivery(delivery) {
+async function saveDelivery(delivery, create = false) {
   if (!delivery) return;
   delivery.atualizadoEm = Date.now();
   if (currentEmpresaId !== "demo_empresa") {
     const key = delivery.id || slugify(`${delivery.pedido}_${delivery.item}`);
-    await firebase.database().ref(`empresas/${currentEmpresaId}/entregas/${key}`).set(delivery);
+    const ref = firebase.database().ref(`empresas/${currentEmpresaId}/entregas/${key}`);
+    if (create) {
+      await ref.set(delivery);
+      return;
+    }
+    const result = await ref.transaction((current) => {
+      if (current == null) return null;
+      const stored = Number(current?.qtdEnviadaEstoque ?? (current?.enviadoAoEstoque ? current.qtdEntregue : 0)) || 0;
+      if (!stored) return delivery;
+      const sent = Math.max(stored, Number(delivery.qtdEnviadaEstoque) || 0);
+      return { ...delivery, enviadoAoEstoque: true, qtdEnviadaEstoque: sent };
+    }, undefined, false);
+    if (!result.committed || !result.snapshot.exists()) throw new Error("A conferência da entrega não foi salva.");
+    Object.assign(delivery, result.snapshot.val());
   }
 }
 
@@ -6894,7 +6915,7 @@ async function saveOrderForm(form) {
       obs: "Aguardando conferência"
     };
     currentData.deliveries.unshift(delivery);
-    await saveDelivery(delivery);
+    await saveDelivery(delivery, true);
   }
   if (!isDemoMode()) await firebase.database().ref(`empresas/${currentEmpresaId}/pedidos/${order.id}`).set(order);
   selectedRows.pedidos = order.pedido;
@@ -6972,7 +6993,7 @@ async function saveDeliveryForm(form) {
     else if (linked.some((item) => item.status === "Entregue parcial")) order.status = "Entrega parcial";
     if (!isDemoMode()) await firebase.database().ref(`empresas/${currentEmpresaId}/pedidos/${order.id || slugify(order.pedido)}`).update({ status: order.status, atualizadoEm: Date.now() });
   }
-  await saveDelivery(delivery);
+  await saveDelivery(delivery, !existing);
   selectedRows.entregas = delivery.id;
   closeOperationalModal();
   render();
@@ -7006,85 +7027,52 @@ async function sendDeliveryToStock() {
   const delivery = selectedDelivery();
   if (!delivery) return;
   const unit = currentData.units.find(item => item.id === delivery.unidadeId);
-  if (!unit) { showToast("Edite a entrega e informe sua unidade antes de enviar ao estoque."); return; }
+  if (!unit) throw new Error("Edite a entrega e informe sua unidade antes de enviar ao estoque.");
   const amount = Number(delivery.qtdEntregue) || 0;
-  if (!amount) {
-    showToast("Informe uma quantidade entregue antes de enviar ao estoque.");
+  if (!amount) throw new Error("Informe uma quantidade entregue antes de enviar ao estoque.");
+
+  if (!isDemoMode()) {
+    const company = currentEmpresaId;
+    const uid = currentAuthUser()?.uid;
+    const result = await callFirebaseFunction("sendDeliveryToStock", {
+      empresaId: company, entregaId: delivery.id || slugify(`${delivery.pedido}_${delivery.item}`), unidadeId: unit.id
+    });
+    if (currentEmpresaId !== company || currentAuthUser()?.uid !== uid) return;
+    // The live Firebase subscription supplies the committed product and delivery.
+    showToast(result.jaEnviada ? "Esta quantidade já foi enviada ao estoque." : "Saldo e histórico salvos no Firebase.");
     return;
   }
-  const stockedBefore = Number(delivery.qtdEnviadaEstoque) || (delivery.enviadoAoEstoque ? amount : 0);
-  const amountToStock = Math.max(amount - stockedBefore, 0);
-  if (!amountToStock) {
+
+  const stocked = Number(delivery.qtdEnviadaEstoque ?? (delivery.enviadoAoEstoque ? amount : 0)) || 0;
+  if (amount <= stocked) {
     showToast("Esta quantidade já foi enviada ao estoque.");
     return;
   }
-
-  let product = currentData.products.find((item) => slugify(item.nome) === slugify(delivery.item) && item.unidadeId === unit.id
+  const existing = currentData.products.find((item) => slugify(item.nome) === slugify(delivery.item) && item.unidadeId === unit.id
     && OperationalPlanning.measure(item.unidade) === OperationalPlanning.measure(delivery.unidade)
     && (item.dataValidade || item.validade || "") === (delivery.dataValidade || ""));
-  if (!product) {
-    product = {
-      id: `estoque_${unit.id}_${slugify(delivery.item)}_${Date.now()}`,
-      nome: delivery.item,
-      categoria: delivery.categoria || "Geral",
-      unidade: delivery.unidade || "un",
-      unidadeId: unit.id,
-      unidadeNome: unit.nome,
-      estoqueNumero: 0,
-      minimoNumero: 0,
-      minimo: "0",
-      custo: "R$ 0,00",
-      validade: delivery.dataValidade || "",
-      dataValidade: delivery.dataValidade || "",
-      fornecedor: delivery.fornecedor || "",
-      responsavel: currentAdminLabel(),
-      status: "DISPONIVEL"
-    };
-    currentData.products.unshift(product);
-  }
-
-  const previous = Number(product.estoqueNumero) || parseNumber(product.estoque);
-  const next = previous + amountToStock;
-  product.estoqueNumero = next;
-  product.estoque = next.toLocaleString("pt-BR");
-  product.status = "DISPONIVEL";
-  product.atualizado = "Agora";
-  product.responsavel = currentAdminLabel();
-  delivery.status = delivery.status === "Atrasado" ? "Entregue parcial" : delivery.status;
-  delivery.enviadoAoEstoque = true;
-  delivery.qtdEnviadaEstoque = amount;
-
-  if (currentEmpresaId !== "demo_empresa") {
-    const key = product.firebaseKey || product.id || slugify(product.nome);
-    const today = dateIsoFromToday(0);
-    await firebase.database().ref(`empresas/${currentEmpresaId}/ingredientes/${key}`).update(productFirebasePayload({
-      ...product,
-      quantidadeNumero: next,
-      quantidade: product.estoque,
-      responsavelVerificacao: product.responsavel,
-      timestampVerificacao: Date.now()
-    }));
-    await firebase.database().ref(`empresas/${currentEmpresaId}/movimentacoesEstoque/${today}`).push().set({
-      empresaId: currentEmpresaId,
-      unidadeId: unit.id,
-      ingredienteId: key,
-      ingredienteNome: product.nome,
-      entregaId: delivery.id || "",
-      pedidoId: delivery.pedido || "",
-      tipo: "ENTRADA",
-      quantidadeInformada: amountToStock,
-      quantidadeAnterior: previous,
-      quantidadeAtual: next,
-      unidade: product.unidade || delivery.unidade || "",
-      motivo: "Entrada por conferência de entrega",
-      responsavel: product.responsavel,
-      timestamp: Date.now()
-    });
-    await saveDelivery(delivery);
-  }
-
+  const product = existing || {
+    id: `estoque_${unit.id}_${slugify(delivery.item)}_${Date.now()}`, nome: delivery.item,
+    categoria: delivery.categoria || "Geral", unidade: delivery.unidade || "un", unidadeId: unit.id,
+    unidadeNome: unit.nome, estoqueNumero: 0, minimoNumero: 0, dataValidade: delivery.dataValidade || "",
+    fornecedor: delivery.fornecedor || ""
+  };
+  const responsible = currentAdminLabel();
+  const saved = applyStockMovement({
+    ...product, quantidadeNumero: product.estoqueNumero ?? parseNumber(product.estoque),
+    quantidadeMinima: product.minimoNumero ?? parseNumber(product.minimo)
+  }, String(Date.now()), {
+    type: "entrada", amount: amount - stocked, unit: unit.id, measure: product.unidade, company: currentEmpresaId,
+    key: product.id, uid: "demo", responsible, reason: "Entrada por conferência de entrega", timestamp: Date.now()
+  });
+  if (!saved) throw new Error("Confira o saldo, a unidade e a medida do item.");
+  Object.assign(product, { estoque: saved.quantidade, estoqueNumero: saved.quantidadeNumero, status: saved.status,
+    atualizado: "Agora", responsavel: responsible, movimentos: saved.movimentos });
+  if (!existing) currentData.products.unshift(product);
+  Object.assign(delivery, { enviadoAoEstoque: true, qtdEnviadaEstoque: amount,
+    status: delivery.status === "Atrasado" ? "Entregue parcial" : delivery.status });
   render();
-  showToast("Quantidade recebida enviada ao estoque.");
+  showToast("Quantidade recebida enviada ao estoque na demonstração.");
 }
 
 async function saveInvoice(invoice) {
@@ -8290,6 +8278,8 @@ document.addEventListener("click", async (event) => {
     censusStatusButton.disabled = true;
     try {
       await updateCensusStatus(censusStatusButton.dataset.censusId, censusStatusButton.dataset.censusStatus);
+    } catch (error) {
+      showToast(error.message || "Não foi possível registrar o atendimento.");
     } finally {
       censusStatusButton.disabled = false;
     }
