@@ -84,7 +84,93 @@
       };
     });
   }
-  const api = { normalize, measure, validDate, purchase, supply, recipeDemands };
+  const mealNames = ["Café da manhã", "Almoço", "Lanche", "Jantar", "Ceia"];
+
+  function mealKey(value) {
+    const label = normalize(value);
+    if (["tarde", "almoco"].includes(label)) return "almoco";
+    if (["noite", "janta", "jantar"].includes(label)) return "jantar";
+    if (label === "cafe da tarde") return "lanche";
+    return label;
+  }
+
+  function mealAudience(value) {
+    const label = normalize(value);
+    if (label.includes("extra")) return "extra";
+    if (label.includes("acompanhante")) return "acompanhante";
+    if (label.includes("paciente")) return "paciente";
+    if (label.includes("colaborador")) return "colaborador";
+    return "outro";
+  }
+
+  function consolidatedMeals({ plans, census, extras, units }) {
+    const unitIds = new Map();
+    for (const unit of units) {
+      if (!unit.id) continue;
+      unitIds.set(unit.id, unit.id);
+      if (unit.codigo) unitIds.set(unit.codigo, unit.id);
+    }
+    const unitId = (value) => unitIds.get(value) || value;
+    const sectorKey = (value) => normalize(String(value || "").replace(/_/g, " "));
+    const groupKey = (item) => JSON.stringify([
+      item.dataIso, item.unidadeId, mealKey(item.refeicao),
+      sectorKey(item.setorDemanda || item.destino), normalize(item.dieta || "Geral"), mealAudience(item.publico)
+    ]);
+    const covered = new Map();
+    const sourceGroups = new Map();
+    const asQuantity = (value) => Number.isSafeInteger(Number(value)) && Number(value) > 0 ? Number(value) : 0;
+    const manual = plans.filter((plan) => !["cancelado", "cancelada"].includes(normalize(plan.status)))
+      .map((plan) => ({ ...plan, unidadeId: unitId(plan.unidadeId) }));
+    for (const plan of manual) {
+      if (!plan.unidadeId || !plan.dataIso || plan.adicionalAoCenso
+          || normalize(plan.modalidade) === "transporte" || normalize(plan.publico).includes("extern")) continue;
+      const key = groupKey(plan);
+      covered.set(key, (covered.get(key) || 0) + asQuantity(plan.quantidade));
+    }
+    const register = (source, item) => {
+      const amount = asQuantity(item.quantidade);
+      if (!amount || !item.unidadeId || !validDate(item.dataIso) || !item.destino || !item.refeicao) return;
+      const key = groupKey(item);
+      const group = sourceGroups.get(key) || {
+        ...item, id: source + ":" + key, origemDemanda: source, quantidade: 0
+      };
+      group.quantidade += amount;
+      sourceGroups.set(key, group);
+    };
+    const seenCensus = new Set();
+    for (const record of census) {
+      if (!["PENDENTE", "SERVIDO"].includes(record.status) || !record.id || seenCensus.has(record.id)
+          || !record.dieta || ["dieta pendente", "dieta a confirmar"].includes(normalize(record.dieta))) continue;
+      seenCensus.add(record.id);
+      register("Censo", {
+        dataIso: record.data, unidadeId: unitId(record.unidadeId), unidadeNome: record.unidadeNome,
+        refeicao: record.refeicao, destino: record.setorNome || record.setorId,
+        publico: record.pessoaTipo === "ACOMPANHANTE" ? "Acompanhante local" : "Paciente local",
+        dieta: record.dieta, quantidade: 1
+      });
+    }
+    const seenExtras = new Set();
+    for (const request of extras) {
+      if (!["APROVADA", "EM_PREPARO", "SERVIDA"].includes(request.status)
+          || !request.id || seenExtras.has(request.id)) continue;
+      seenExtras.add(request.id);
+      register("Extra aprovado", {
+        dataIso: request.dataServico, unidadeId: unitId(request.unidadeId), unidadeNome: request.unidadeNome,
+        refeicao: request.refeicao, destino: request.setorNome || request.setorId || request.local,
+        publico: "Extra", dieta: request.dieta || "Geral", quantidade: request.quantidadeRefeicoes ?? 1
+      });
+    }
+    const automatic = [];
+    for (const [key, group] of sourceGroups) {
+      const quantity = group.quantidade - (covered.get(key) || 0);
+      if (quantity <= 0) continue;
+      automatic.push({ ...group, quantidade: quantity, marmitas: quantity, granel: 0,
+        modalidade: "Local", status: group.origemDemanda });
+    }
+    return [...manual, ...automatic];
+  }
+
+  const api = { normalize, measure, validDate, purchase, supply, recipeDemands, mealNames, mealKey, mealAudience, consolidatedMeals };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OperationalPlanning = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

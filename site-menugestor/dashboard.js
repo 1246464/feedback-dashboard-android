@@ -20,6 +20,7 @@ const adminAvatar = document.querySelector("#adminAvatar");
 let firebaseReady = null;
 let realtimeGeneration = 0;
 let stopRealtimeSubscription = null;
+let watchedMenuDemandDate = "";
 let settleRealtimeLoad = null;
 let pendingRealtimeUpdate = null;
 let realtimeEditorDirty = false;
@@ -838,10 +839,11 @@ function productionPlanModalTemplate(plan = null) {
           <div class="employee-form-grid">
             <label>Unidade operacional<select name="unidadeId" required><option value="">Selecione</option>${qualityUnitOptions(plan?.unidadeId)}</select></label>
             <label>Data<input name="dataIso" type="date" required value="${escapeHtml(dateValue)}"></label>
-            <label>Refeição<select name="refeicao"><option value="Almoço" ${(plan?.refeicao || filters.refeicao) === "Almoço" ? "selected" : ""}>Almoço</option><option value="Jantar" ${(plan?.refeicao || filters.refeicao) === "Jantar" ? "selected" : ""}>Jantar</option></select></label>
+            <label>Refeição<select name="refeicao">${OperationalPlanning.mealNames.map((meal) => `<option value="${meal}" ${(plan?.refeicao || filters.refeicao) === meal ? "selected" : ""}>${meal}</option>`).join("")}</select></label>
             <label>Tipo de dia<select name="tipoDia"><option value="Dia útil" ${plan?.tipoDia === "Dia útil" ? "selected" : ""}>Dia útil</option><option value="Sábado/feriado" ${plan?.tipoDia === "Sábado/feriado" ? "selected" : ""}>Sábado/feriado</option><option value="Domingo" ${plan?.tipoDia === "Domingo" ? "selected" : ""}>Domingo</option></select></label>
             <label>Destino<select name="destinoId" required><option value="">${hasDestination ? "Selecione" : "Cadastre um destino primeiro"}</option>${destinationOptions}</select></label>
-            <label>Público<select name="publico"><option value="Colaborador local" ${plan?.publico === "Colaborador local" ? "selected" : ""}>Colaborador local</option><option value="Colaborador externo" ${plan?.publico === "Colaborador externo" ? "selected" : ""}>Colaborador externo</option><option value="Paciente local" ${plan?.publico === "Paciente local" ? "selected" : ""}>Paciente local</option><option value="Paciente externo" ${plan?.publico === "Paciente externo" ? "selected" : ""}>Paciente externo</option><option value="Extra" ${plan?.publico === "Extra" ? "selected" : ""}>Extra</option></select></label>
+            <label>Setor de origem da demanda<input name="setorDemanda" maxlength="80" value="${escapeHtml(plan?.setorDemanda || "")}" placeholder="Em branco, usa o nome do destino"></label>
+            <label>Público<select name="publico"><option value="Colaborador local" ${plan?.publico === "Colaborador local" ? "selected" : ""}>Colaborador local</option><option value="Colaborador externo" ${plan?.publico === "Colaborador externo" ? "selected" : ""}>Colaborador externo</option><option value="Paciente local" ${plan?.publico === "Paciente local" ? "selected" : ""}>Paciente local</option><option value="Paciente externo" ${plan?.publico === "Paciente externo" ? "selected" : ""}>Paciente externo</option><option value="Acompanhante local" ${plan?.publico === "Acompanhante local" ? "selected" : ""}>Acompanhante local</option><option value="Extra" ${plan?.publico === "Extra" ? "selected" : ""}>Extra</option></select></label>
             <label>Dieta<select name="dieta">${["Geral", "HAS", "HAS/DM", "Leve", "Branda", "Pastosa", "Líquida"].map((item) => `<option value="${item}" ${plan?.dieta === item ? "selected" : ""}>${item}</option>`).join("")}</select></label>
             <label>Modalidade<select name="modalidade"><option value="Local" ${plan?.modalidade === "Local" ? "selected" : ""}>Local</option><option value="Transporte" ${plan?.modalidade !== "Local" ? "selected" : ""}>Transporte</option></select></label>
             <label>Pessoas servidas<input name="quantidade" type="number" min="0" step="1" required value="${escapeHtml(plan?.quantidade ?? 0)}"></label>
@@ -851,6 +853,7 @@ function productionPlanModalTemplate(plan = null) {
             <label>Status<select name="status"><option value="Planejado" ${plan?.status === "Planejado" ? "selected" : ""}>Planejado</option><option value="Separação" ${plan?.status === "Separação" ? "selected" : ""}>Separação</option><option value="Concluído" ${plan?.status === "Concluído" ? "selected" : ""}>Concluído</option></select></label>
           </div>
           <div class="employee-form-note"><strong>${hasDestination ? "Como o cálculo funciona" : "Destino necessário"}</strong><span>${hasDestination ? "Pessoas servidas alimenta a previsão de insumos. Marmitas e granel registram como essa produção será distribuída." : "Cadastre um destino no painel Destinos antes de adicionar o atendimento."}</span></div>
+          <label><input type="checkbox" name="adicionalAoCenso" ${plan?.adicionalAoCenso ? "checked" : ""}> Somar este lançamento além da demanda automática</label>
           <footer><button class="secondary-button" type="button" data-close-operational>Cancelar</button><button class="primary-button" type="submit" ${hasDestination ? "" : "disabled"}>${editing ? "Salvar atendimento" : "Adicionar atendimento"}</button></footer>
         </form>
       </section>
@@ -1741,6 +1744,16 @@ function render({automatic = false} = {}) {
     pageContent = `<section class="data-status-banner error" role="alert"><div><strong>Não foi possível montar este painel.</strong><span>${escapeHtml(error?.message || "Erro de renderização")}</span></div><button class="secondary-button" type="button" data-action="recarregar-dados">Tentar novamente</button></section>`;
   }
   root.innerHTML = `${dataStatusBanner()}${pageContent}`;
+  const menuDemandDate = activeMenuDemandDate();
+  if (stopRealtimeSubscription && menuDemandDate && menuDemandDate !== watchedMenuDemandDate) {
+    const generation = realtimeGeneration;
+    queueMicrotask(() => {
+      if (generation === realtimeGeneration && activeMenuDemandDate() === menuDemandDate
+          && menuDemandDate !== watchedMenuDemandDate) {
+        void loadFirebaseData(currentAuthUser()).catch(error => showToast(error.message));
+      }
+    });
+  }
   window.lucide?.createIcons({ attrs: { "stroke-width": 1.8 } });
   // attach bottom navigation handlers for the exec-style preview
   attachExecNavHandlers();
@@ -2870,17 +2883,13 @@ function renderAnalises() {
 function renderCardapios() {
   const filters = dashboardFilters.cardapios;
   const filteredMenus = getFilteredMenus();
-  const selected = filteredMenus.find((item, index) => isSelected("cardapios", menuId(item, index), index))
-    || currentData.menus.find((item, index) => isSelected("cardapios", menuId(item, index), index))
-    || filteredMenus[0]
-    || currentData.menus[0]
-    || {};
+  const selected = selectedMenu(filteredMenus) || {};
   const selectedReach = getMenuReach(selected);
   const selectedTechnicalSheet = currentData.technicalSheets.find((item) => item.id === selected.fichaTecnicaId)
     || currentData.technicalSheets.find((item) => slugify(item.nome) === slugify(selected.prato));
   const selectedAllergens = Array.isArray(selected.alergenicos) ? selected.alergenicos : String(selected.alergenicos || selectedTechnicalSheet?.alergenicos || "").split(",").map((item) => item.trim()).filter(Boolean);
   const estimate = estimateProduction(selected);
-  const supply = menuSupplyAnalysis(selected, estimate);
+  const supply = menuSupplyAnalysis(selected);
   const supplyReviews = supply.filter((item) => item.buy === null || item.buy > 0 || item.confidence === "Baixa").length;
   const selectedRotation = currentData.rotatingMenus.find((item, index) => isSelected("cardapioRotativo", item.id || `rotativo_${index}`, index)) || currentData.rotatingMenus[0] || {};
   const unidadeOptions = [
@@ -2891,6 +2900,7 @@ function renderCardapios() {
   const turnos = ["todos", "Almoço", "Jantar", "Tarde", "Noite"];
   const statusList = ["todos", "Aprovado", "A vencer", "Alteração", "Rascunho"];
   return `
+    ${demandStatus(dateIso(selected.dataIso || selected.data))}
     ${pageHead("cardapios", '<button class="secondary-button" type="button" data-action="nova-rotacao">Nova linha rotativa</button><button class="primary-button" type="button" data-action="novo-cardapio">Novo cardápio</button>')}
     ${kpiGrid([
       ["▤", filteredMenus.length, "cardápios filtrados", `${currentData.menus.length} no total`],
@@ -2939,7 +2949,7 @@ function renderCardapios() {
             </tr>
           `)
         ))}
-        ${panel("Necessidade e abastecimento", `Demanda consolidada da unidade na data selecionada. ${estimate.resumo}`, supply.length ? table(
+        ${panel("Necessidade e abastecimento", `Demanda consolidada dos cardápios da unidade neste dia. Refeições sem cardápio entram na contagem de Produção e Destinos. ${estimate.resumo}`, supply.length ? table(
           ["Componente", "Preparação", "Necessidade", "Estoque utilizado", "Entrega utilizada", "Compra e justificativa"],
           supply.map((item) => `<tr><td>${escapeHtml(item.label)}</td><td><strong>${escapeHtml(item.name)}</strong></td><td>${item.needed.toLocaleString("pt-BR")} ${escapeHtml(item.unit)}</td><td>${item.stock.toLocaleString("pt-BR")}</td><td>${item.incoming.toLocaleString("pt-BR")}</td><td>${chip(item.status)}<strong>${item.buy == null ? "Não calculada" : `${item.buy.toLocaleString("pt-BR")} ${escapeHtml(item.unit)}`}</strong><small>Confiança: ${escapeHtml(item.confidence)}</small><p>${escapeHtml(item.explanation)}</p></td></tr>`)
         ) : emptyState("Sem componentes calculáveis", "Preencha o cardápio e o mapa de produção para analisar estoque e compras."), '<button class="secondary-button" type="button" data-page-link="pedidos">Revisar pedidos</button>')}
@@ -3118,13 +3128,15 @@ function openStockDrawer(kind, trigger) {
 }
 
 function renderProducao() {
-  const totalRefeicoes = currentData.productionPlans.reduce((sum, item) => sum + (Number(item.quantidade) || 0), 0);
-  const marmitas = currentData.productionPlans.reduce((sum, item) => sum + (Number(item.marmitas) || 0), 0);
-  const transporte = currentData.productionPlans.filter((item) => item.modalidade === "Transporte").reduce((sum, item) => sum + (Number(item.quantidade) || 0), 0);
-  const granel = currentData.productionPlans.reduce((sum, item) => sum + (Number(item.granel) || 0), 0);
-  const selected = currentData.productionPlans.find((item, index) => isSelected("producao", item.id, index)) || currentData.productionPlans[0] || null;
+  const date = dashboardFilters.destinos.data;
+  const plans = productionDemandPlans(date);
+  const totalRefeicoes = plans.reduce((sum, item) => sum + (Number(item.quantidade) || 0), 0);
+  const marmitas = plans.reduce((sum, item) => sum + (Number(item.marmitas) || 0), 0);
+  const transporte = plans.filter((item) => item.modalidade === "Transporte").reduce((sum, item) => sum + (Number(item.quantidade) || 0), 0);
+  const granel = plans.reduce((sum, item) => sum + (Number(item.granel) || 0), 0);
+  const selected = plans.find((item, index) => isSelected("producao", item.id, index)) || plans[0] || null;
   const productionMenu = menuForProduction(selected);
-  const estimate = productionMenu ? estimateProduction(productionMenu) : null;
+  const estimate = productionMenu ? estimateProduction(productionMenu, plans) : null;
   const hasEstimate = Number(estimate?.total) > 0;
   const productionRows = [
     { componente: "Proteína", quantidade: formatEstimate(estimate?.proteina), percapita: "Base do cardápio", status: hasEstimate ? "Planejado" : "Sem previsão" },
@@ -3136,9 +3148,13 @@ function renderProducao() {
   ];
 
   return `
+    ${demandStatus(date)}
     ${pageHead("producao", '<button class="secondary-button" type="button" data-action="importar-producao">Importar mapa</button><button class="primary-button" type="button" data-action="novo-mapa">Novo mapa</button>')}
+    <section class="filter-panel destination-filter-panel">
+      <label>Data<input type="date" value="${escapeHtml(date)}" data-filter-page="destinos" data-filter-key="data"></label>
+    </section>
     ${kpiGrid([
-      ["▧", totalRefeicoes, "refeições planejadas", "almoço + jantar"],
+      ["▧", totalRefeicoes, "refeições planejadas", "mapa, censo e extras aprovados"],
       ["▣", marmitas, "marmitas a montar", "local e transporte"],
       ["⇄", transporte, "transportadas", "destinos flexíveis"],
       ["◫", granel, "granel/cuba", "produção em cuba"]
@@ -3147,10 +3163,10 @@ function renderProducao() {
       <div class="stack">
         ${panel("Mapa diário de produção", "Por refeição, público, destino e modalidade", table(
           ["Data", "Tipo", "Refeição", "Destino", "Público", "Modalidade", "Qtd", "Marmitas", "Granel", "Status"],
-          currentData.productionPlans.map((item, index) => `
+          plans.map((item, index) => `
             <tr class="${isSelected("producao", item.id, index) ? "selected" : ""}" data-row-type="producao" data-row-id="${escapeHtml(item.id)}">
-              <td>${escapeHtml(item.data)}</td>
-              <td>${escapeHtml(item.tipoDia)}</td>
+              <td>${escapeHtml(item.data || formatDatePt(item.dataIso))}</td>
+              <td>${escapeHtml(item.tipoDia || item.origemDemanda || "—")}</td>
               <td>${escapeHtml(item.refeicao)}</td>
               <td>${escapeHtml(item.destino)}</td>
               <td>${escapeHtml(item.publico)}</td>
@@ -3167,8 +3183,8 @@ function renderProducao() {
           productionRows.map((item) => `
             <tr>
               <td>${escapeHtml(item.componente)}</td>
-              <td>${escapeHtml("Almoço")}</td>
-              <td>${escapeHtml("Central")}</td>
+              <td>${escapeHtml(selected?.refeicao || "—")}</td>
+              <td>${escapeHtml(selected?.destino || "—")}</td>
               <td>${escapeHtml(item.quantidade)}</td>
               <td>${escapeHtml(item.percapita)}</td>
               <td>${chip(item.status)}</td>
@@ -3176,7 +3192,7 @@ function renderProducao() {
           `)
         ))}
       </div>
-      ${detailPanel("Mapa selecionado", selected?.destino || "Nenhum atendimento", selected ? `${selected.data || "Sem data"} · ${selected.refeicao || "Sem refeição"}` : "Cadastre o primeiro mapa de produção", [
+      ${detailPanel("Mapa selecionado", selected?.destino || "Nenhum atendimento", selected ? `${selected.data || formatDatePt(selected.dataIso)} · ${selected.refeicao || "Sem refeição"}` : "Cadastre o primeiro mapa de produção", [
         ["Tipo de dia", selected?.tipoDia || "Não informado"],
         ["Público", selected?.publico || "Não informado"],
         ["Modalidade", selected?.modalidade || "Não informada"],
@@ -3186,7 +3202,7 @@ function renderProducao() {
         ["Responsável", selected?.responsavel || "Não informado"],
         ["Status", selected?.status || "Sem registro"],
         ["Previsão", estimate?.resumo || "Sem regra de per capita"]
-      ], selected ? ["Editar", "Gerar compra", "Exportar"] : [])}
+      ], selected?.origemDemanda ? ["Gerar compra", "Exportar"] : selected ? ["Editar", "Gerar compra", "Exportar"] : [])}
     </section>
   `;
 }
@@ -3347,32 +3363,44 @@ function productionPlanDateIso(plan) {
   return match ? `${match[3]}-${match[2]}-${match[1]}` : "";
 }
 
-function destinationPlansForSelection() {
-  const filters = dashboardFilters.destinos;
-  const planned = currentData.productionPlans.filter((plan) => {
-    const sameDate = !filters.data || productionPlanDateIso(plan) === filters.data;
-    const sameMeal = !filters.refeicao || plan.refeicao === filters.refeicao;
-    return sameDate && sameMeal;
+function demandSourceWarnings(date) {
+  if (isDemoMode() || !OperationalPlanning.validDate(date)) return [];
+  const sources = currentData.demandSources;
+  const missing = [];
+  if (!sources?.dates?.includes(date)) missing.push("censo da data");
+  if (!sources?.extras) missing.push("refeições extras");
+  if (!sources?.map) missing.push("mapa de produção");
+  return missing.length ? [`Demanda parcial. Dados indisponíveis: ${missing.join(", ")}.`] : [];
+}
+
+function demandStatus(date) {
+  const warning = demandSourceWarnings(date)[0];
+  return warning ? `<p class="muted" role="status">${escapeHtml(warning)}</p>` : "";
+}
+
+function productionDemandPlans(date) {
+  if (!OperationalPlanning.validDate(date)) return [];
+  const destinations = new Map((currentData.destinations || []).map((item) => [item.id, item]));
+  const plans = currentData.productionPlans
+    .filter((plan) => productionPlanDateIso(plan) === date)
+    .map((plan) => ({
+      ...plan,
+      dataIso: productionPlanDateIso(plan),
+      unidadeId: plan.unidadeId || destinations.get(plan.destinoId)?.unidadeId,
+      destino: plan.destino || destinations.get(plan.destinoId)?.nome
+    }));
+  return OperationalPlanning.consolidatedMeals({
+    plans,
+    census: (currentData.censusRecords || []).filter((record) => record.data === date).map(censusPilotRecord),
+    extras: (currentData.mealRequests || []).filter((request) => request.dataServico === date),
+    units: currentData.units || []
   });
-  const approvedExtras = (currentData.mealRequests || []).filter((request) => {
-    const sameDate = !filters.data || String(request.dataServico || "").slice(0, 10) === filters.data;
-    const sameMeal = !filters.refeicao || normalizeTurno(request.refeicao) === normalizeTurno(filters.refeicao);
-    return sameDate && sameMeal && ["APROVADA", "EM_PREPARO", "SERVIDA"].includes(request.status);
-  }).map((request) => ({
-    id: `extra_${request.id}`,
-    sourceRequestId: request.id,
-    dataIso: request.dataServico,
-    refeicao: request.refeicao,
-    destino: request.setorNome || request.local || "Solicitação extra",
-    publico: "Paciente extra",
-    modalidade: "Local",
-    dieta: request.dieta || "Geral",
-    quantidade: Number(request.quantidadeRefeicoes || 1),
-    marmitas: Number(request.quantidadeRefeicoes || 1),
-    granel: 0,
-    status: request.status === "SERVIDA" ? "Servido" : "Extra aprovado"
-  }));
-  return [...planned, ...approvedExtras];
+}
+
+function destinationPlansForSelection() {
+  const { data, refeicao } = dashboardFilters.destinos;
+  return productionDemandPlans(data)
+    .filter((plan) => OperationalPlanning.mealKey(plan.refeicao) === OperationalPlanning.mealKey(refeicao));
 }
 
 function destinationAudienceSummary(plans) {
@@ -3381,19 +3409,22 @@ function destinationAudienceSummary(plans) {
     colaboradoresExternos: 0,
     pacientesLocal: 0,
     pacientesExternos: 0,
+    acompanhantes: 0,
     extras: 0,
+    outros: 0,
     marmitas: 0,
     granel: 0,
-    dietas: {}
+    dietas: Object.create(null)
   };
   plans.forEach((plan) => {
     const quantity = Number(plan.quantidade) || 0;
-    const audience = String(plan.publico || "").toLowerCase();
-    if (audience.includes("colaborador") && audience.includes("extern")) summary.colaboradoresExternos += quantity;
-    else if (audience.includes("colaborador")) summary.colaboradoresLocal += quantity;
-    else if (audience.includes("paciente") && audience.includes("extern")) summary.pacientesExternos += quantity;
-    else if (audience.includes("paciente")) summary.pacientesLocal += quantity;
-    else summary.extras += quantity;
+    const audience = OperationalPlanning.mealAudience(plan.publico);
+    const external = String(plan.publico || "").toLowerCase().includes("extern");
+    if (audience === "colaborador") summary[external ? "colaboradoresExternos" : "colaboradoresLocal"] += quantity;
+    if (audience === "paciente") summary[external ? "pacientesExternos" : "pacientesLocal"] += quantity;
+    if (audience === "acompanhante") summary.acompanhantes += quantity;
+    if (audience === "extra" || audience === "outro") summary.extras += quantity;
+    if (audience === "outro") summary.outros += quantity;
     summary.marmitas += Number(plan.marmitas) || 0;
     summary.granel += Number(plan.granel) || 0;
     const diet = plan.dieta || "Geral";
@@ -3401,63 +3432,27 @@ function destinationAudienceSummary(plans) {
   });
   summary.colaboradores = summary.colaboradoresLocal + summary.colaboradoresExternos;
   summary.pacientes = summary.pacientesLocal + summary.pacientesExternos;
-  summary.total = summary.colaboradores + summary.pacientes + summary.extras;
+  summary.total = summary.colaboradores + summary.pacientes + summary.acompanhantes + summary.extras;
   return summary;
 }
 
-function findPerCapitaRule(terms, publicName = "Todos") {
-  const normalizedTerms = terms.map((term) => String(term).toLowerCase());
-  const rules = currentData.perCapitas.filter((item) => item.ativo !== false);
-  return rules.find((rule) => {
-    const item = String(rule.item || "").toLowerCase();
-    const publicRule = String(rule.publico || "Todos").toLowerCase();
-    const publicMatch = publicName === "Todos" || publicRule.includes(publicName.toLowerCase()) || publicRule === "todos";
-    return publicMatch && normalizedTerms.some((term) => item.includes(term));
-  });
-}
-
-function proteinGroupForDish(dish) {
-  const name = String(dish || "").toLowerCase();
-  if (/frango|galinha|sassami|sobrecoxa|coxa/.test(name)) return "aves";
-  if (/peixe|cação|merluza|pescada|tilápia/.test(name)) return "peixes";
-  if (/suín|porco|pernil|linguiça|bacon|copa lombo/.test(name)) return "suínos";
-  return "bovinos";
-}
-
-function findProteinPerCapitaRule(dish, publicName) {
-  const group = proteinGroupForDish(dish);
-  return currentData.perCapitas.find((rule) => {
-    const ruleGroup = String(rule.grupo || "").toLowerCase();
-    const rulePublic = String(rule.publico || "Todos").toLowerCase();
-    return rule.ativo !== false && ruleGroup.includes(group) && (rulePublic.includes(publicName.toLowerCase()) || rulePublic === "todos");
-  });
-}
-
-function destinationPerCapitaProjection(summary, plans) {
-  const units = new Set(plans.map(plan => plan.unidadeId
-    || currentData.destinations.find(item => item.id === plan.destinoId)?.unidadeId || ""));
-  const candidates = currentData.menus.filter(item => productionPlanDateIso(item) === dashboardFilters.destinos.data
-    && normalizeTurno(item.turno) === normalizeTurno(dashboardFilters.destinos.refeicao));
-  const menu = (units.size === 1 && candidates.find(item => units.has(item.unidadeId)))
-    || candidates.find(item => !item.unidadeId);
-  const collaboratorProtein = findProteinPerCapitaRule(menu?.prato, "colaborador");
-  const patientProtein = findProteinPerCapitaRule(menu?.proteinaPaciente, "paciente");
-  const components = [
-    { label: `Proteína - colaboradores${menu?.prato ? ` · ${menu.prato}` : ""}`, rule: collaboratorProtein, fallback: 0.15, people: summary.colaboradores },
-    { label: `Proteína - pacientes${menu?.proteinaPaciente ? ` · ${menu.proteinaPaciente}` : ""}`, rule: patientProtein, fallback: 0.15, people: summary.pacientes },
-    { label: "Arroz", rule: findPerCapitaRule(["arroz"]), fallback: 0.17, people: summary.total },
-    { label: "Feijão", rule: findPerCapitaRule(["feijão", "feijao"]), fallback: 0.16, people: summary.total },
-    { label: "Guarnição", rule: findPerCapitaRule(["guarnição", "guarnicao"]), fallback: 0.10, people: summary.total },
-    { label: "Salada", rule: findPerCapitaRule(["salada"]), fallback: 0.05, people: summary.total }
-  ];
-  return components.map((component) => {
-    const factor = parseNumber(component.rule?.valor) || component.fallback;
-    return {
-      ...component,
-      factor,
-      quantity: component.people * factor,
-      source: component.rule ? "Regra cadastrada" : "Referência padrão"
-    };
+function destinationPerCapitaProjection(plans) {
+  const units = new Map(plans.filter(plan => plan.unidadeId).map(plan => [plan.unidadeId, plan]));
+  return [...units.values()].flatMap(plan => {
+    const menu = menuForProduction(plan);
+    if (!menu) return [];
+    const estimate = estimateProduction(menu, plans);
+    const unit = menu.unidadeNome || menu.unidadeId;
+    return [
+      ["Proteína dos colaboradores", menu.prato, estimate.colaboradores, estimate.proteinaColaborador],
+      ["Proteína dos pacientes e extras", menu.proteinaPaciente, estimate.pacientes, estimate.proteinaPaciente],
+      ["Guarnição dos colaboradores", menu.guarnicao, estimate.colaboradores, estimate.guarnicaoColaborador],
+      ["Guarnição dos pacientes e extras", menu.guarnicaoPaciente, estimate.pacientes, estimate.guarnicaoPaciente],
+      ["Salada", menu.salada, estimate.total, estimate.salada]
+    ].filter(([, recipe, people]) => recipe && people > 0).map(([label, recipe, people, quantity]) => ({
+      label: `${label} · ${recipe} · ${unit}`, people, quantity, factor: quantity / people,
+      source: quantity > 0 ? "Per capita do cardápio" : "Revisar per capita"
+    }));
   });
 }
 
@@ -3787,7 +3782,7 @@ function renderCensus() {
     .reduce((total, item) => total + (Number(item.quantidadeRefeicoes) || 1), 0);
   const lastSync = Math.max(0, ...allForDate.map((item) => Number(item.sincronizadoEm || 0)));
   return `
-    ${pageHead("censo", (canConfigureCensus() ? '<button class="primary-button" type="button" data-action="mapear-censo">Mapear planilha</button>' : "") + '<button class="secondary-button" type="button" data-action="configurar-censo"><i data-lucide="settings"></i>Integração</button><button class="primary-button" type="button" data-action="atualizar-censo"><i data-lucide="refresh-cw"></i>Atualizar dados</button>')}
+    ${pageHead("censo", (canConfigureCensus() ? '<button class="primary-button" type="button" data-action="mapear-censo">Mapear planilha</button>' : "") + '<button class="secondary-button" type="button" data-action="configurar-censo"><i data-lucide="settings"></i>Integração</button><button class="primary-button" type="button" data-action="atualizar-censo"><i data-lucide="refresh-cw"></i>Atualizar dados</button>' + (pageAllowed("destinos") ? '<button class="secondary-button" type="button" data-action="ver-demanda-censo">Ver demanda em Destinos</button>' : ""))}
     <section class="census-sync-bar"><div><i data-lucide="sheet"></i><span><strong>Censo publicado</strong><small>${lastSync ? `Última leitura ${escapeHtml(mealRequestTimestamp(lastSync))}` : "Aguardando a primeira sincronização"}</small></span></div><span>${allForDate.length} registros no dia</span></section>
     <section class="filter-panel census-filter-panel">
       <label>Data<input type="date" value="${escapeHtml(dashboardFilters.censo.data)}" data-filter-page="censo" data-filter-key="data"></label>
@@ -3812,28 +3807,69 @@ function renderCensus() {
     ${renderCensusExtras(extras)}`;
 }
 
+function censusDemandByDestination(records, { data, refeicao }) {
+  const counts = new Map();
+  const columns = { PENDENTE: "pendentes", DADOS_PENDENTES: "dadosPendentes", SERVIDO: "servidas" };
+  for (const item of records) {
+    if (item.data !== data || normalizeTurno(item.refeicao) !== normalizeTurno(refeicao)
+        || !Object.hasOwn(columns, item.status)) continue;
+    const dieta = item.status === "DADOS_PENDENTES" && (!item.dieta || item.dieta === "Dieta pendente" || (Array.isArray(item.dadosFaltantes) && item.dadosFaltantes.includes("dieta")))
+      ? "Dieta a confirmar" : item.dieta || "Dieta a confirmar";
+    const key = JSON.stringify([item.unidadeId || item.unidadeNome, item.setorId || item.setorNome, dieta]);
+    if (!counts.has(key)) {
+      counts.set(key, {
+        unidade: item.unidadeNome || "Unidade",
+        setor: item.setorNome || "Setor não informado",
+        dieta,
+        pendentes: 0,
+        dadosPendentes: 0,
+        servidas: 0
+      });
+    }
+    counts.get(key)[columns[item.status]]++;
+  }
+  return [...counts.values()].sort((a, b) => a.unidade.localeCompare(b.unidade, "pt-BR")
+    || a.setor.localeCompare(b.setor, "pt-BR") || a.dieta.localeCompare(b.dieta, "pt-BR"));
+}
+
+function renderDestinationCensusDemand(filters) {
+  if (!pageAllowed("censo")) return "";
+  const demand = censusDemandByDestination(currentData.censusRecords || [], filters);
+  return `<section class="panel destination-service-panel" aria-label="Demanda do censo">
+    <div class="panel-head"><div><h2>Demanda do censo</h2><span>Pacientes e acompanhantes por unidade, setor e dieta</span></div></div>
+    ${demand.length ? table(["Unidade", "Setor", "Dieta", "A servir", "Dados pendentes", "Servidas"],
+      demand.map((item) => `<tr><td>${escapeHtml(item.unidade)}</td><td>${escapeHtml(item.setor)}</td>
+        <td>${escapeHtml(item.dieta)}</td><td><strong>${item.pendentes}</strong></td>
+        <td>${item.dadosPendentes}</td><td>${item.servidas}</td></tr>`))
+      : '<div class="operational-empty"><strong>Nenhuma demanda do censo para esta data e refeição.</strong></div>'}
+  </section>`;
+}
+
 function renderDestinos() {
   const selected = currentData.destinations.find((item, index) => isSelected("destinos", item.id, index)) || currentData.destinations[0];
   const filters = dashboardFilters.destinos;
+  const mainMeal = ["Almoço", "Jantar"].includes(filters.refeicao);
   const plans = destinationPlansForSelection();
   const summary = destinationAudienceSummary(plans);
-  const projection = destinationPerCapitaProjection(summary, plans);
+  const projection = mainMeal ? destinationPerCapitaProjection(plans) : [];
   const projectedKg = projection.reduce((total, item) => total + item.quantity, 0);
-  const dietRows = ["Geral", "HAS", "HAS/DM", "Leve", "Branda", "Pastosa", "Líquida"]
-    .map((diet) => `<div><span>${diet}</span><strong>${summary.dietas[diet] || 0}</strong></div>`).join("");
+  const dietRows = Object.keys(summary.dietas).sort((a, b) => a.localeCompare(b, "pt-BR"))
+    .map((diet) => `<div><span>${escapeHtml(diet)}</span><strong>${summary.dietas[diet]}</strong></div>`).join("");
   const dateLabel = filters.data ? formatDatePt(filters.data) : "Todas as datas";
   return `
-    ${pageHead("destinos", '<button class="secondary-button" type="button" data-action="novo-destino">Novo destino</button><button class="primary-button" type="button" data-action="novo-atendimento">Novo atendimento</button>')}
+    ${pageHead("destinos", '<button class="secondary-button" type="button" data-action="novo-destino">Novo destino</button>' + '<button class="primary-button" type="button" data-action="novo-atendimento">Novo atendimento</button>')}
     <section class="filter-panel destination-filter-panel">
       <label>Data<input type="date" value="${escapeHtml(filters.data)}" data-filter-page="destinos" data-filter-key="data"></label>
-      <label>Refeição<select data-filter-page="destinos" data-filter-key="refeicao"><option value="Almoço" ${filters.refeicao === "Almoço" ? "selected" : ""}>Almoço</option><option value="Jantar" ${filters.refeicao === "Jantar" ? "selected" : ""}>Jantar</option></select></label>
+      <label>Refeição<select data-filter-page="destinos" data-filter-key="refeicao">${OperationalPlanning.mealNames.map((meal) => `<option value="${meal}" ${filters.refeicao === meal ? "selected" : ""}>${meal}</option>`).join("")}</select></label>
       <div class="destination-filter-summary"><span>Mapa selecionado</span><strong>${escapeHtml(dateLabel)} · ${escapeHtml(filters.refeicao)}</strong></div>
     </section>
+    ${demandStatus(filters.data)}
+    ${renderDestinationCensusDemand(filters)}
     ${kpiGrid([
-      ["◌", summary.total, "pessoas servidas", `${summary.colaboradores} colaboradores · ${summary.pacientes} pacientes`],
+      ["◌", summary.total, "refeições no mapa", `${summary.colaboradores} colaboradores · ${summary.pacientes} pacientes`],
       ["▣", summary.marmitas, "marmitas a montar", "distribuição individual"],
       ["▤", summary.granel, "refeições em granel", "cubas para os destinos"],
-      ["◫", `${projectedKg.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kg`, "insumos previstos", "cálculo por per capita"]
+      ...(mainMeal ? [["◫", `${projectedKg.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} kg`, "insumos previstos", "cálculo por per capita"]] : [])
     ])}
     <section class="destination-planning-grid">
       ${panel("Público por refeição", "Quantidades locais e transportadas do mapa diário", `
@@ -3842,20 +3878,21 @@ function renderDestinos() {
           <article><span>Colaboradores externos</span><strong>${summary.colaboradoresExternos}</strong></article>
           <article><span>Pacientes locais</span><strong>${summary.pacientesLocal}</strong></article>
           <article><span>Pacientes externos</span><strong>${summary.pacientesExternos}</strong></article>
+          <article><span>Acompanhantes</span><strong>${summary.acompanhantes}</strong></article>
           <article><span>Extras</span><strong>${summary.extras}</strong></article>
         </div>
         <div class="diet-summary"><h3>Dietas planejadas</h3>${dietRows}</div>
       `)}
-      ${panel("Previsão por per capita", "Quantidade calculada com o público real deste mapa", table(
+      ${mainMeal ? panel("Previsão por per capita", "Usa os mesmos cardápios e regras de per capita de Produção", projection.length ? table(
         ["Componente", "Pessoas", "Per capita", "Previsão", "Origem"],
         projection.map((item) => `<tr><td>${escapeHtml(item.label)}</td><td>${item.people}</td><td>${item.factor.toLocaleString("pt-BR", { minimumFractionDigits: 3 })} kg</td><td><strong>${item.quantity.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg</strong></td><td>${chip(item.source)}</td></tr>`)
-      ))}
+      ) : emptyState("Previsão indisponível", "Vincule o cardápio da unidade para calcular os insumos.")) : ""}
     </section>
     <section class="destination-service-panel panel">
       <div class="panel-head"><div><h2>Atendimento por destino</h2><span>Uma linha para cada público, dieta e forma de distribuição</span></div></div>
       ${plans.length ? table(
         ["Destino", "Público", "Dieta", "Modalidade", "Pessoas", "Marmitas", "Granel", "Status", ""],
-        plans.map((item) => `<tr data-row-type="producao" data-row-id="${escapeHtml(item.id)}"><td>${escapeHtml(item.destino)}</td><td>${escapeHtml(item.publico)}</td><td>${escapeHtml(item.dieta || "Geral")}</td><td>${escapeHtml(item.modalidade)}</td><td><strong>${Number(item.quantidade) || 0}</strong></td><td>${Number(item.marmitas) || 0}</td><td>${Number(item.granel) || 0}</td><td>${chip(item.status || "Planejado")}</td><td><button class="icon-menu" type="button" data-edit-production-plan="${escapeHtml(item.id)}" aria-label="Editar atendimento">⋮</button></td></tr>`)
+        plans.map((item) => `<tr data-row-type="producao" data-row-id="${escapeHtml(item.id)}"><td>${escapeHtml(item.destino)}</td><td>${escapeHtml(item.publico)}</td><td>${escapeHtml(item.dieta || "Geral")}</td><td>${escapeHtml(item.modalidade)}</td><td><strong>${Number(item.quantidade) || 0}</strong></td><td>${Number(item.marmitas) || 0}</td><td>${Number(item.granel) || 0}</td><td>${chip(item.status || "Planejado")}</td><td>${item.origemDemanda ? escapeHtml(item.origemDemanda) : `<button class="icon-menu" type="button" data-edit-production-plan="${escapeHtml(item.id)}" aria-label="Editar atendimento">⋮</button>`}</td></tr>`)
       ) : '<div class="operational-empty"><strong>Nenhum atendimento neste mapa</strong><span>Adicione os públicos e destinos para calcular pessoas, marmitas, granel e insumos.</span><button class="primary-button" type="button" data-action="novo-atendimento">Adicionar atendimento</button></div>'}
     </section>
     <section class="dashboard-grid destination-registry-grid">
@@ -5644,10 +5681,17 @@ async function optionalFirebaseSnapshot(ref, label, warnings = null) {
   }
 }
 
+function activeMenuDemandDate() {
+  if (!["cardapios", "percapita", "produtos"].includes(currentPage) || isDemoMode() || !pageAllowed("cardapios")) return "";
+  const menu = currentPage === "cardapios" ? selectedMenu() : currentData.menus[0];
+  return dateIso(menu?.dataIso || menu?.data);
+}
+
 function stopRealtimeData() {
   realtimeGeneration++;
   stopRealtimeSubscription?.();
   stopRealtimeSubscription = null;
+  watchedMenuDemandDate = "";
   settleRealtimeLoad?.();
   settleRealtimeLoad = null;
   pendingRealtimeUpdate = null;
@@ -5702,7 +5746,10 @@ async function loadFirebaseData(userAuth) {
     closeEmployeeModal(); closeOperationalModal(); render(); return;
   }
   const censusDate = dashboardFilters.censo.data || dateIsoFromToday(0);
-  const accessSources = MenuGestorAccess.sources(db, empresaId, profile, censusDate);
+  const destinationDate = dashboardFilters.destinos?.data || censusDate;
+  const menuDate = activeMenuDemandDate();
+  watchedMenuDemandDate = menuDate;
+  const accessSources = MenuGestorAccess.sources(db, empresaId, profile, censusDate, destinationDate, menuDate);
   let initial = true;
   const loaded = new Promise(resolve => { settleRealtimeLoad = resolve; });
   const finish = () => { settleRealtimeLoad?.(); settleRealtimeLoad = null; };
@@ -5718,7 +5765,17 @@ async function loadFirebaseData(userAuth) {
         loadFirebaseData(userAuth).catch(error => showToast(error.message));
         return;
       }
-      const apply = () => applyRealtimeSnapshots(empresaId, MenuGestorAccess.assemble(accessSources, snapshots), warnings);
+      const loaded = target => {
+        const refs = accessSources.filter(source => source.target === target);
+        return refs.length > 0 && refs.every(source => snapshots[source.key] != null);
+      };
+      const dates = [[censusDate, "censusSnap"], [destinationDate, "destinationCensusSnap"], [menuDate, "menuCensusSnap"]]
+        .filter(([date, target]) => date && loaded(target)).map(([date]) => date);
+      const demandSources = {
+        dates, extras: loaded("mealRequestsSnap"), map: loaded("empresa/producaoMapas")
+      };
+      const apply = () => applyRealtimeSnapshots(empresaId,
+        MenuGestorAccess.assemble(accessSources, snapshots), warnings, demandSources);
       // Keep both the form and its in-memory draft until the user saves or navigates.
       if (!initial && realtimeEditing()) { pendingRealtimeUpdate = apply; updateRealtimeHeader(); return; }
       pendingRealtimeUpdate = null;
@@ -5749,8 +5806,8 @@ async function loadFirebaseData(userAuth) {
   return loaded;
 }
 
-function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
-  const {empresaSnap, costRecordsSnap, qualityAuditsSnap, mealRequestsSnap, censusSnap} = snapshots;
+function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings, demandSources) {
+  const {empresaSnap, costRecordsSnap, qualityAuditsSnap, mealRequestsSnap, censusSnap, destinationCensusSnap, menuCensusSnap} = snapshots;
   const usersSnap = empresaSnap.child("usuarios");
   const unitsSnap = empresaSnap.child("unidades");
   const cardapiosSnap = empresaSnap.child("cardapios");
@@ -5844,7 +5901,7 @@ function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
   const userAudit = parseCollection(userAuditSnap);
   const deletionRequests = parseCollection(deletionRequestsSnap);
   const mealRequests = parseCollection(mealRequestsSnap).map(normalizeMealRequest);
-  const censusRecords = parseCollection(censusSnap).map(normalizeCensusRecord);
+  const censusRecords = [censusSnap, destinationCensusSnap, menuCensusSnap].flatMap(parseCollection).map(normalizeCensusRecord);
   const operationalActivity = [
     ...[...parseNestedFirebaseRecords(stockActivitySnap, "data"), ...products.flatMap((item) => Object.values(item.movimentos))]
       .map((item) => ({ ...item, action: item.tipo || "ESTOQUE_ATUALIZADO", detail: item.motivo || `Movimentou ${item.ingredienteNome || "um item"}`, targetUid: item.uid || item.usuarioId || "", actorName: item.responsavel || "Funcionário", createdAt: item.timestamp || item.atualizadoEm || 0 })),
@@ -5858,6 +5915,7 @@ function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
     company: empresa.nome || empresa.empresaNome || "Empresa",
     sourceLabel: "Dados reais · atualização automática",
     accessWarnings,
+    demandSources,
     activationCode: empresa.codigoCadastro || empresa.codigoAtivacao || "",
     plan: empresa.plano || "Não informado",
     planValue: empresa.valorPlano || "0",
@@ -5905,24 +5963,25 @@ function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
   });
 }
 
-async function loadCensusDate(date) {
-  dashboardFilters.censo.data = date || dateIsoFromToday(0);
-  if (isDemoMode()) {
-    const target = dashboardFilters.censo.data;
-    try {
-      const result = await censusPanelRequest(`demo-published?data=${encodeURIComponent(target)}`);
-      if (!isDemoMode() || dashboardFilters.censo.data !== target) return;
-      currentData.censusRecords = [
-        ...currentData.censusRecords.filter((record) => !record.publicadoNoPiloto || record.data !== target),
-        ...result.records.map((record) => normalizeCensusRecord({ ...record, publicadoNoPiloto: true }))
-      ];
-    } catch {
-      // O painel de demonstração também pode ser usado sem o servidor do censo.
-    }
-    render();
-    return;
+async function loadDemoCensusDate(target, page) {
+  try {
+    const result = await censusPanelRequest(`demo-published?data=${encodeURIComponent(target)}`);
+    if (!isDemoMode() || dashboardFilters[page].data !== target) return;
+    currentData.censusRecords = [
+      ...currentData.censusRecords.filter((record) => !record.publicadoNoPiloto || record.data !== target),
+      ...result.records.map((record) => normalizeCensusRecord({ ...record, publicadoNoPiloto: true }))
+    ];
+  } catch {
+    // O painel de demonstração também pode ser usado sem o servidor do censo.
   }
-  // Rebind the date-scoped subscription; old callbacks cannot replace this date.
+  render();
+}
+
+async function loadCensusDate(date, page = "censo") {
+  const target = date || dateIsoFromToday(0);
+  dashboardFilters[page].data = target;
+  if (isDemoMode()) return loadDemoCensusDate(target, page);
+  // Rebind the date-scoped subscriptions; old callbacks cannot replace either date.
   await loadFirebaseData(firebase.auth().currentUser);
 }
 
@@ -6175,8 +6234,9 @@ function selectedOrder() {
   return currentData.orders.find((item, index) => isSelected("pedidos", item.pedido, index)) || currentData.orders[0];
 }
 
-function selectedMenu() {
-  return currentData.menus.find((item, index) => isSelected("cardapios", menuId(item, index), index)) || currentData.menus[0];
+function selectedMenu(menus = getFilteredMenus()) {
+  return menus.find((item, index) => isSelected("cardapios", menuId(item, index), index))
+    || menus[0] || currentData.menus[0];
 }
 
 function selectedRotation() {
@@ -6200,7 +6260,8 @@ function selectedPerCapita() {
 }
 
 function selectedProductionPlan() {
-  return currentData.productionPlans.find((item, index) => isSelected("producao", item.id, index)) || currentData.productionPlans[0];
+  const plans = productionDemandPlans(dashboardFilters.destinos.data);
+  return plans.find((item, index) => isSelected("producao", item.id, index)) || plans[0];
 }
 
 function selectedIntegration() {
@@ -6410,7 +6471,7 @@ function getPageRows() {
       principalAlerta: row.issue
     })),
     cardapios: currentData.menus,
-    producao: currentData.productionPlans,
+    producao: productionDemandPlans(dashboardFilters.destinos.data),
     produtos: currentData.products,
     pedidos: currentData.orders,
     entregas: currentData.deliveries,
@@ -6637,17 +6698,23 @@ function applyRotatingMenu(rotation = selectedRotation()) {
 function menuForProduction(plan) {
   if (!plan) return null;
   const unitId = plan.unidadeId || currentData.destinations.find(item => item.id === plan.destinoId)?.unidadeId;
-  return currentData.menus.find(menu => unitId && menu.unidadeId === unitId
-    && dateIso(menu.dataIso || menu.data) === dateIso(plan.dataIso || plan.data)
-    && normalizeTurno(menu.turno) === normalizeTurno(plan.refeicao)) || null;
+  if (!unitId) return null;
+  const candidates = (currentData.menus || []).filter(menu =>
+    dateIso(menu.dataIso || menu.data) === dateIso(plan.dataIso || plan.data)
+    && OperationalPlanning.mealKey(menu.turno) === OperationalPlanning.mealKey(plan.refeicao)
+    && !["cancelado", "cancelada"].includes(OperationalPlanning.normalize(menu.status)));
+  const specific = candidates.find(menu => menu.unidadeId === unitId);
+  const shared = candidates.find(menu => !menu.unidadeId || menu.unidadeId === "todas");
+  return specific || (shared ? { ...shared, unidadeId: unitId,
+    unidadeNome: plan.unidadeNome || currentData.units?.find(unit => unit.id === unitId)?.nome || unitId } : null);
 }
 
-function estimateProduction(menu) {
+function estimateProduction(menu, sourcePlans) {
   const normalizedDate = dateIso(menu?.dataIso || menu?.data);
-  const warnings = [];
-  const plans = currentData.productionPlans.filter((plan) => {
+  const warnings = demandSourceWarnings(normalizedDate);
+  const plans = (sourcePlans ?? productionDemandPlans(normalizedDate)).filter((plan) => {
     const sameDate = Boolean(normalizedDate) && dateIso(plan.dataIso || plan.data) === normalizedDate;
-    const sameMeal = !menu?.turno || normalizeTurno(plan.refeicao) === normalizeTurno(menu.turno);
+    const sameMeal = !menu?.turno || OperationalPlanning.mealKey(plan.refeicao) === OperationalPlanning.mealKey(menu.turno);
     const destination = currentData.destinations.find(item => item.id === plan.destinoId);
     const sameUnit = menu?.unidadeId && (plan.unidadeId || destination?.unidadeId) === menu.unidadeId;
     return sameDate && sameMeal && sameUnit && !["cancelado", "cancelada"].includes(String(plan.status || "").toLowerCase());
@@ -6655,10 +6722,9 @@ function estimateProduction(menu) {
   const planTotal = plans.reduce((sum, plan) => sum + (Number(plan.quantidade) || 0), 0);
   const demoFallback = isDemoMode() ? 120 : 0;
   const fallbackTotal = planTotal || demoFallback;
-  const collaborators = plans.length
-    ? plans.filter((plan) => !String(plan.publico || "").toLowerCase().includes("paciente")).reduce((sum, plan) => sum + (Number(plan.quantidade) || 0), 0)
-    : demoFallback;
-  const patients = plans.filter((plan) => String(plan.publico || "").toLowerCase().includes("paciente")).reduce((sum, plan) => sum + (Number(plan.quantidade) || 0), 0);
+  const totals = destinationAudienceSummary(plans);
+  const collaborators = plans.length ? totals.colaboradores + totals.outros : demoFallback;
+  const patients = totals.pacientes + totals.acompanhantes + totals.extras - totals.outros;
   const activeRules = currentData.perCapitas.filter((item) => item.ativo !== false && (!item.unidadeId || item.unidadeId === menu?.unidadeId));
   const ruleValue = (component, kind, audience, fallback) => {
     if (!component) return 0;
@@ -6675,11 +6741,11 @@ function estimateProduction(menu) {
     if (!(configured > 0) && !isDemoMode()) warnings.push(`Sem per capita para ${component} / ${audience}`);
     return configured > 0 ? configured : (isDemoMode() ? fallback : 0);
   };
-  const proteinCollaborator = collaborators * ruleValue(menu?.prato, "proteina", "colaborador", 0.15);
-  const proteinPatient = patients * ruleValue(menu?.proteinaPaciente, "proteina", "paciente", 0.15);
-  const sideCollaborator = collaborators * ruleValue(menu?.guarnicao, "guarnicao", "colaborador", 0.10);
-  const sidePatient = patients * ruleValue(menu?.guarnicaoPaciente, "guarnicao", "paciente", 0.10);
-  const salad = fallbackTotal * ruleValue(menu?.salada, "salada", "todos", 0.08);
+  const proteinCollaborator = collaborators ? collaborators * ruleValue(menu?.prato, "proteina", "colaborador", 0.15) : 0;
+  const proteinPatient = patients ? patients * ruleValue(menu?.proteinaPaciente, "proteina", "paciente", 0.15) : 0;
+  const sideCollaborator = collaborators ? collaborators * ruleValue(menu?.guarnicao, "guarnicao", "colaborador", 0.10) : 0;
+  const sidePatient = patients ? patients * ruleValue(menu?.guarnicaoPaciente, "guarnicao", "paciente", 0.10) : 0;
+  const salad = fallbackTotal ? fallbackTotal * ruleValue(menu?.salada, "salada", "todos", 0.08) : 0;
   return {
     total: fallbackTotal,
     colaboradores: collaborators,
@@ -6694,7 +6760,7 @@ function estimateProduction(menu) {
     sobremesa: fallbackTotal,
     arroz: String(menu?.guarnicao || "").toLowerCase().includes("arroz") ? sideCollaborator + sidePatient : 0,
     feijao: String(menu?.guarnicao || "").toLowerCase().includes("feij") ? sideCollaborator + sidePatient : 0,
-    origem: plans.length ? `${plans.length} atendimento(s) do mapa de produção` : (isDemoMode() ? "base demonstrativa de 120 refeições" : "nenhum mapa de produção cadastrado"),
+    origem: plans.length ? `${plans.length} atendimento(s) da demanda consolidada` : (isDemoMode() ? "base demonstrativa de 120 refeições" : "nenhum mapa de produção cadastrado"),
     warnings,
     resumo: (fallbackTotal > 0 ? `Previsão de ${fallbackTotal} refeições para ${menu?.unidadeNome || "a unidade"}` : "Cadastre público, data, refeição e unidade no mapa de produção") + (warnings.length ? ` • Cálculo incompleto: ${warnings.join("; ")}` : "")
   };
@@ -6730,27 +6796,40 @@ function menuDemandComponents(menu, estimate = estimateProduction(menu)) {
   return OperationalPlanning.recipeDemands(components, currentData.technicalSheets, menu?.unidadeId);
 }
 
-function menuSupplyAnalysis(menu, estimate = estimateProduction(menu)) {
+function menuSupplyAnalysis(menu) {
   if (!menu) return [];
   const date = dateIso(menu.dataIso || menu.data);
+  const sourcePlans = productionDemandPlans(date);
   const dayMenus = [menu, ...currentData.menus.filter(other => other.id !== menu.id && other.unidadeId === menu.unidadeId
     && dateIso(other.dataIso || other.data) === date && !["cancelado", "cancelada"].includes(String(other.status || "").toLowerCase()))];
+  const absent = new Map(sourcePlans.filter(plan => plan.unidadeId === menu.unidadeId && Number(plan.quantidade) > 0)
+    .map(plan => [OperationalPlanning.mealKey(plan.refeicao), plan]));
+  for (const dayMenu of dayMenus) absent.delete(OperationalPlanning.mealKey(dayMenu.turno));
+  for (const [meal, plan] of absent) {
+    const extraMenu = menuForProduction(plan);
+    if (extraMenu) {
+      dayMenus.push(extraMenu);
+      absent.delete(meal);
+    }
+  }
   const meals = new Set();
   const components = [];
   let incomplete = false;
   for (const dayMenu of dayMenus) {
-    const meal = normalizeTurno(dayMenu.turno);
+    const meal = OperationalPlanning.mealKey(dayMenu.turno);
     if (meals.has(meal)) { incomplete = true; continue; }
     meals.add(meal);
-    const forecast = dayMenu === menu ? estimate : estimateProduction(dayMenu);
-    if (forecast.warnings?.length) incomplete = true;
+    const forecast = estimateProduction(dayMenu, sourcePlans);
+    if (forecast.warnings?.length || (forecast.pacientes > 0 && !dayMenu.proteinaPaciente)
+        || (forecast.colaboradores > 0 && !dayMenu.prato)) incomplete = true;
     components.push(...menuDemandComponents(dayMenu, forecast));
   }
+  if (absent.has("almoco") || absent.has("jantar")) incomplete = true;
   const result = OperationalPlanning.supply(components, currentData.products, currentData.deliveries,
     menu.unidadeId, date, dateIsoFromToday(0));
   if (incomplete) result.push({label: "Revisão do dia", name: "Planejamento incompleto", needed: 0, unit: "", stock: 0,
     incoming: 0, buy: null, status: "Revisar dados", confidence: "Baixa",
-    explanation: "Há cardápios duplicados no mesmo turno ou regras de per capita ausentes. Revise antes de gerar compra."});
+    explanation: "Confira as fontes da demanda, os cardápios do almoço e jantar e as regras de per capita antes de gerar compra."});
   return result;
 }
 
@@ -7383,9 +7462,11 @@ async function markInvoiceLaunched() {
 async function generatePurchaseOrder() {
   const menu = currentPage === "producao" ? menuForProduction(selectedProductionPlan()) : selectedMenu();
   if (!menu?.unidadeId) { showToast("Selecione um cardápio com data e unidade para calcular compras."); return; }
-  const estimate = estimateProduction(menu);
-  const supply = menuSupplyAnalysis(menu, estimate);
-  if (!supply.length || estimate.warnings?.length || supply.some(item => item.buy == null || !item.product || item.confidence === "Baixa")) {
+  const date = dateIso(menu.dataIso || menu.data);
+  const sourceWarning = demandSourceWarnings(date)[0];
+  if (sourceWarning) { showToast(sourceWarning); return; }
+  const supply = menuSupplyAnalysis(menu);
+  if (!supply.length || supply.some(item => item.buy == null || !item.product || item.confidence === "Baixa")) {
     currentPage = "cardapios"; selectedRows.cardapios = menu.id; window.location.hash = currentPage; render();
     showToast("Revise os vínculos, per capita, saldos e validades em Necessidade e abastecimento antes de gerar compra."); return;
   }
@@ -7402,7 +7483,7 @@ async function generatePurchaseOrder() {
     unidade: menu.unidadeNome || menu.unidadeId, unidadeNome: menu.unidadeNome || menu.unidadeId,
     fornecedor: "Revisar fornecedores", itens: needed.length, valor: "R$ 0,00",
     entrega: formatDatePt(dateIso(menu.dataIso || menu.data)), status: "Pendente",
-    origem: "Demanda menos estoque utilizável e entregas confirmadas; requer revisão",
+    origem: "Demanda consolidada dos cardápios do dia menos estoque utilizável e entregas confirmadas. Requer revisão.",
     produtos: needed.map(item => ({ id: item.product.id, nome: item.name, quantidade: item.buy,
       unidade: item.unit, sugestao: item.explanation, confianca: item.confidence })),
     atualizadoEm: Date.now()
@@ -7451,7 +7532,7 @@ async function editCurrentRecord() {
 
   if (currentPage === "producao") {
     const plan = selectedProductionPlan();
-    if (plan) openProductionPlanModal(plan);
+    if (plan && !plan.origemDemanda) openProductionPlanModal(plan);
     return;
   }
 
@@ -7722,6 +7803,8 @@ async function saveProductionPlanForm(form) {
     refeicao: String(data.get("refeicao") || "Almoço"),
     destinoId: destination.id,
     destino: destination.nome,
+    setorDemanda: String(data.get("setorDemanda") || "").trim(),
+    adicionalAoCenso: data.get("adicionalAoCenso") === "on",
     publico: String(data.get("publico") || "Colaborador local"),
     modalidade: String(data.get("modalidade") || destination.tipo || "Transporte"),
     dieta: String(data.get("dieta") || "Geral"),
@@ -7732,16 +7815,18 @@ async function saveProductionPlanForm(form) {
     status: String(data.get("status") || "Planejado"),
     atualizadoEm: Date.now()
   };
-  if (existing) Object.assign(existing, plan);
-  else currentData.productionPlans.unshift(plan);
   if (!isDemoMode()) {
     await firebase.database().ref(`empresas/${currentEmpresaId}/producaoMapas/${plan.id}`).set(plan);
   }
+  const saved = currentData.productionPlans.find((item) => item.id === plan.id);
+  if (saved) Object.assign(saved, plan);
+  else currentData.productionPlans.unshift(plan);
   selectedRows.producao = plan.id;
-  dashboardFilters.destinos.data = dataIso;
+  const dateChanged = dashboardFilters.destinos.data !== dataIso;
   dashboardFilters.destinos.refeicao = plan.refeicao;
   closeOperationalModal();
-  render();
+  if (dateChanged) await loadCensusDate(dataIso, "destinos");
+  else render();
   showToast(existing ? "Atendimento atualizado e per capita recalculado." : "Atendimento adicionado ao mapa diário.");
 }
 
@@ -7937,6 +8022,17 @@ async function handleAction(action, actionButton) {
     return userAuth ? loadFirebaseData(userAuth) : showToast("Faça login novamente para carregar os dados.");
   }
   if (action === "atualizar-censo") return refreshCensusDate(dashboardFilters.censo.data);
+  if (action === "ver-demanda-censo" && pageAllowed("censo") && pageAllowed("destinos")) {
+    const { data, refeicao } = dashboardFilters.censo;
+    const needsReload = dashboardFilters.destinos.data !== data;
+    dashboardFilters.destinos.data = data;
+    if (refeicao !== "todas") dashboardFilters.destinos.refeicao = refeicao;
+    currentPage = "destinos";
+    window.location.hash = currentPage;
+    render();
+    if (needsReload && !isDemoMode()) await loadCensusDate(data, "destinos");
+    return;
+  }
   if (action === "abrir-extra-censo") {
     const item = censusMealExtras().find((record) => record.id === actionButton?.dataset.id);
     if (!item) return;
@@ -8617,8 +8713,8 @@ document.addEventListener("change", (event) => {
   const key = field.dataset.filterKey;
   dashboardFilters[page] = dashboardFilters[page] || {};
   dashboardFilters[page][key] = field.value;
-  if (page === "censo" && key === "data") {
-    loadCensusDate(field.value).catch((error) => showToast(error?.message || "Não foi possível carregar o censo."));
+  if (["censo", "destinos"].includes(page) && key === "data") {
+    loadCensusDate(field.value, page).catch((error) => showToast(error?.message || "Não foi possível carregar o censo."));
     return;
   }
   if (page === "relatorios" && key === "tipo") dashboardFilters.relatorios.status = "todos";
@@ -8630,7 +8726,10 @@ window.addEventListener("hashchange", () => {
   if (document.querySelector("[data-stock-drawer-panel]")) closeOperationalModal();
   currentPage = window.location.hash.replace("#", "") || "dashboard";
   render();
-  if (isDemoMode() && currentPage === "censo") void loadCensusDate(dashboardFilters.censo.data);
+  if (isDemoMode() && ["censo", "destinos", "producao"].includes(currentPage)) {
+    const page = currentPage === "censo" ? "censo" : "destinos";
+    void loadCensusDate(dashboardFilters[page].data, page);
+  }
   window.scrollTo({ top: 0, behavior: "auto" });
 });
 
@@ -8674,7 +8773,10 @@ initFirebase()
         currentData = { ...buildDemoData(), sourceLabel: "Demonstração solicitada" };
         currentEmpresaId = "demo_empresa";
         render();
-        if (currentPage === "censo") void loadCensusDate(dashboardFilters.censo.data);
+        if (["censo", "destinos", "producao"].includes(currentPage)) {
+          const page = currentPage === "censo" ? "censo" : "destinos";
+          void loadCensusDate(dashboardFilters[page].data, page);
+        }
         return;
       }
       if (!userAuth) {

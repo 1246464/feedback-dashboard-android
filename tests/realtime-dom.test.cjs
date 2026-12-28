@@ -140,6 +140,70 @@ test('gestor cadastra setor de solicitações e o usuário comum pode seguir o s
   } finally { h.dom.window.close(); }
 });
 
+test('Destinos atualiza a demanda de outra data e conserva o total servido após a saída', async () => {
+  const h = await open();
+  try {
+    const { window } = h.dom;
+    await window.eval(`(async () => {
+      const data = "2026-12-16";
+      const record = { data, unidadeId: "matriz", unidadeNome: "Matriz", setorId: "maternidade",
+        setorNome: "Maternidade", refeicao: "Almoço", dieta: "Pastosa", nomeExibicao: "Nome fictício reservado" };
+      window.fixtureCensus(data, {
+        servido: { ...record, id: "servido", status: "SERVIDO" },
+        pendente: { ...record, id: "pendente", status: "PENDENTE" },
+        dados: { ...record, id: "dados", status: "DADOS_PENDENTES" },
+        jantar: { ...record, id: "jantar", refeicao: "Jantar", status: "PENDENTE" },
+        suspenso: { ...record, id: "suspenso", status: "SUSPENSO" }
+      });
+      currentPage = "destinos";
+      await loadCensusDate(data, "destinos");
+    })()`);
+    const section = () => h.document.querySelector('[aria-label="Demanda do censo"]');
+    const rows = () => [...section().querySelectorAll('tbody tr')].map(row => [...row.cells].map(td => td.textContent.trim()));
+    assert.deepEqual(rows(), [['Matriz', 'Maternidade', 'Pastosa', '1', '1', '1']]);
+    assert.doesNotMatch(section().textContent, /Nome fictício reservado/);
+    const records = JSON.parse(window.eval('JSON.stringify(currentData.censusRecords)'));
+    const current = Object.fromEntries(records.map((record) => [record.id, record]));
+    current.pendente.status = 'SAIU_CENSO';
+    window.fixtureCensus('2026-12-16', current);
+    for (let attempt = 0; attempt < 20 && rows()[0]?.[3] !== '0'; attempt++) await pause();
+    assert.deepEqual(rows(), [['Matriz', 'Maternidade', 'Pastosa', '0', '1', '1']]);
+    assert.ok(window.fixtureListenerPaths().includes('censosAlimentaresEmpresas/teste/2026-12-16'));
+    assert.deepEqual(h.errors, []);
+  } finally { h.dom.window.close(); }
+});
+
+test('Produção e Destinos somam só a parte automática que falta no mapa', async () => {
+  const h = await open();
+  try {
+    const { window } = h.dom;
+    window.eval(`
+      currentEmpresaId = "demo_empresa";
+      currentData = buildDemoData();
+      const dia = "2026-12-18";
+      const record = { data: dia, unidadeId: "matriz", setorNome: "Maternidade",
+        refeicao: "Almoço", dieta: "Geral", status: "PENDENTE" };
+      currentData.productionPlans = [{ id: "manual", dataIso: dia, unidadeId: "matriz", destino: "Maternidade",
+        refeicao: "Almoço", dieta: "Geral", publico: "Paciente local", quantidade: 1, marmitas: 1 }];
+      currentData.censusRecords = [{ ...record, id: "pessoa_a" }, { ...record, id: "pessoa_b" }];
+      currentData.mealRequests = [{ ...record, id: "extra_a", dataServico: dia, status: "APROVADA", quantidadeRefeicoes: 2 }];
+      dashboardFilters.destinos = { data: dia, refeicao: "Almoço" };
+      currentPage = "destinos";
+      render();
+    `);
+    const root = h.document.querySelector('#dashboardRoot');
+    const destinationMap = root.querySelector('button[data-edit-production-plan="manual"]').closest('tbody');
+    assert.equal(destinationMap.rows.length, 3);
+    assert.deepEqual([...destinationMap.rows].map(row => Number(row.cells[4].textContent.trim())), [1, 1, 2]);
+    assert.equal(destinationMap.querySelectorAll('[data-edit-production-plan]').length, 1);
+    window.eval('currentPage = "producao"; render()');
+    const rows = [...root.querySelectorAll('tbody tr[data-row-type="producao"]')];
+    assert.deepEqual(rows.map(row => Number(row.cells[6].textContent.trim())), [1, 1, 2]);
+    assert.match(root.textContent, /refeições planejadas/);
+    assert.deepEqual(h.errors, []);
+  } finally { h.dom.window.close(); }
+});
+
 test('piloto do censo mantém a dieta de cada entrega e separa paciente de acompanhante', async () => {
   const h = await open();
   try {
@@ -223,4 +287,36 @@ test('censo separa extras pendentes da fila e abre o pedido para aprovação', a
   } finally {
     h.dom.window.close();
   }
+});
+
+test('Cardápios acompanha a demanda da data selecionada sem alterar o filtro de Destinos', async () => {
+  const h = await open();
+  try {
+    const { window } = h.dom;
+    const dates = ['2026-12-20', '2026-12-21'];
+    const menus = Object.fromEntries(dates.map(date => [date, {tarde: {
+      pratoPrincipal: 'Arroz teste', proteinaPaciente: 'Frango', unidadeId: 'matriz', status: 'Aprovado'
+    }}]));
+    window.fixtureMenus(menus);
+    dates.forEach((date, i) => window.fixtureCensus(date, Object.fromEntries(
+      Array.from({length: i + 2}, (_, n) => [`pessoa_${n}`, {
+        id: `pessoa_${n}`, data: date, unidadeId: 'matriz', setorNome: 'Maternidade',
+        refeicao: 'Almoço', dieta: 'Geral', status: 'PENDENTE'
+      }])
+    )));
+    window.eval('currentPage = "cardapios"; dashboardFilters.destinos.data = "2026-12-19"; render()');
+    for (let i = 0; i < dates.length; i++) {
+      const date = dates[i];
+      window.eval(`selectedRows.cardapios = "${date}_tarde"; render()`);
+      for (let attempt = 0; attempt < 20; attempt++) {
+        if (window.eval(`currentData.demandSources.dates.includes("${date}")`)) break;
+        await pause();
+      }
+      assert.equal(window.eval('estimateProduction(selectedMenu()).total'), i + 2);
+      assert.ok(window.fixtureListenerPaths().includes(`censosAlimentaresEmpresas/teste/${date}`));
+      assert.equal(window.eval('dashboardFilters.destinos.data'), '2026-12-19');
+    }
+    assert.ok(!window.fixtureListenerPaths().includes(`censosAlimentaresEmpresas/teste/${dates[0]}`));
+    assert.deepEqual(h.errors, []);
+  } finally { h.dom.window.close(); }
 });
