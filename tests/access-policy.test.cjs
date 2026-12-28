@@ -41,3 +41,19 @@ test('cardápios do painel reúnem publicações das unidades autorizadas sem in
   assert.equal(assembled.child('u2/2026-10-22/tarde/pratoPrincipal').val(), 'u2');
   assert.equal(assembled.child('u3').exists(), false);
 });
+
+test('Destinos só recebe a segunda data quando o perfil tem as permissões necessárias', () => {
+  const db = { ref: path => ({ path, orderByChild(field) {
+    return { path, field, equalTo: value => ({ path, field, value }) };
+  } }) };
+  const date = '2026-12-16';
+  const other = '2026-12-17';
+  const p = profile({ permissoes: { censoAlimentarAtender: true, producao: true } });
+  const destinationSource = policy.sources(db, 'a', p, date, other).find(source => source.target === 'destinationCensusSnap');
+  assert.deepEqual(destinationSource.ref, {
+    path: 'censosAlimentaresEmpresas/a/2026-12-17', field: 'unidadeId', value: 'u1'
+  });
+  assert.ok(!policy.sources(db, 'a', p, date, date).some(source => source.target === 'destinationCensusSnap'));
+  assert.ok(!policy.sources(db, 'a', profile({ permissoes: { producao: true } }), date, other)
+    .some(source => source.ref.path.startsWith('censosAlimentaresEmpresas/')));
+});

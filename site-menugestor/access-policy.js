@@ -51,7 +51,7 @@
       child: path => snapshot(String(path).split('/').reduce((v, k) => v?.[k], value), String(path).split('/').pop()),
       forEach: fn => { for (const [k, v] of Object.entries(value || {})) if (fn(snapshot(v, k)) === true) return true; return false; }};
   }
-  function sources(db, companyId, p, censusDate) {
+  function sources(db, companyId, p, censusDate, destinationDate = censusDate) {
     const result = [], base = `empresas/${companyId}`;
     const add = (path, target, scope = false) => {
       const ids = scope && !manager(p) ? units(p) : [null];
@@ -84,7 +84,12 @@
     if (manager(p) && allowed(p,'financeiro')) add(`dadosFinanceirosEmpresas/${companyId}/apuracoesCusto`, 'costRecordsSnap');
     if (manager(p) && allowed(p,'qualidade')) add(`dadosQualidadeEmpresas/${companyId}/auditorias`, 'qualityAuditsSnap');
     if (['solicitacoesRefeicaoCriar','solicitacoesRefeicaoAprovar','solicitacoesRefeicaoAtender','solicitacoesRefeicaoGerenciar'].some(k=>allowed(p,k))) add(`solicitacoesRefeicaoEmpresas/${companyId}`, 'mealRequestsSnap', true);
-    if (allowed(p,'censoAlimentarGerenciar') || allowed(p,'censoAlimentarAtender')) add(`censosAlimentaresEmpresas/${companyId}/${censusDate}`, 'censusSnap', true);
+    if (allowed(p,'censoAlimentarGerenciar') || allowed(p,'censoAlimentarAtender')) {
+      add(`censosAlimentaresEmpresas/${companyId}/${censusDate}`, 'censusSnap', true);
+      if (destinationDate !== censusDate && allowed(p,'producao')) {
+        add(`censosAlimentaresEmpresas/${companyId}/${destinationDate}`, 'destinationCensusSnap', true);
+      }
+    }
     return result;
   }
   function assemble(definitions, values) {

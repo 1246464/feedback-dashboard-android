@@ -3787,7 +3787,7 @@ function renderCensus() {
     .reduce((total, item) => total + (Number(item.quantidadeRefeicoes) || 1), 0);
   const lastSync = Math.max(0, ...allForDate.map((item) => Number(item.sincronizadoEm || 0)));
   return `
-    ${pageHead("censo", (canConfigureCensus() ? '<button class="primary-button" type="button" data-action="mapear-censo">Mapear planilha</button>' : "") + '<button class="secondary-button" type="button" data-action="configurar-censo"><i data-lucide="settings"></i>Integração</button><button class="primary-button" type="button" data-action="atualizar-censo"><i data-lucide="refresh-cw"></i>Atualizar dados</button>')}
+    ${pageHead("censo", (canConfigureCensus() ? '<button class="primary-button" type="button" data-action="mapear-censo">Mapear planilha</button>' : "") + '<button class="secondary-button" type="button" data-action="configurar-censo"><i data-lucide="settings"></i>Integração</button><button class="primary-button" type="button" data-action="atualizar-censo"><i data-lucide="refresh-cw"></i>Atualizar dados</button>' + (pageAllowed("destinos") ? '<button class="secondary-button" type="button" data-action="ver-demanda-censo">Ver demanda em Destinos</button>' : ""))}
     <section class="census-sync-bar"><div><i data-lucide="sheet"></i><span><strong>Censo publicado</strong><small>${lastSync ? `Última leitura ${escapeHtml(mealRequestTimestamp(lastSync))}` : "Aguardando a primeira sincronização"}</small></span></div><span>${allForDate.length} registros no dia</span></section>
     <section class="filter-panel census-filter-panel">
       <label>Data<input type="date" value="${escapeHtml(dashboardFilters.censo.data)}" data-filter-page="censo" data-filter-key="data"></label>
@@ -3812,10 +3812,49 @@ function renderCensus() {
     ${renderCensusExtras(extras)}`;
 }
 
+function censusDemandByDestination(records, { data, refeicao }) {
+  const counts = new Map();
+  const columns = { PENDENTE: "pendentes", DADOS_PENDENTES: "dadosPendentes", SERVIDO: "servidas" };
+  for (const item of records) {
+    if (item.data !== data || normalizeTurno(item.refeicao) !== normalizeTurno(refeicao)
+        || !Object.hasOwn(columns, item.status)) continue;
+    const dieta = item.status === "DADOS_PENDENTES" && (!item.dieta || item.dieta === "Dieta pendente" || (Array.isArray(item.dadosFaltantes) && item.dadosFaltantes.includes("dieta")))
+      ? "Dieta a confirmar" : item.dieta || "Dieta a confirmar";
+    const key = JSON.stringify([item.unidadeId || item.unidadeNome, item.setorId || item.setorNome, dieta]);
+    if (!counts.has(key)) {
+      counts.set(key, {
+        unidade: item.unidadeNome || "Unidade",
+        setor: item.setorNome || "Setor não informado",
+        dieta,
+        pendentes: 0,
+        dadosPendentes: 0,
+        servidas: 0
+      });
+    }
+    counts.get(key)[columns[item.status]]++;
+  }
+  return [...counts.values()].sort((a, b) => a.unidade.localeCompare(b.unidade, "pt-BR")
+    || a.setor.localeCompare(b.setor, "pt-BR") || a.dieta.localeCompare(b.dieta, "pt-BR"));
+}
+
+function renderDestinationCensusDemand(filters) {
+  if (!pageAllowed("censo")) return "";
+  const demand = censusDemandByDestination(currentData.censusRecords || [], filters);
+  return `<section class="panel destination-service-panel" aria-label="Demanda do censo">
+    <div class="panel-head"><div><h2>Demanda do censo</h2><span>Pacientes e acompanhantes por unidade, setor e dieta</span></div></div>
+    ${demand.length ? table(["Unidade", "Setor", "Dieta", "A servir", "Dados pendentes", "Servidas"],
+      demand.map((item) => `<tr><td>${escapeHtml(item.unidade)}</td><td>${escapeHtml(item.setor)}</td>
+        <td>${escapeHtml(item.dieta)}</td><td><strong>${item.pendentes}</strong></td>
+        <td>${item.dadosPendentes}</td><td>${item.servidas}</td></tr>`))
+      : '<div class="operational-empty"><strong>Nenhuma demanda do censo para esta data e refeição.</strong></div>'}
+  </section>`;
+}
+
 function renderDestinos() {
   const selected = currentData.destinations.find((item, index) => isSelected("destinos", item.id, index)) || currentData.destinations[0];
   const filters = dashboardFilters.destinos;
-  const plans = destinationPlansForSelection();
+  const manualMeal = ["Almoço", "Jantar"].includes(filters.refeicao);
+  const plans = manualMeal ? destinationPlansForSelection() : [];
   const summary = destinationAudienceSummary(plans);
   const projection = destinationPerCapitaProjection(summary, plans);
   const projectedKg = projection.reduce((total, item) => total + item.quantity, 0);
@@ -3823,12 +3862,14 @@ function renderDestinos() {
     .map((diet) => `<div><span>${diet}</span><strong>${summary.dietas[diet] || 0}</strong></div>`).join("");
   const dateLabel = filters.data ? formatDatePt(filters.data) : "Todas as datas";
   return `
-    ${pageHead("destinos", '<button class="secondary-button" type="button" data-action="novo-destino">Novo destino</button><button class="primary-button" type="button" data-action="novo-atendimento">Novo atendimento</button>')}
+    ${pageHead("destinos", '<button class="secondary-button" type="button" data-action="novo-destino">Novo destino</button>' + (manualMeal ? '<button class="primary-button" type="button" data-action="novo-atendimento">Novo atendimento</button>' : ""))}
     <section class="filter-panel destination-filter-panel">
       <label>Data<input type="date" value="${escapeHtml(filters.data)}" data-filter-page="destinos" data-filter-key="data"></label>
-      <label>Refeição<select data-filter-page="destinos" data-filter-key="refeicao"><option value="Almoço" ${filters.refeicao === "Almoço" ? "selected" : ""}>Almoço</option><option value="Jantar" ${filters.refeicao === "Jantar" ? "selected" : ""}>Jantar</option></select></label>
+      <label>Refeição<select data-filter-page="destinos" data-filter-key="refeicao">${["Café da manhã", "Almoço", "Lanche", "Jantar", "Ceia"].map((meal) => `<option value="${meal}" ${filters.refeicao === meal ? "selected" : ""}>${meal}</option>`).join("")}</select></label>
       <div class="destination-filter-summary"><span>Mapa selecionado</span><strong>${escapeHtml(dateLabel)} · ${escapeHtml(filters.refeicao)}</strong></div>
     </section>
+    ${renderDestinationCensusDemand(filters)}
+    ${manualMeal ? `
     ${kpiGrid([
       ["◌", summary.total, "pessoas servidas", `${summary.colaboradores} colaboradores · ${summary.pacientes} pacientes`],
       ["▣", summary.marmitas, "marmitas a montar", "distribuição individual"],
@@ -3858,6 +3899,7 @@ function renderDestinos() {
         plans.map((item) => `<tr data-row-type="producao" data-row-id="${escapeHtml(item.id)}"><td>${escapeHtml(item.destino)}</td><td>${escapeHtml(item.publico)}</td><td>${escapeHtml(item.dieta || "Geral")}</td><td>${escapeHtml(item.modalidade)}</td><td><strong>${Number(item.quantidade) || 0}</strong></td><td>${Number(item.marmitas) || 0}</td><td>${Number(item.granel) || 0}</td><td>${chip(item.status || "Planejado")}</td><td><button class="icon-menu" type="button" data-edit-production-plan="${escapeHtml(item.id)}" aria-label="Editar atendimento">⋮</button></td></tr>`)
       ) : '<div class="operational-empty"><strong>Nenhum atendimento neste mapa</strong><span>Adicione os públicos e destinos para calcular pessoas, marmitas, granel e insumos.</span><button class="primary-button" type="button" data-action="novo-atendimento">Adicionar atendimento</button></div>'}
     </section>
+` : ""}
     <section class="dashboard-grid destination-registry-grid">
       <div class="stack">
         ${panel("Cadastro de destinos", "Ative, desative e ajuste destinos sem depender de uma lista fixa", table(
@@ -5702,7 +5744,8 @@ async function loadFirebaseData(userAuth) {
     closeEmployeeModal(); closeOperationalModal(); render(); return;
   }
   const censusDate = dashboardFilters.censo.data || dateIsoFromToday(0);
-  const accessSources = MenuGestorAccess.sources(db, empresaId, profile, censusDate);
+  const destinationDate = dashboardFilters.destinos?.data || censusDate;
+  const accessSources = MenuGestorAccess.sources(db, empresaId, profile, censusDate, destinationDate);
   let initial = true;
   const loaded = new Promise(resolve => { settleRealtimeLoad = resolve; });
   const finish = () => { settleRealtimeLoad?.(); settleRealtimeLoad = null; };
@@ -5750,7 +5793,7 @@ async function loadFirebaseData(userAuth) {
 }
 
 function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
-  const {empresaSnap, costRecordsSnap, qualityAuditsSnap, mealRequestsSnap, censusSnap} = snapshots;
+  const {empresaSnap, costRecordsSnap, qualityAuditsSnap, mealRequestsSnap, censusSnap, destinationCensusSnap} = snapshots;
   const usersSnap = empresaSnap.child("usuarios");
   const unitsSnap = empresaSnap.child("unidades");
   const cardapiosSnap = empresaSnap.child("cardapios");
@@ -5844,7 +5887,7 @@ function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
   const userAudit = parseCollection(userAuditSnap);
   const deletionRequests = parseCollection(deletionRequestsSnap);
   const mealRequests = parseCollection(mealRequestsSnap).map(normalizeMealRequest);
-  const censusRecords = parseCollection(censusSnap).map(normalizeCensusRecord);
+  const censusRecords = [...parseCollection(censusSnap), ...parseCollection(destinationCensusSnap)].map(normalizeCensusRecord);
   const operationalActivity = [
     ...[...parseNestedFirebaseRecords(stockActivitySnap, "data"), ...products.flatMap((item) => Object.values(item.movimentos))]
       .map((item) => ({ ...item, action: item.tipo || "ESTOQUE_ATUALIZADO", detail: item.motivo || `Movimentou ${item.ingredienteNome || "um item"}`, targetUid: item.uid || item.usuarioId || "", actorName: item.responsavel || "Funcionário", createdAt: item.timestamp || item.atualizadoEm || 0 })),
@@ -5905,24 +5948,25 @@ function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
   });
 }
 
-async function loadCensusDate(date) {
-  dashboardFilters.censo.data = date || dateIsoFromToday(0);
-  if (isDemoMode()) {
-    const target = dashboardFilters.censo.data;
-    try {
-      const result = await censusPanelRequest(`demo-published?data=${encodeURIComponent(target)}`);
-      if (!isDemoMode() || dashboardFilters.censo.data !== target) return;
-      currentData.censusRecords = [
-        ...currentData.censusRecords.filter((record) => !record.publicadoNoPiloto || record.data !== target),
-        ...result.records.map((record) => normalizeCensusRecord({ ...record, publicadoNoPiloto: true }))
-      ];
-    } catch {
-      // O painel de demonstração também pode ser usado sem o servidor do censo.
-    }
-    render();
-    return;
+async function loadDemoCensusDate(target, page) {
+  try {
+    const result = await censusPanelRequest(`demo-published?data=${encodeURIComponent(target)}`);
+    if (!isDemoMode() || dashboardFilters[page].data !== target) return;
+    currentData.censusRecords = [
+      ...currentData.censusRecords.filter((record) => !record.publicadoNoPiloto || record.data !== target),
+      ...result.records.map((record) => normalizeCensusRecord({ ...record, publicadoNoPiloto: true }))
+    ];
+  } catch {
+    // O painel de demonstração também pode ser usado sem o servidor do censo.
   }
-  // Rebind the date-scoped subscription; old callbacks cannot replace this date.
+  render();
+}
+
+async function loadCensusDate(date, page = "censo") {
+  const target = date || dateIsoFromToday(0);
+  dashboardFilters[page].data = target;
+  if (isDemoMode()) return loadDemoCensusDate(target, page);
+  // Rebind the date-scoped subscriptions; old callbacks cannot replace either date.
   await loadFirebaseData(firebase.auth().currentUser);
 }
 
@@ -7937,6 +7981,17 @@ async function handleAction(action, actionButton) {
     return userAuth ? loadFirebaseData(userAuth) : showToast("Faça login novamente para carregar os dados.");
   }
   if (action === "atualizar-censo") return refreshCensusDate(dashboardFilters.censo.data);
+  if (action === "ver-demanda-censo" && pageAllowed("censo") && pageAllowed("destinos")) {
+    const { data, refeicao } = dashboardFilters.censo;
+    const needsReload = dashboardFilters.destinos.data !== data;
+    dashboardFilters.destinos.data = data;
+    if (refeicao !== "todas") dashboardFilters.destinos.refeicao = refeicao;
+    currentPage = "destinos";
+    window.location.hash = currentPage;
+    render();
+    if (needsReload && !isDemoMode()) await loadCensusDate(data, "destinos");
+    return;
+  }
   if (action === "abrir-extra-censo") {
     const item = censusMealExtras().find((record) => record.id === actionButton?.dataset.id);
     if (!item) return;
@@ -8617,8 +8672,8 @@ document.addEventListener("change", (event) => {
   const key = field.dataset.filterKey;
   dashboardFilters[page] = dashboardFilters[page] || {};
   dashboardFilters[page][key] = field.value;
-  if (page === "censo" && key === "data") {
-    loadCensusDate(field.value).catch((error) => showToast(error?.message || "Não foi possível carregar o censo."));
+  if (["censo", "destinos"].includes(page) && key === "data") {
+    loadCensusDate(field.value, page).catch((error) => showToast(error?.message || "Não foi possível carregar o censo."));
     return;
   }
   if (page === "relatorios" && key === "tipo") dashboardFilters.relatorios.status = "todos";
@@ -8630,7 +8685,9 @@ window.addEventListener("hashchange", () => {
   if (document.querySelector("[data-stock-drawer-panel]")) closeOperationalModal();
   currentPage = window.location.hash.replace("#", "") || "dashboard";
   render();
-  if (isDemoMode() && currentPage === "censo") void loadCensusDate(dashboardFilters.censo.data);
+  if (isDemoMode() && ["censo", "destinos"].includes(currentPage)) {
+    void loadCensusDate(dashboardFilters[currentPage].data, currentPage);
+  }
   window.scrollTo({ top: 0, behavior: "auto" });
 });
 
@@ -8674,7 +8731,9 @@ initFirebase()
         currentData = { ...buildDemoData(), sourceLabel: "Demonstração solicitada" };
         currentEmpresaId = "demo_empresa";
         render();
-        if (currentPage === "censo") void loadCensusDate(dashboardFilters.censo.data);
+        if (["censo", "destinos"].includes(currentPage)) {
+          void loadCensusDate(dashboardFilters[currentPage].data, currentPage);
+        }
         return;
       }
       if (!userAuth) {

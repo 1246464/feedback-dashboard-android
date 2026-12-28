@@ -28,6 +28,11 @@ class Ref {
 function ref(p='',field=null,equals=null){const key=JSON.stringify([p,field,equals]);if(!fixtureRefs.has(key))fixtureRefs.set(key,new Ref(p,field,equals));return fixtureRefs.get(key);}
 function notifyFixture(){fixtureRefs.forEach(r=>r.listeners.forEach(fn=>fn(r.snapshot())));}
 window.fixtureProfile=(profile)=>{fixtureData.usuarios.teste=profile;notifyFixture();};
+window.fixtureCensus=(date,records)=>{
+  fixtureData.censosAlimentaresEmpresas ??= {teste:{}};
+  fixtureData.censosAlimentaresEmpresas.teste[date]=records;
+  notifyFixture();
+};
 window.fixtureListenerPaths=()=>[...fixtureRefs.values()].filter(r=>r.listeners.size).map(r=>r.p);
 const fixtureUser={uid:'teste',email:'teste@example.invalid',emailVerified:true,displayName:'Teste local'};
 const fixtureAuth={currentUser:fixtureUser,onAuthStateChanged(fn){queueMicrotask(()=>fn(fixtureUser));},signOut(){return Promise.resolve();}};
