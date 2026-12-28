@@ -56,13 +56,13 @@ function dashboardContext(data) {
   const fs = require('node:fs');
   const vm = require('node:vm');
   const source = fs.readFileSync(require('node:path').join(__dirname, '../site-menugestor/dashboard.js'), 'utf8');
-  const names = ['destinationPlansForSelection', 'menuForProduction', 'estimateProduction', 'menuDemandComponents', 'menuSupplyAnalysis'];
+  const names = ['productionDemandPlans', 'destinationPlansForSelection', 'destinationAudienceSummary', 'menuForProduction', 'estimateProduction', 'menuDemandComponents', 'menuSupplyAnalysis'];
   const functions = names.map(name => {
     const start = source.indexOf(`function ${name}(`);
     const end = source.indexOf('\nfunction ', start + 1);
     return source.slice(start, end);
   }).join('\n');
-  const context = { currentData: data, OperationalPlanning: p, dateIso: v => v || '', dateIsoFromToday: () => today,
+  const context = { currentData: data, censusPilotRecord: x => x, OperationalPlanning: p, dateIso: v => v || '', dateIsoFromToday: () => today,
     dashboardFilters: {destinos: {data: today, refeicao: "Almoço"}}, productionPlanDateIso: p => p.dataIso,
     normalizeTurno: p.normalize, slugify: v => p.normalize(v).replace(/\s+/g, '_'), parseNumber: Number, isDemoMode: () => false };
   vm.createContext(context); vm.runInContext(functions, context);
@@ -94,3 +94,49 @@ test('integração da previsão não soma público de outra unidade ou data', ()
    const rows = current.destinationPlansForSelection();
    assert.equal(rows.length, 1); assert.equal(rows[0].id, 'certo');
  });
+
+test('desconta a cobertura manual do censo e dos extras na mesma refeição', () => {
+  const census = Array.from({ length: 12 }, (_, i) => ({
+    id: "paciente" + i, data: today, unidadeId: "A01", setorNome: "Maternidade", refeicao: "Almoço",
+    dieta: "Geral", status: i === 0 ? "SERVIDO" : "PENDENTE"
+  }));
+  const extra = { id: "extra1", dataServico: today, unidadeId: "a", setorNome: "Maternidade",
+    refeicao: "Almoço", dieta: "Geral", quantidadeRefeicoes: 3, status: "APROVADA" };
+  const manual = { id: "manual", dataIso: today, unidadeId: "a", setorDemanda: "Maternidade",
+    destino: "Alojamento", refeicao: "Tarde", dieta: "geral", publico: "Paciente local", quantidade: 10, marmitas: 10 };
+  const plans = [manual, { ...manual, id: "manual-extra", publico: "Extra", quantidade: 1, marmitas: 1 }];
+  const others = [
+    { ...census[0], id: "acompanhante", pessoaTipo: "ACOMPANHANTE" },
+    { ...census[0], id: "outra-dieta", dieta: "Pastosa" },
+    { ...census[0], id: "outra-unidade", unidadeId: "b" },
+    { ...census[0], id: "saida", status: "SAIU_CENSO" },
+    { ...census[0], id: "pendencia", status: "DADOS_PENDENTES" }
+  ];
+  const args = { plans, census: [...census, ...others, census[0]],
+    extras: [extra, extra, { ...extra, id: "pendente", status: "PENDENTE_APROVACAO" }],
+    units: [{ id: "a", codigo: "A01" }] };
+  const rows = p.consolidatedMeals(args);
+  assert.deepEqual(rows.slice(2).map(row => [row.origemDemanda, row.unidadeId, row.publico, row.dieta, row.quantidade]), [
+    ["Censo", "a", "Paciente local", "Geral", 2], ["Censo", "a", "Acompanhante local", "Geral", 1],
+    ["Censo", "a", "Paciente local", "Pastosa", 1], ["Censo", "b", "Paciente local", "Geral", 1],
+    ["Extra aprovado", "a", "Extra", "Geral", 2]
+  ]);
+  assert.equal(plans[0].quantidade, 10);
+  assert.equal(p.consolidatedMeals({ ...args, plans: [{ ...manual, adicionalAoCenso: true }] })[1].quantidade, 12);
+});
+
+test('Destinos e a previsão de Produção usam a mesma quantidade consolidada', () => {
+  const menu = { unidadeId: "a", dataIso: today, turno: "Almoço", proteinaPaciente: "Frango" };
+  const manual = { id: "manual", dataIso: today, unidadeId: "a", destino: "Maternidade",
+    refeicao: "Almoço", dieta: "Geral", publico: "Paciente local", quantidade: 1, marmitas: 1 };
+  const census = { data: today, unidadeId: "a", setorNome: "Maternidade", refeicao: "Almoço", dieta: "Geral", status: "PENDENTE" };
+  const current = dashboardContext({ destinations: [], productionPlans: [manual],
+    censusRecords: [{ ...census, id: "um" }, { ...census, id: "dois" }],
+    mealRequests: [{ ...census, id: "extra", dataServico: today, quantidadeRefeicoes: 2, status: "APROVADA" }],
+    perCapitas: [{ item: "Frango", publico: "Paciente", valor: 0.15 }] });
+  const rows = current.destinationPlansForSelection();
+  assert.equal(current.destinationAudienceSummary(rows).marmitas, 4);
+  const estimate = current.estimateProduction(menu, current.productionDemandPlans(today));
+  assert.equal(estimate.total, 4);
+  assert.equal(estimate.proteinaPaciente, 0.6);
+});
