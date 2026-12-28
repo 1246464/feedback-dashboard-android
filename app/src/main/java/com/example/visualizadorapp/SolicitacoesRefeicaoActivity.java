@@ -363,6 +363,11 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
 
     private void showCreateDialog() {
         if (!canCreate) return;
+        if (unidadeId.isEmpty()) {
+            Toast.makeText(this, "Peça ao gestor para vincular sua conta a uma unidade antes de solicitar.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         LinearLayout form = new LinearLayout(this);
         form.setOrientation(LinearLayout.VERTICAL);
         form.setPadding(dp(20), dp(8), dp(20), dp(4));
@@ -392,24 +397,43 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
                 .setPositiveButton("Enviar", null)
                 .create();
         dialog.setOnShowListener(unused -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            if (name.getText().toString().trim().isEmpty() || age.getText().toString().trim().isEmpty()
-                    || local.getText().toString().trim().isEmpty()) {
-                Toast.makeText(this, "Preencha nome, idade e sala ou leito.", Toast.LENGTH_LONG).show();
+            if (name.getText().toString().trim().length() < 3) {
+                name.setError("Informe um nome com pelo menos 3 caracteres.");
                 return;
             }
-            if (companion.isChecked() && companionName.getText().toString().trim().isEmpty()) {
-                Toast.makeText(this, "Informe o nome do acompanhante.", Toast.LENGTH_LONG).show();
+            int idade = idadeInformada(age.getText().toString());
+            if (idade < 0) {
+                age.setError("Informe uma idade entre 0 e 130 anos.");
                 return;
             }
-            createRequest(name, age, localType, local, meal, diet, companion,
-                    companionName, companionAge, note, dialog);
+            if (local.getText().toString().trim().isEmpty()) {
+                local.setError("Informe a sala ou o leito.");
+                return;
+            }
+            String idadeAcompanhante = companionAge.getText().toString().trim();
+            int anosAcompanhante = 0;
+            if (companion.isChecked()) {
+                if (companionName.getText().toString().trim().isEmpty()) {
+                    companionName.setError("Informe o nome do acompanhante.");
+                    return;
+                }
+                if (!idadeAcompanhante.isEmpty()) {
+                    anosAcompanhante = idadeInformada(idadeAcompanhante);
+                    if (anosAcompanhante < 0) {
+                        companionAge.setError("Informe uma idade entre 0 e 130 anos.");
+                        return;
+                    }
+                }
+            }
+            createRequest(name, idade, localType, local, meal, diet, companion,
+                    companionName, anosAcompanhante, note, dialog);
         }));
         dialog.show();
     }
 
-    private void createRequest(EditText name, EditText age, Spinner localType, EditText local,
+    private void createRequest(EditText name, int age, Spinner localType, EditText local,
                                Spinner meal, Spinner diet, CheckBox companion, EditText companionName,
-                               EditText companionAge, EditText note, AlertDialog dialog) {
+                               int companionAge, EditText note, AlertDialog dialog) {
         if (!canCreate) {
             Toast.makeText(this, "O acesso a novas solicitações foi desativado.", Toast.LENGTH_SHORT).show();
             return;
@@ -417,6 +441,12 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
         DatabaseReference ref = requestsRef.push();
         String id = ref.getKey();
         if (id == null) return;
+        boolean needsApproval = approvalRequired;
+        Button send = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        send.setEnabled(false);
+        send.setText("Enviando…");
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+        dialog.setCancelable(false);
         long now = System.currentTimeMillis();
         String date = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
         Map<String, Object> request = new HashMap<>();
@@ -432,22 +462,22 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
         request.put("refeicao", meal.getSelectedItem().toString());
         request.put("dataServico", date);
         request.put("beneficiarioNome", name.getText().toString().trim());
-        request.put("beneficiarioIdade", Integer.parseInt(age.getText().toString()));
+        request.put("beneficiarioIdade", age);
         request.put("localTipo", localType.getSelectedItem().toString());
         request.put("local", local.getText().toString().trim());
         request.put("dieta", diet.getSelectedItem().toString());
         request.put("observacao", note.getText().toString().trim());
         request.put("acompanhante", companion.isChecked());
         request.put("acompanhanteNome", companion.isChecked() ? companionName.getText().toString().trim() : "");
-        request.put("acompanhanteIdade", companion.isChecked() ? parseInt(companionAge.getText().toString()) : 0);
+        request.put("acompanhanteIdade", companionAge);
         request.put("quantidadeRefeicoes", companion.isChecked() ? 2 : 1);
-        request.put("aprovacaoObrigatoria", approvalRequired);
-        request.put("status", approvalRequired ? "PENDENTE_APROVACAO" : "APROVADA");
+        request.put("aprovacaoObrigatoria", needsApproval);
+        request.put("status", needsApproval ? "PENDENTE_APROVACAO" : "APROVADA");
         request.put("criadoPor", uid);
         request.put("criadoPorNome", userName);
         request.put("criadoEm", now);
         request.put("atualizadoEm", now);
-        if (!approvalRequired) {
+        if (!needsApproval) {
             request.put("aprovadoPor", "sistema");
             request.put("aprovadoPorNome", "Liberação automática");
             request.put("aprovadoEm", now);
@@ -455,11 +485,20 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
         ref.setValue(request).addOnSuccessListener(unused -> {
             publishGenericEvent(id, request.get("status"), request.get("refeicao"), now);
             dialog.dismiss();
-            Toast.makeText(this, approvalRequired
+            Toast.makeText(this, needsApproval
                     ? "Solicitação enviada para aprovação." : "Solicitação adicionada à demanda.",
                     Toast.LENGTH_LONG).show();
-        }).addOnFailureListener(error -> Toast.makeText(this,
-                "Seu setor não está autorizado para solicitar.", Toast.LENGTH_LONG).show());
+        }).addOnFailureListener(error -> {
+            send.setText("Enviar");
+            send.setEnabled(true);
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+            dialog.setCancelable(true);
+            String message = error.getMessage();
+            boolean refused = message != null && message.toLowerCase(Locale.ROOT).contains("permission denied");
+            Toast.makeText(this, refused
+                    ? "O Firebase recusou o pedido. Confirme o e-mail e peça ao gestor para revisar unidade, setor e acesso."
+                    : "Não foi possível enviar o pedido. Confira a conexão e tente novamente.", Toast.LENGTH_LONG).show();
+        });
     }
 
     private void publishGenericEvent(String requestId, Object status, Object meal, long timestamp) {
@@ -523,8 +562,13 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
         try { return Integer.parseInt(String.valueOf(value)); } catch (Exception ignored) { return fallback; }
     }
 
-    private static int parseInt(String value) {
-        try { return Integer.parseInt(value.trim()); } catch (Exception ignored) { return 0; }
+    static int idadeInformada(String value) {
+        try {
+            int idade = Integer.parseInt(value.trim());
+            return idade >= 0 && idade <= 130 ? idade : -1;
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
     }
 
     private static String first(String... values) {
