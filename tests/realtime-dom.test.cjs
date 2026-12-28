@@ -173,6 +173,37 @@ test('Destinos atualiza a demanda de outra data e conserva o total servido após
   } finally { h.dom.window.close(); }
 });
 
+test('Produção e Destinos somam só a parte automática que falta no mapa', async () => {
+  const h = await open();
+  try {
+    const { window } = h.dom;
+    window.eval(`
+      currentEmpresaId = "demo_empresa";
+      currentData = buildDemoData();
+      const dia = "2026-12-18";
+      const record = { data: dia, unidadeId: "matriz", setorNome: "Maternidade",
+        refeicao: "Almoço", dieta: "Geral", status: "PENDENTE" };
+      currentData.productionPlans = [{ id: "manual", dataIso: dia, unidadeId: "matriz", destino: "Maternidade",
+        refeicao: "Almoço", dieta: "Geral", publico: "Paciente local", quantidade: 1, marmitas: 1 }];
+      currentData.censusRecords = [{ ...record, id: "pessoa_a" }, { ...record, id: "pessoa_b" }];
+      currentData.mealRequests = [{ ...record, id: "extra_a", dataServico: dia, status: "APROVADA", quantidadeRefeicoes: 2 }];
+      dashboardFilters.destinos = { data: dia, refeicao: "Almoço" };
+      currentPage = "destinos";
+      render();
+    `);
+    const root = h.document.querySelector('#dashboardRoot');
+    const destinationMap = root.querySelector('button[data-edit-production-plan="manual"]').closest('tbody');
+    assert.equal(destinationMap.rows.length, 3);
+    assert.deepEqual([...destinationMap.rows].map(row => Number(row.cells[4].textContent.trim())), [1, 1, 2]);
+    assert.equal(destinationMap.querySelectorAll('[data-edit-production-plan]').length, 1);
+    window.eval('currentPage = "producao"; render()');
+    const rows = [...root.querySelectorAll('tbody tr[data-row-type="producao"]')];
+    assert.deepEqual(rows.map(row => Number(row.cells[6].textContent.trim())), [1, 1, 2]);
+    assert.match(root.textContent, /refeições planejadas/);
+    assert.deepEqual(h.errors, []);
+  } finally { h.dom.window.close(); }
+});
+
 test('piloto do censo mantém a dieta de cada entrega e separa paciente de acompanhante', async () => {
   const h = await open();
   try {
