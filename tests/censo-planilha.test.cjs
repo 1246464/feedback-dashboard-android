@@ -154,3 +154,32 @@ test("a planilha completada encontra a pendência já corrigida sem duplicar a p
   assert.equal(sync.result, undefined);
   assert.deepEqual(sync.conflicts, []);
 });
+
+test("monitor atualiza dieta, suspende e reabre somente as refeições em aberto", () => {
+  const { addToCensus, personIdentity } = require("../scripts/lib/censo-monitor");
+  const mapping = { ...source, tipo: "google_sheets", usarIdentidadeDaPessoa: true, acceptIncomplete: true,
+    defaultMeals: ["Café da manhã", "Almoço", "Lanche", "Jantar"] };
+  const mealsFor = (diet, syncTime) => buildCensusRecords([
+    ["Leito", "Nome", "Dieta"], ["101-1", "Paciente fictício", diet]
+  ], mapping, { date: "2026-08-31", syncTime });
+  const [breakfast, lunch, snack, dinner] = mealsFor("Geral", 100);
+  const served = { ...lunch, status: "SERVIDO", servidoEm: 150, servidoPor: "copeira_teste" };
+  let current = { [breakfast.id]: breakfast, [lunch.id]: served, [snack.id]: snack, [dinner.id]: dinner };
+  const scope = { sourceId: source.id, people: new Set([personIdentity(lunch)]), clock: { minute: 905, meal: "Lanche" } };
+
+  current = addToCensus(current, mealsFor("Pastosa", 200), 200, "Lanche", scope).result;
+  assert.deepEqual(current[breakfast.id], breakfast);
+  assert.deepEqual(current[lunch.id], served);
+  assert.equal(current[snack.id].dieta, "Pastosa");
+  assert.equal(current[dinner.id].dieta, "Pastosa");
+
+  current = addToCensus(current, mealsFor("Jejum", 300), 300, "Lanche", scope).result;
+  assert.equal(current[snack.id].status, "SUSPENSO");
+  assert.equal(current[dinner.id].status, "SUSPENSO");
+  assert.equal(addToCensus(current, mealsFor("Jejum", 301), 301, "Lanche", scope).result, undefined);
+
+  current = addToCensus(current, mealsFor("Geral", 400), 400, "Lanche", scope).result;
+  assert.equal(current[snack.id].status, "PENDENTE");
+  assert.equal(current[dinner.id].status, "PENDENTE");
+  assert.deepEqual(current[lunch.id], served);
+});

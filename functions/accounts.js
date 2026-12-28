@@ -1,20 +1,13 @@
 const { createHash } = require("node:crypto");
 const { HttpsError } = require("firebase-functions/v2/https");
+const { active, key, manager, managers, normalize, permission } = require("./account-policy");
 
-const managers = new Set(["gerente", "admin", "administrador"]);
 const roles = new Set([
   "gerente", "admin", "administrador", "tecnica", "tecnica_em_nutricao", "lider_cozinha",
   "lider_de_cozinha", "cozinheiro", "auxiliar", "auxiliar_de_cozinha", "meio_oficial_plantao",
   "meio_oficial_5x2", "estoquista", "copeira", "copeira_5x2", "copeiro_noturno",
   "medico", "doutor", "usuario", "usuario_comum"
 ]);
-const key = value => typeof value === "string" && value.length <= 128 && /^[^.#$\[\]/\u0000-\u001f\u007f]+$/.test(value);
-const normalize = value => String(value ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "")
-  .trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-const active = profile => profile?.ativo === true && profile.excluido !== true;
-const manager = profile => profile?.tipo === "admin" || managers.has(normalize(profile?.cargo));
-const permission = (profile, field, fallback) =>
-  (profile?.permissoes?.[field] ?? profile?.permissions?.[field] ?? fallback) === true;
 
 function createAccountService(db, auth) {
   const read = async path => (await db.ref(path).get()).val();

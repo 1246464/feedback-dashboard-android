@@ -8,6 +8,7 @@ function personIdentity(record) {
 }
 
 const actionable = new Set(["PENDENTE", "DADOS_PENDENTES"]);
+const monitored = new Set([...actionable, "SUSPENSO"]);
 const samePlace = (a, b) => a.unidadeId === b.unidadeId && a.setorId === b.setorId &&
   a.pessoaTipo === b.pessoaTipo && a.refeicao === b.refeicao;
 const sameField = (a, b, key) => Boolean(censusValue(a[key]) && normalize(a[key]) === normalize(b[key]));
@@ -82,7 +83,7 @@ function classifyAdditions(existing, incoming, clock) {
 
 function leavingCensus(current, sourceId, people, clock) {
   if (!people || !sourceId) return [];
-  return Object.values(current || {}).filter((record) => record.fonteId === sourceId && actionable.has(record.status)
+  return Object.values(current || {}).filter((record) => record.fonteId === sourceId && monitored.has(record.status)
     && personIdentity(record) && !people.has(personIdentity(record)) && currentOrFutureMeal(record.refeicao, clock));
 }
 
@@ -101,8 +102,12 @@ function addToCensus(current, records, now, notifyMeal = undefined, scope = {}) 
   let changed = false;
   for (const record of observed.records) {
     const previous = result[record.id];
-    if (!actionable.has(previous?.status) || !currentOrFutureMeal(record.refeicao, scope.clock) ||
-        !(record.status === "DADOS_PENDENTES" || previous.status === "DADOS_PENDENTES")) continue;
+    if (!monitored.has(previous?.status) || !monitored.has(record.status)
+        || previous.fonteId !== record.fonteId || !currentOrFutureMeal(record.refeicao, scope.clock)) continue;
+    // Older mappings may keep the same ID when a different person takes the bed.
+    const sameOriginId = sameField(record, previous, "identificadorOrigem");
+    if (!sameOriginId && censusValue(record.nomeExibicao) && censusValue(previous.nomeExibicao)
+        && !sameField(record, previous, "nomeExibicao")) continue;
     if (previous.status === record.status && censusFields.every((field) => previous[field] === record[field])) continue;
     result[record.id] = { ...previous, ...record };
     changed = true;
