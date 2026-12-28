@@ -20,6 +20,7 @@ const adminAvatar = document.querySelector("#adminAvatar");
 let firebaseReady = null;
 let realtimeGeneration = 0;
 let stopRealtimeSubscription = null;
+let watchedMenuDemandDate = "";
 let settleRealtimeLoad = null;
 let pendingRealtimeUpdate = null;
 let realtimeEditorDirty = false;
@@ -1743,6 +1744,16 @@ function render({automatic = false} = {}) {
     pageContent = `<section class="data-status-banner error" role="alert"><div><strong>Não foi possível montar este painel.</strong><span>${escapeHtml(error?.message || "Erro de renderização")}</span></div><button class="secondary-button" type="button" data-action="recarregar-dados">Tentar novamente</button></section>`;
   }
   root.innerHTML = `${dataStatusBanner()}${pageContent}`;
+  const menuDemandDate = activeMenuDemandDate();
+  if (stopRealtimeSubscription && menuDemandDate && menuDemandDate !== watchedMenuDemandDate) {
+    const generation = realtimeGeneration;
+    queueMicrotask(() => {
+      if (generation === realtimeGeneration && activeMenuDemandDate() === menuDemandDate
+          && menuDemandDate !== watchedMenuDemandDate) {
+        void loadFirebaseData(currentAuthUser()).catch(error => showToast(error.message));
+      }
+    });
+  }
   window.lucide?.createIcons({ attrs: { "stroke-width": 1.8 } });
   // attach bottom navigation handlers for the exec-style preview
   attachExecNavHandlers();
@@ -2872,17 +2883,13 @@ function renderAnalises() {
 function renderCardapios() {
   const filters = dashboardFilters.cardapios;
   const filteredMenus = getFilteredMenus();
-  const selected = filteredMenus.find((item, index) => isSelected("cardapios", menuId(item, index), index))
-    || currentData.menus.find((item, index) => isSelected("cardapios", menuId(item, index), index))
-    || filteredMenus[0]
-    || currentData.menus[0]
-    || {};
+  const selected = selectedMenu(filteredMenus) || {};
   const selectedReach = getMenuReach(selected);
   const selectedTechnicalSheet = currentData.technicalSheets.find((item) => item.id === selected.fichaTecnicaId)
     || currentData.technicalSheets.find((item) => slugify(item.nome) === slugify(selected.prato));
   const selectedAllergens = Array.isArray(selected.alergenicos) ? selected.alergenicos : String(selected.alergenicos || selectedTechnicalSheet?.alergenicos || "").split(",").map((item) => item.trim()).filter(Boolean);
   const estimate = estimateProduction(selected);
-  const supply = menuSupplyAnalysis(selected, estimate);
+  const supply = menuSupplyAnalysis(selected);
   const supplyReviews = supply.filter((item) => item.buy === null || item.buy > 0 || item.confidence === "Baixa").length;
   const selectedRotation = currentData.rotatingMenus.find((item, index) => isSelected("cardapioRotativo", item.id || `rotativo_${index}`, index)) || currentData.rotatingMenus[0] || {};
   const unidadeOptions = [
@@ -2893,6 +2900,7 @@ function renderCardapios() {
   const turnos = ["todos", "Almoço", "Jantar", "Tarde", "Noite"];
   const statusList = ["todos", "Aprovado", "A vencer", "Alteração", "Rascunho"];
   return `
+    ${demandStatus(dateIso(selected.dataIso || selected.data))}
     ${pageHead("cardapios", '<button class="secondary-button" type="button" data-action="nova-rotacao">Nova linha rotativa</button><button class="primary-button" type="button" data-action="novo-cardapio">Novo cardápio</button>')}
     ${kpiGrid([
       ["▤", filteredMenus.length, "cardápios filtrados", `${currentData.menus.length} no total`],
@@ -2941,7 +2949,7 @@ function renderCardapios() {
             </tr>
           `)
         ))}
-        ${panel("Necessidade e abastecimento", `Demanda consolidada da unidade na data selecionada. ${estimate.resumo}`, supply.length ? table(
+        ${panel("Necessidade e abastecimento", `Demanda consolidada dos cardápios da unidade neste dia. Refeições sem cardápio entram na contagem de Produção e Destinos. ${estimate.resumo}`, supply.length ? table(
           ["Componente", "Preparação", "Necessidade", "Estoque utilizado", "Entrega utilizada", "Compra e justificativa"],
           supply.map((item) => `<tr><td>${escapeHtml(item.label)}</td><td><strong>${escapeHtml(item.name)}</strong></td><td>${item.needed.toLocaleString("pt-BR")} ${escapeHtml(item.unit)}</td><td>${item.stock.toLocaleString("pt-BR")}</td><td>${item.incoming.toLocaleString("pt-BR")}</td><td>${chip(item.status)}<strong>${item.buy == null ? "Não calculada" : `${item.buy.toLocaleString("pt-BR")} ${escapeHtml(item.unit)}`}</strong><small>Confiança: ${escapeHtml(item.confidence)}</small><p>${escapeHtml(item.explanation)}</p></td></tr>`)
         ) : emptyState("Sem componentes calculáveis", "Preencha o cardápio e o mapa de produção para analisar estoque e compras."), '<button class="secondary-button" type="button" data-page-link="pedidos">Revisar pedidos</button>')}
@@ -3140,6 +3148,7 @@ function renderProducao() {
   ];
 
   return `
+    ${demandStatus(date)}
     ${pageHead("producao", '<button class="secondary-button" type="button" data-action="importar-producao">Importar mapa</button><button class="primary-button" type="button" data-action="novo-mapa">Novo mapa</button>')}
     <section class="filter-panel destination-filter-panel">
       <label>Data<input type="date" value="${escapeHtml(date)}" data-filter-page="destinos" data-filter-key="data"></label>
@@ -3354,6 +3363,21 @@ function productionPlanDateIso(plan) {
   return match ? `${match[3]}-${match[2]}-${match[1]}` : "";
 }
 
+function demandSourceWarnings(date) {
+  if (isDemoMode() || !OperationalPlanning.validDate(date)) return [];
+  const sources = currentData.demandSources;
+  const missing = [];
+  if (!sources?.dates?.includes(date)) missing.push("censo da data");
+  if (!sources?.extras) missing.push("refeições extras");
+  if (!sources?.map) missing.push("mapa de produção");
+  return missing.length ? [`Demanda parcial. Dados indisponíveis: ${missing.join(", ")}.`] : [];
+}
+
+function demandStatus(date) {
+  const warning = demandSourceWarnings(date)[0];
+  return warning ? `<p class="muted" role="status">${escapeHtml(warning)}</p>` : "";
+}
+
 function productionDemandPlans(date) {
   if (!OperationalPlanning.validDate(date)) return [];
   const destinations = new Map((currentData.destinations || []).map((item) => [item.id, item]));
@@ -3412,59 +3436,23 @@ function destinationAudienceSummary(plans) {
   return summary;
 }
 
-function findPerCapitaRule(terms, publicName = "Todos") {
-  const normalizedTerms = terms.map((term) => String(term).toLowerCase());
-  const rules = currentData.perCapitas.filter((item) => item.ativo !== false);
-  return rules.find((rule) => {
-    const item = String(rule.item || "").toLowerCase();
-    const publicRule = String(rule.publico || "Todos").toLowerCase();
-    const publicMatch = publicName === "Todos" || publicRule.includes(publicName.toLowerCase()) || publicRule === "todos";
-    return publicMatch && normalizedTerms.some((term) => item.includes(term));
-  });
-}
-
-function proteinGroupForDish(dish) {
-  const name = String(dish || "").toLowerCase();
-  if (/frango|galinha|sassami|sobrecoxa|coxa/.test(name)) return "aves";
-  if (/peixe|cação|merluza|pescada|tilápia/.test(name)) return "peixes";
-  if (/suín|porco|pernil|linguiça|bacon|copa lombo/.test(name)) return "suínos";
-  return "bovinos";
-}
-
-function findProteinPerCapitaRule(dish, publicName) {
-  const group = proteinGroupForDish(dish);
-  return currentData.perCapitas.find((rule) => {
-    const ruleGroup = String(rule.grupo || "").toLowerCase();
-    const rulePublic = String(rule.publico || "Todos").toLowerCase();
-    return rule.ativo !== false && ruleGroup.includes(group) && (rulePublic.includes(publicName.toLowerCase()) || rulePublic === "todos");
-  });
-}
-
-function destinationPerCapitaProjection(summary, plans) {
-  const units = new Set(plans.map(plan => plan.unidadeId
-    || currentData.destinations.find(item => item.id === plan.destinoId)?.unidadeId || ""));
-  const candidates = currentData.menus.filter(item => productionPlanDateIso(item) === dashboardFilters.destinos.data
-    && normalizeTurno(item.turno) === normalizeTurno(dashboardFilters.destinos.refeicao));
-  const menu = (units.size === 1 && candidates.find(item => units.has(item.unidadeId)))
-    || candidates.find(item => !item.unidadeId);
-  const collaboratorProtein = findProteinPerCapitaRule(menu?.prato, "colaborador");
-  const patientProtein = findProteinPerCapitaRule(menu?.proteinaPaciente, "paciente");
-  const components = [
-    { label: `Proteína - colaboradores${menu?.prato ? ` · ${menu.prato}` : ""}`, rule: collaboratorProtein, fallback: 0.15, people: summary.colaboradores },
-    { label: `Proteína - pacientes${menu?.proteinaPaciente ? ` · ${menu.proteinaPaciente}` : ""}`, rule: patientProtein, fallback: 0.15, people: summary.pacientes + summary.acompanhantes + summary.extras },
-    { label: "Arroz", rule: findPerCapitaRule(["arroz"]), fallback: 0.17, people: summary.total },
-    { label: "Feijão", rule: findPerCapitaRule(["feijão", "feijao"]), fallback: 0.16, people: summary.total },
-    { label: "Guarnição", rule: findPerCapitaRule(["guarnição", "guarnicao"]), fallback: 0.10, people: summary.total },
-    { label: "Salada", rule: findPerCapitaRule(["salada"]), fallback: 0.05, people: summary.total }
-  ];
-  return components.map((component) => {
-    const factor = parseNumber(component.rule?.valor) || component.fallback;
-    return {
-      ...component,
-      factor,
-      quantity: component.people * factor,
-      source: component.rule ? "Regra cadastrada" : "Referência padrão"
-    };
+function destinationPerCapitaProjection(plans) {
+  const units = new Map(plans.filter(plan => plan.unidadeId).map(plan => [plan.unidadeId, plan]));
+  return [...units.values()].flatMap(plan => {
+    const menu = menuForProduction(plan);
+    if (!menu) return [];
+    const estimate = estimateProduction(menu, plans);
+    const unit = menu.unidadeNome || menu.unidadeId;
+    return [
+      ["Proteína dos colaboradores", menu.prato, estimate.colaboradores, estimate.proteinaColaborador],
+      ["Proteína dos pacientes e extras", menu.proteinaPaciente, estimate.pacientes, estimate.proteinaPaciente],
+      ["Guarnição dos colaboradores", menu.guarnicao, estimate.colaboradores, estimate.guarnicaoColaborador],
+      ["Guarnição dos pacientes e extras", menu.guarnicaoPaciente, estimate.pacientes, estimate.guarnicaoPaciente],
+      ["Salada", menu.salada, estimate.total, estimate.salada]
+    ].filter(([, recipe, people]) => recipe && people > 0).map(([label, recipe, people, quantity]) => ({
+      label: `${label} · ${recipe} · ${unit}`, people, quantity, factor: quantity / people,
+      source: quantity > 0 ? "Per capita do cardápio" : "Revisar per capita"
+    }));
   });
 }
 
@@ -3863,7 +3851,7 @@ function renderDestinos() {
   const mainMeal = ["Almoço", "Jantar"].includes(filters.refeicao);
   const plans = destinationPlansForSelection();
   const summary = destinationAudienceSummary(plans);
-  const projection = mainMeal ? destinationPerCapitaProjection(summary, plans) : [];
+  const projection = mainMeal ? destinationPerCapitaProjection(plans) : [];
   const projectedKg = projection.reduce((total, item) => total + item.quantity, 0);
   const dietRows = Object.keys(summary.dietas).sort((a, b) => a.localeCompare(b, "pt-BR"))
     .map((diet) => `<div><span>${escapeHtml(diet)}</span><strong>${summary.dietas[diet]}</strong></div>`).join("");
@@ -3875,6 +3863,7 @@ function renderDestinos() {
       <label>Refeição<select data-filter-page="destinos" data-filter-key="refeicao">${OperationalPlanning.mealNames.map((meal) => `<option value="${meal}" ${filters.refeicao === meal ? "selected" : ""}>${meal}</option>`).join("")}</select></label>
       <div class="destination-filter-summary"><span>Mapa selecionado</span><strong>${escapeHtml(dateLabel)} · ${escapeHtml(filters.refeicao)}</strong></div>
     </section>
+    ${demandStatus(filters.data)}
     ${renderDestinationCensusDemand(filters)}
     ${kpiGrid([
       ["◌", summary.total, "refeições no mapa", `${summary.colaboradores} colaboradores · ${summary.pacientes} pacientes`],
@@ -3894,10 +3883,10 @@ function renderDestinos() {
         </div>
         <div class="diet-summary"><h3>Dietas planejadas</h3>${dietRows}</div>
       `)}
-      ${mainMeal ? panel("Previsão por per capita", "Quantidade calculada com o público real deste mapa", table(
+      ${mainMeal ? panel("Previsão por per capita", "Usa os mesmos cardápios e regras de per capita de Produção", projection.length ? table(
         ["Componente", "Pessoas", "Per capita", "Previsão", "Origem"],
         projection.map((item) => `<tr><td>${escapeHtml(item.label)}</td><td>${item.people}</td><td>${item.factor.toLocaleString("pt-BR", { minimumFractionDigits: 3 })} kg</td><td><strong>${item.quantity.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg</strong></td><td>${chip(item.source)}</td></tr>`)
-      )) : ""}
+      ) : emptyState("Previsão indisponível", "Vincule o cardápio da unidade para calcular os insumos.")) : ""}
     </section>
     <section class="destination-service-panel panel">
       <div class="panel-head"><div><h2>Atendimento por destino</h2><span>Uma linha para cada público, dieta e forma de distribuição</span></div></div>
@@ -5692,10 +5681,17 @@ async function optionalFirebaseSnapshot(ref, label, warnings = null) {
   }
 }
 
+function activeMenuDemandDate() {
+  if (!["cardapios", "percapita", "produtos"].includes(currentPage) || isDemoMode() || !pageAllowed("cardapios")) return "";
+  const menu = currentPage === "cardapios" ? selectedMenu() : currentData.menus[0];
+  return dateIso(menu?.dataIso || menu?.data);
+}
+
 function stopRealtimeData() {
   realtimeGeneration++;
   stopRealtimeSubscription?.();
   stopRealtimeSubscription = null;
+  watchedMenuDemandDate = "";
   settleRealtimeLoad?.();
   settleRealtimeLoad = null;
   pendingRealtimeUpdate = null;
@@ -5751,7 +5747,9 @@ async function loadFirebaseData(userAuth) {
   }
   const censusDate = dashboardFilters.censo.data || dateIsoFromToday(0);
   const destinationDate = dashboardFilters.destinos?.data || censusDate;
-  const accessSources = MenuGestorAccess.sources(db, empresaId, profile, censusDate, destinationDate);
+  const menuDate = activeMenuDemandDate();
+  watchedMenuDemandDate = menuDate;
+  const accessSources = MenuGestorAccess.sources(db, empresaId, profile, censusDate, destinationDate, menuDate);
   let initial = true;
   const loaded = new Promise(resolve => { settleRealtimeLoad = resolve; });
   const finish = () => { settleRealtimeLoad?.(); settleRealtimeLoad = null; };
@@ -5767,7 +5765,17 @@ async function loadFirebaseData(userAuth) {
         loadFirebaseData(userAuth).catch(error => showToast(error.message));
         return;
       }
-      const apply = () => applyRealtimeSnapshots(empresaId, MenuGestorAccess.assemble(accessSources, snapshots), warnings);
+      const loaded = target => {
+        const refs = accessSources.filter(source => source.target === target);
+        return refs.length > 0 && refs.every(source => snapshots[source.key] != null);
+      };
+      const dates = [[censusDate, "censusSnap"], [destinationDate, "destinationCensusSnap"], [menuDate, "menuCensusSnap"]]
+        .filter(([date, target]) => date && loaded(target)).map(([date]) => date);
+      const demandSources = {
+        dates, extras: loaded("mealRequestsSnap"), map: loaded("empresa/producaoMapas")
+      };
+      const apply = () => applyRealtimeSnapshots(empresaId,
+        MenuGestorAccess.assemble(accessSources, snapshots), warnings, demandSources);
       // Keep both the form and its in-memory draft until the user saves or navigates.
       if (!initial && realtimeEditing()) { pendingRealtimeUpdate = apply; updateRealtimeHeader(); return; }
       pendingRealtimeUpdate = null;
@@ -5798,8 +5806,8 @@ async function loadFirebaseData(userAuth) {
   return loaded;
 }
 
-function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
-  const {empresaSnap, costRecordsSnap, qualityAuditsSnap, mealRequestsSnap, censusSnap, destinationCensusSnap} = snapshots;
+function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings, demandSources) {
+  const {empresaSnap, costRecordsSnap, qualityAuditsSnap, mealRequestsSnap, censusSnap, destinationCensusSnap, menuCensusSnap} = snapshots;
   const usersSnap = empresaSnap.child("usuarios");
   const unitsSnap = empresaSnap.child("unidades");
   const cardapiosSnap = empresaSnap.child("cardapios");
@@ -5893,7 +5901,7 @@ function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
   const userAudit = parseCollection(userAuditSnap);
   const deletionRequests = parseCollection(deletionRequestsSnap);
   const mealRequests = parseCollection(mealRequestsSnap).map(normalizeMealRequest);
-  const censusRecords = [...parseCollection(censusSnap), ...parseCollection(destinationCensusSnap)].map(normalizeCensusRecord);
+  const censusRecords = [censusSnap, destinationCensusSnap, menuCensusSnap].flatMap(parseCollection).map(normalizeCensusRecord);
   const operationalActivity = [
     ...[...parseNestedFirebaseRecords(stockActivitySnap, "data"), ...products.flatMap((item) => Object.values(item.movimentos))]
       .map((item) => ({ ...item, action: item.tipo || "ESTOQUE_ATUALIZADO", detail: item.motivo || `Movimentou ${item.ingredienteNome || "um item"}`, targetUid: item.uid || item.usuarioId || "", actorName: item.responsavel || "Funcionário", createdAt: item.timestamp || item.atualizadoEm || 0 })),
@@ -5907,6 +5915,7 @@ function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings) {
     company: empresa.nome || empresa.empresaNome || "Empresa",
     sourceLabel: "Dados reais · atualização automática",
     accessWarnings,
+    demandSources,
     activationCode: empresa.codigoCadastro || empresa.codigoAtivacao || "",
     plan: empresa.plano || "Não informado",
     planValue: empresa.valorPlano || "0",
@@ -6225,8 +6234,9 @@ function selectedOrder() {
   return currentData.orders.find((item, index) => isSelected("pedidos", item.pedido, index)) || currentData.orders[0];
 }
 
-function selectedMenu() {
-  return currentData.menus.find((item, index) => isSelected("cardapios", menuId(item, index), index)) || currentData.menus[0];
+function selectedMenu(menus = getFilteredMenus()) {
+  return menus.find((item, index) => isSelected("cardapios", menuId(item, index), index))
+    || menus[0] || currentData.menus[0];
 }
 
 function selectedRotation() {
@@ -6688,15 +6698,21 @@ function applyRotatingMenu(rotation = selectedRotation()) {
 function menuForProduction(plan) {
   if (!plan) return null;
   const unitId = plan.unidadeId || currentData.destinations.find(item => item.id === plan.destinoId)?.unidadeId;
-  return currentData.menus.find(menu => unitId && menu.unidadeId === unitId
-    && dateIso(menu.dataIso || menu.data) === dateIso(plan.dataIso || plan.data)
-    && OperationalPlanning.mealKey(menu.turno) === OperationalPlanning.mealKey(plan.refeicao)) || null;
+  if (!unitId) return null;
+  const candidates = (currentData.menus || []).filter(menu =>
+    dateIso(menu.dataIso || menu.data) === dateIso(plan.dataIso || plan.data)
+    && OperationalPlanning.mealKey(menu.turno) === OperationalPlanning.mealKey(plan.refeicao)
+    && !["cancelado", "cancelada"].includes(OperationalPlanning.normalize(menu.status)));
+  const specific = candidates.find(menu => menu.unidadeId === unitId);
+  const shared = candidates.find(menu => !menu.unidadeId || menu.unidadeId === "todas");
+  return specific || (shared ? { ...shared, unidadeId: unitId,
+    unidadeNome: plan.unidadeNome || currentData.units?.find(unit => unit.id === unitId)?.nome || unitId } : null);
 }
 
-function estimateProduction(menu, sourcePlans = currentData.productionPlans) {
+function estimateProduction(menu, sourcePlans) {
   const normalizedDate = dateIso(menu?.dataIso || menu?.data);
-  const warnings = [];
-  const plans = sourcePlans.filter((plan) => {
+  const warnings = demandSourceWarnings(normalizedDate);
+  const plans = (sourcePlans ?? productionDemandPlans(normalizedDate)).filter((plan) => {
     const sameDate = Boolean(normalizedDate) && dateIso(plan.dataIso || plan.data) === normalizedDate;
     const sameMeal = !menu?.turno || OperationalPlanning.mealKey(plan.refeicao) === OperationalPlanning.mealKey(menu.turno);
     const destination = currentData.destinations.find(item => item.id === plan.destinoId);
@@ -6725,11 +6741,11 @@ function estimateProduction(menu, sourcePlans = currentData.productionPlans) {
     if (!(configured > 0) && !isDemoMode()) warnings.push(`Sem per capita para ${component} / ${audience}`);
     return configured > 0 ? configured : (isDemoMode() ? fallback : 0);
   };
-  const proteinCollaborator = collaborators * ruleValue(menu?.prato, "proteina", "colaborador", 0.15);
-  const proteinPatient = patients * ruleValue(menu?.proteinaPaciente, "proteina", "paciente", 0.15);
-  const sideCollaborator = collaborators * ruleValue(menu?.guarnicao, "guarnicao", "colaborador", 0.10);
-  const sidePatient = patients * ruleValue(menu?.guarnicaoPaciente, "guarnicao", "paciente", 0.10);
-  const salad = fallbackTotal * ruleValue(menu?.salada, "salada", "todos", 0.08);
+  const proteinCollaborator = collaborators ? collaborators * ruleValue(menu?.prato, "proteina", "colaborador", 0.15) : 0;
+  const proteinPatient = patients ? patients * ruleValue(menu?.proteinaPaciente, "proteina", "paciente", 0.15) : 0;
+  const sideCollaborator = collaborators ? collaborators * ruleValue(menu?.guarnicao, "guarnicao", "colaborador", 0.10) : 0;
+  const sidePatient = patients ? patients * ruleValue(menu?.guarnicaoPaciente, "guarnicao", "paciente", 0.10) : 0;
+  const salad = fallbackTotal ? fallbackTotal * ruleValue(menu?.salada, "salada", "todos", 0.08) : 0;
   return {
     total: fallbackTotal,
     colaboradores: collaborators,
@@ -6744,7 +6760,7 @@ function estimateProduction(menu, sourcePlans = currentData.productionPlans) {
     sobremesa: fallbackTotal,
     arroz: String(menu?.guarnicao || "").toLowerCase().includes("arroz") ? sideCollaborator + sidePatient : 0,
     feijao: String(menu?.guarnicao || "").toLowerCase().includes("feij") ? sideCollaborator + sidePatient : 0,
-    origem: plans.length ? `${plans.length} atendimento(s) do mapa de produção` : (isDemoMode() ? "base demonstrativa de 120 refeições" : "nenhum mapa de produção cadastrado"),
+    origem: plans.length ? `${plans.length} atendimento(s) da demanda consolidada` : (isDemoMode() ? "base demonstrativa de 120 refeições" : "nenhum mapa de produção cadastrado"),
     warnings,
     resumo: (fallbackTotal > 0 ? `Previsão de ${fallbackTotal} refeições para ${menu?.unidadeNome || "a unidade"}` : "Cadastre público, data, refeição e unidade no mapa de produção") + (warnings.length ? ` • Cálculo incompleto: ${warnings.join("; ")}` : "")
   };
@@ -6780,29 +6796,40 @@ function menuDemandComponents(menu, estimate = estimateProduction(menu)) {
   return OperationalPlanning.recipeDemands(components, currentData.technicalSheets, menu?.unidadeId);
 }
 
-function menuSupplyAnalysis(menu, estimate = estimateProduction(menu), sourcePlans) {
+function menuSupplyAnalysis(menu) {
   if (!menu) return [];
   const date = dateIso(menu.dataIso || menu.data);
+  const sourcePlans = productionDemandPlans(date);
   const dayMenus = [menu, ...currentData.menus.filter(other => other.id !== menu.id && other.unidadeId === menu.unidadeId
     && dateIso(other.dataIso || other.data) === date && !["cancelado", "cancelada"].includes(String(other.status || "").toLowerCase()))];
+  const absent = new Map(sourcePlans.filter(plan => plan.unidadeId === menu.unidadeId && Number(plan.quantidade) > 0)
+    .map(plan => [OperationalPlanning.mealKey(plan.refeicao), plan]));
+  for (const dayMenu of dayMenus) absent.delete(OperationalPlanning.mealKey(dayMenu.turno));
+  for (const [meal, plan] of absent) {
+    const extraMenu = menuForProduction(plan);
+    if (extraMenu) {
+      dayMenus.push(extraMenu);
+      absent.delete(meal);
+    }
+  }
   const meals = new Set();
   const components = [];
   let incomplete = false;
   for (const dayMenu of dayMenus) {
-    const meal = normalizeTurno(dayMenu.turno);
+    const meal = OperationalPlanning.mealKey(dayMenu.turno);
     if (meals.has(meal)) { incomplete = true; continue; }
     meals.add(meal);
-    const forecast = dayMenu === menu ? estimate : estimateProduction(dayMenu, sourcePlans);
-    if (forecast.warnings?.length) incomplete = true;
+    const forecast = estimateProduction(dayMenu, sourcePlans);
+    if (forecast.warnings?.length || (forecast.pacientes > 0 && !dayMenu.proteinaPaciente)
+        || (forecast.colaboradores > 0 && !dayMenu.prato)) incomplete = true;
     components.push(...menuDemandComponents(dayMenu, forecast));
   }
-  if (sourcePlans?.some(plan => plan.unidadeId === menu.unidadeId &&
-      !meals.has(normalizeTurno(plan.refeicao)))) incomplete = true;
+  if (absent.has("almoco") || absent.has("jantar")) incomplete = true;
   const result = OperationalPlanning.supply(components, currentData.products, currentData.deliveries,
     menu.unidadeId, date, dateIsoFromToday(0));
   if (incomplete) result.push({label: "Revisão do dia", name: "Planejamento incompleto", needed: 0, unit: "", stock: 0,
     incoming: 0, buy: null, status: "Revisar dados", confidence: "Baixa",
-    explanation: "Há refeições sem cardápio, cardápios duplicados ou regras de per capita ausentes. Revise antes de gerar compra."});
+    explanation: "Confira as fontes da demanda, os cardápios do almoço e jantar e as regras de per capita antes de gerar compra."});
   return result;
 }
 
@@ -7435,10 +7462,11 @@ async function markInvoiceLaunched() {
 async function generatePurchaseOrder() {
   const menu = currentPage === "producao" ? menuForProduction(selectedProductionPlan()) : selectedMenu();
   if (!menu?.unidadeId) { showToast("Selecione um cardápio com data e unidade para calcular compras."); return; }
-  const plans = currentPage === "producao" ? productionDemandPlans(dashboardFilters.destinos.data) : undefined;
-  const estimate = estimateProduction(menu, plans);
-  const supply = menuSupplyAnalysis(menu, estimate, plans);
-  if (!supply.length || estimate.warnings?.length || supply.some(item => item.buy == null || !item.product || item.confidence === "Baixa")) {
+  const date = dateIso(menu.dataIso || menu.data);
+  const sourceWarning = demandSourceWarnings(date)[0];
+  if (sourceWarning) { showToast(sourceWarning); return; }
+  const supply = menuSupplyAnalysis(menu);
+  if (!supply.length || supply.some(item => item.buy == null || !item.product || item.confidence === "Baixa")) {
     currentPage = "cardapios"; selectedRows.cardapios = menu.id; window.location.hash = currentPage; render();
     showToast("Revise os vínculos, per capita, saldos e validades em Necessidade e abastecimento antes de gerar compra."); return;
   }
@@ -7455,7 +7483,7 @@ async function generatePurchaseOrder() {
     unidade: menu.unidadeNome || menu.unidadeId, unidadeNome: menu.unidadeNome || menu.unidadeId,
     fornecedor: "Revisar fornecedores", itens: needed.length, valor: "R$ 0,00",
     entrega: formatDatePt(dateIso(menu.dataIso || menu.data)), status: "Pendente",
-    origem: "Demanda menos estoque utilizável e entregas confirmadas; requer revisão",
+    origem: "Demanda consolidada dos cardápios do dia menos estoque utilizável e entregas confirmadas. Requer revisão.",
     produtos: needed.map(item => ({ id: item.product.id, nome: item.name, quantidade: item.buy,
       unidade: item.unit, sugestao: item.explanation, confianca: item.confidence })),
     atualizadoEm: Date.now()

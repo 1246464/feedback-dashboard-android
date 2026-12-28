@@ -288,3 +288,35 @@ test('censo separa extras pendentes da fila e abre o pedido para aprovação', a
     h.dom.window.close();
   }
 });
+
+test('Cardápios acompanha a demanda da data selecionada sem alterar o filtro de Destinos', async () => {
+  const h = await open();
+  try {
+    const { window } = h.dom;
+    const dates = ['2026-12-20', '2026-12-21'];
+    const menus = Object.fromEntries(dates.map(date => [date, {tarde: {
+      pratoPrincipal: 'Arroz teste', proteinaPaciente: 'Frango', unidadeId: 'matriz', status: 'Aprovado'
+    }}]));
+    window.fixtureMenus(menus);
+    dates.forEach((date, i) => window.fixtureCensus(date, Object.fromEntries(
+      Array.from({length: i + 2}, (_, n) => [`pessoa_${n}`, {
+        id: `pessoa_${n}`, data: date, unidadeId: 'matriz', setorNome: 'Maternidade',
+        refeicao: 'Almoço', dieta: 'Geral', status: 'PENDENTE'
+      }])
+    )));
+    window.eval('currentPage = "cardapios"; dashboardFilters.destinos.data = "2026-12-19"; render()');
+    for (let i = 0; i < dates.length; i++) {
+      const date = dates[i];
+      window.eval(`selectedRows.cardapios = "${date}_tarde"; render()`);
+      for (let attempt = 0; attempt < 20; attempt++) {
+        if (window.eval(`currentData.demandSources.dates.includes("${date}")`)) break;
+        await pause();
+      }
+      assert.equal(window.eval('estimateProduction(selectedMenu()).total'), i + 2);
+      assert.ok(window.fixtureListenerPaths().includes(`censosAlimentaresEmpresas/teste/${date}`));
+      assert.equal(window.eval('dashboardFilters.destinos.data'), '2026-12-19');
+    }
+    assert.ok(!window.fixtureListenerPaths().includes(`censosAlimentaresEmpresas/teste/${dates[0]}`));
+    assert.deepEqual(h.errors, []);
+  } finally { h.dom.window.close(); }
+});

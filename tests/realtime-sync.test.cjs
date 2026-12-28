@@ -46,7 +46,7 @@ test('revogação de acesso principal encerra todas as fontes', () => {
 });
 function controller() {
   const source=fs.readFileSync(require('node:path').join(__dirname,'../site-menugestor/dashboard.js'),'utf8');
-  const names=['stopRealtimeData','realtimeEditing','updateRealtimeHeader','flushRealtimeUpdate','loadFirebaseData','loadCensusDate'];
+  const names=['activeMenuDemandDate','stopRealtimeData','realtimeEditing','updateRealtimeHeader','flushRealtimeUpdate','loadFirebaseData','loadCensusDate'];
   const functions=names.map(name => {
     const match=new RegExp('(?:async )?function '+name+'\\(').exec(source);
     const rest=source.slice(match.index); const next=/\n(?:async )?function /.exec(rest.slice(1));
@@ -54,7 +54,7 @@ function controller() {
   }).join('\n');
   const timer=clock(), refs=new Map(), user={uid:'u1', emailVerified:true};
   const snapshot=value=>({val:()=>value});
-  const context={realtimeGeneration:0, stopRealtimeSubscription:null,settleRealtimeLoad:null,pendingRealtimeUpdate:null,realtimeEditorDirty:false,realtimeConnected:null,
+  const context={currentPage:'censo',watchedMenuDemandDate:'',realtimeGeneration:0, stopRealtimeSubscription:null,settleRealtimeLoad:null,pendingRealtimeUpdate:null,realtimeEditorDirty:false,realtimeConnected:null,
     currentEmpresaId:'a', currentData:{sourceLabel:'real'}, dashboardFilters:{censo:{data:'2026-10-13'}}, headerSource:{textContent:''}, modal:false,
     document:{activeElement:{matches:()=>false},querySelector:()=>context.modal ? {} : null},
     firebase:{auth:()=>({currentUser:user}),database:()=>({ref: path=>{if(!refs.has(path)) refs.set(path,new Ref(snapshot(path==='.info/connected' ? true : path==='usuarios/u1' ? {ativo:true,tipo:'admin',cargo:'GERENTE',empresaId:'a',unidadeId:'u1'} : {path}))); return refs.get(path);}})},

@@ -33,6 +33,7 @@ window.fixtureCensus=(date,records)=>{
   fixtureData.censosAlimentaresEmpresas.teste[date]=records;
   notifyFixture();
 };
+window.fixtureMenus=(menus)=>{fixtureData.empresas.teste.cardapios=menus;notifyFixture();};
 window.fixtureListenerPaths=()=>[...fixtureRefs.values()].filter(r=>r.listeners.size).map(r=>r.p);
 const fixtureUser={uid:'teste',email:'teste@example.invalid',emailVerified:true,displayName:'Teste local'};
 const fixtureAuth={currentUser:fixtureUser,onAuthStateChanged(fn){queueMicrotask(()=>fn(fixtureUser));},signOut(){return Promise.resolve();}};

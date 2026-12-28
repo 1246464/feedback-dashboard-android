@@ -122,7 +122,8 @@
     const manual = plans.filter((plan) => !["cancelado", "cancelada"].includes(normalize(plan.status)))
       .map((plan) => ({ ...plan, unidadeId: unitId(plan.unidadeId) }));
     for (const plan of manual) {
-      if (!plan.unidadeId || !plan.dataIso || plan.adicionalAoCenso) continue;
+      if (!plan.unidadeId || !plan.dataIso || plan.adicionalAoCenso
+          || normalize(plan.modalidade) === "transporte" || normalize(plan.publico).includes("extern")) continue;
       const key = groupKey(plan);
       covered.set(key, (covered.get(key) || 0) + asQuantity(plan.quantidade));
     }

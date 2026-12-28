@@ -57,3 +57,17 @@ test('Destinos só recebe a segunda data quando o perfil tem as permissões nece
   assert.ok(!policy.sources(db, 'a', profile({ permissoes: { producao: true } }), date, other)
     .some(source => source.ref.path.startsWith('censosAlimentaresEmpresas/')));
 });
+
+test('censo segue a data do cardápio de Compras com a mesma regra de acesso e sem assinar a data duas vezes', () => {
+  const db = {ref: path => ({path, orderByChild: () => ({equalTo: unit => ({path, unit})})})};
+  const base = '2026-12-16';
+  const destinationDate = '2026-12-17';
+  const menuDate = '2026-12-18';
+  const p = profile({permissoes: {censoAlimentarAtender: true, producao: true}});
+  const source = policy.sources(db, 'a', p, base, destinationDate, menuDate).find(s => s.target === 'menuCensusSnap');
+  assert.deepEqual(source.ref, {path: 'censosAlimentaresEmpresas/a/2026-12-18', unit: 'u1'});
+  assert.equal(policy.sources(db, 'a', p, base, destinationDate, destinationDate)
+    .filter(s => s.ref.path.endsWith(destinationDate)).length, 1);
+  assert.ok(!policy.sources(db, 'a', profile(), base, destinationDate, menuDate)
+    .some(s => s.target === 'menuCensusSnap'));
+});
