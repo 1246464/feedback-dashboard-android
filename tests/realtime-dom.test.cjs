@@ -70,6 +70,22 @@ test('revogação de estoque limpa dados e fecha o editor sem aguardar o formul�
   } finally {h.dom.window.close();}
 });
 
+test('troca de cargo remove os módulos do cargo anterior com o painel aberto', async () => {
+  const h = await open();
+  try {
+    const { window } = h.dom;
+    const root = h.document.querySelector('#dashboardRoot');
+    assert.match(root.textContent, /Arroz teste/);
+    window.fixtureProfile({ empresaId: 'teste', ativo: true, tipo: 'usuario', cargo: 'Copeira', unidadeId: 'matriz' });
+    for (let attempt = 0; attempt < 20 && !root.textContent.includes('Acesso não autorizado'); attempt++) await pause();
+    assert.doesNotMatch(root.textContent, /Arroz teste/);
+    assert.match(root.textContent, /Acesso não autorizado/);
+    assert.ok(!window.fixtureListenerPaths().includes('empresas/teste/ingredientes'));
+    assert.ok(window.fixtureListenerPaths().includes('solicitacoesRefeicaoEmpresas/teste'));
+    assert.deepEqual(h.errors, []);
+  } finally { h.dom.window.close(); }
+});
+
 test('bloqueio do usuário elimina os dados já carregados',async()=>{
   const h=await open(); try {
     h.dom.window.fixtureProfile({empresaId:'teste',ativo:false,tipo:'admin',cargo:'GERENTE',unidadeId:'matriz'});
