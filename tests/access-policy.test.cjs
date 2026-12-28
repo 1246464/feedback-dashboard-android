@@ -26,3 +26,19 @@ test('consultas restritas usam filtros no servidor e não pedem a raiz da empres
   const assembled=policy.assemble(stock,Object.fromEntries(stock.map((s,i)=>[s.key,policy.snapshot({['item'+i]:{unidadeId:s.ref.value}})])));
   assert.deepEqual(Object.keys(assembled.empresaSnap.child('ingredientes').val()),['item0','item1']);
 });
+
+test('Destinos só recebe a segunda data quando o perfil tem as permissões necessárias', () => {
+  const db = { ref: path => ({ path, orderByChild(field) {
+    return { path, field, equalTo: value => ({ path, field, value }) };
+  } }) };
+  const date = '2026-12-16';
+  const other = '2026-12-17';
+  const p = profile({ permissoes: { censoAlimentarAtender: true, producao: true } });
+  const destinationSource = policy.sources(db, 'a', p, date, other).find(source => source.target === 'destinationCensusSnap');
+  assert.deepEqual(destinationSource.ref, {
+    path: 'censosAlimentaresEmpresas/a/2026-12-17', field: 'unidadeId', value: 'u1'
+  });
+  assert.ok(!policy.sources(db, 'a', p, date, date).some(source => source.target === 'destinationCensusSnap'));
+  assert.ok(!policy.sources(db, 'a', profile({ permissoes: { producao: true } }), date, other)
+    .some(source => source.ref.path.startsWith('censosAlimentaresEmpresas/')));
+});
