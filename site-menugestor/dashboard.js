@@ -7722,10 +7722,9 @@ async function saveSelectedUnitRules() {
   const fields = Array.from(document.querySelectorAll("[data-unit-rule]"));
   if (!fields.length) throw new Error("Abra a área Regras por unidade para editar os horários.");
   fields.forEach((field) => {
-    if (!/^\d{2}:\d{2}$/.test(field.value)) throw new Error(`Informe um horário válido em ${field.closest("label")?.innerText || "todos os campos"}.`);
+    if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(field.value)) throw new Error(`Informe um horário válido em ${field.closest("label")?.innerText || "todos os campos"}.`);
     setNestedValue(rules, field.dataset.unitRule, field.value);
   });
-  unit.operationalRules = rules;
   if (!isDemoMode()) {
     await firebase.database().ref(`empresas/${currentEmpresaId}/unidades/${unit.id}/regrasOperacionais`).set({
       ...rules,
@@ -7733,6 +7732,7 @@ async function saveSelectedUnitRules() {
       atualizadoPor: currentAuthUser()?.uid || "admin_web"
     });
   }
+  unit.operationalRules = rules;
   await logUserAudit("REGRAS_UNIDADE_EDITADAS", { id: unit.id, name: unit.nome }, `Horários operacionais atualizados para ${unit.nome}`);
   render();
   showToast(`Regras de ${unit.nome} salvas.`);

@@ -24,6 +24,7 @@ import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 import com.example.visualizadorapp.utils.TurnoUtil;
+import com.example.visualizadorapp.utils.RegrasHorarioUnidade;
 import com.example.visualizadorapp.utils.FiltroVisibilidadeCardapio;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
@@ -64,6 +65,41 @@ public class ReservaActivity extends AppCompatActivity {
     private String plantaoRef;
     private String turnoReservaEmEnvio;
     private boolean dadosCarregados = false;
+    private final RegrasHorarioUnidade regrasHorario = new RegrasHorarioUnidade();
+    private DatabaseReference perfilHorarioRef;
+    private ValueEventListener perfilHorarioListener;
+
+    @Override protected void onStart() {
+        super.onStart();
+        FirebaseUser user = mAuth == null ? null : mAuth.getCurrentUser();
+        if (user == null) return;
+        perfilHorarioRef = database.child(FirebaseConstants.NODE_USUARIOS).child(user.getUid());
+        perfilHorarioListener = new ValueEventListener() {
+            @Override public void onDataChange(@NonNull DataSnapshot perfil) {
+                if (perfilHorarioListener == this) regrasHorario.observar(database, perfil, ReservaActivity.this::atualizarHorario);
+            }
+
+            @Override public void onCancelled(@NonNull DatabaseError error) {
+                if (perfilHorarioListener != this) return;
+                regrasHorario.parar();
+                atualizarHorario();
+            }
+        };
+        perfilHorarioRef.addValueEventListener(perfilHorarioListener);
+    }
+
+    @Override protected void onStop() {
+        if (perfilHorarioListener != null) perfilHorarioRef.removeEventListener(perfilHorarioListener);
+        perfilHorarioListener = null;
+        regrasHorario.parar();
+        atualizarHorario();
+        super.onStop();
+    }
+
+    private void atualizarHorario() {
+        if (dadosCarregados) atualizarInfoReserva();
+        atualizarInterfaceReservas();
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -127,15 +163,14 @@ public class ReservaActivity extends AppCompatActivity {
                 // 2. Após dados do usuário, carrega referência de plantão para cálculo 12x36
                 carregarReferenciaPlantao(() -> {
                     dadosCarregados = true;
-                    atualizarInfoReserva();
-                    btnReservar.setEnabled(true);
+                    atualizarHorario();
                     observarReservas(user.getUid());
                 });
             }
             @Override
             public void onCancelled(@NonNull DatabaseError error) {
                 dadosCarregados = true;
-                btnReservar.setEnabled(true);
+                atualizarHorario();
             }
         });
 
@@ -186,12 +221,10 @@ public class ReservaActivity extends AppCompatActivity {
         }
 
         // Desativa botão se usuário já fez todas as reservas possíveis para seu turno
-        if (dadosCarregados && horarioUsuario != null) {
-            String h = horarioUsuario.trim();
-            boolean isNoite = h.equals("18:00-06:00") || h.equalsIgnoreCase("NOITE");
-            boolean podeAindaReservar = isNoite ? (reservaJanta == null) : (reservaAlmoco == null);
-            btnReservar.setEnabled(podeAindaReservar && turnoReservaEmEnvio == null);
-        }
+        boolean isNoite = TurnoUtil.TURNO_JANTA.equals(TurnoUtil.getTurnoDoUsuario(horarioUsuario));
+        boolean podeAindaReservar = isNoite ? reservaJanta == null : reservaAlmoco == null;
+        btnReservar.setEnabled(dadosCarregados && regrasHorario.pronta() && horarioUsuario != null
+                && podeAindaReservar && turnoReservaEmEnvio == null);
     }
 
     private String statusExibido(String turno) {
@@ -218,7 +251,7 @@ public class ReservaActivity extends AppCompatActivity {
     }
 
     private void prepararReserva() {
-        if (!dadosCarregados) {
+        if (!dadosCarregados || !regrasHorario.pronta()) {
             Toast.makeText(this, "⏳ Aguarde, carregando dados...", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -230,19 +263,19 @@ public class ReservaActivity extends AppCompatActivity {
         boolean podeAlmoco, podeJanta;
         if (dataRef != null && plantaoRef != null) {
             // Cálculo dinâmico: correto para escala 12x36 (MANHA e NOITE)
-            podeAlmoco = TurnoUtil.podeReservar(TurnoUtil.TURNO_ALMOCO) &&
+            podeAlmoco = regrasHorario.podeReservar(TurnoUtil.TURNO_ALMOCO) &&
                          FiltroVisibilidadeCardapio.podeVerCardapio(horarioUsuario, TurnoUtil.TURNO_ALMOCO, dataHoje, plantaoUsuario, dataRef, plantaoRef) &&
                          reservaAlmoco == null;
-            podeJanta = TurnoUtil.podeReservar(TurnoUtil.TURNO_JANTA) &&
+            podeJanta = regrasHorario.podeReservar(TurnoUtil.TURNO_JANTA) &&
                         FiltroVisibilidadeCardapio.podeVerCardapio(horarioUsuario, TurnoUtil.TURNO_JANTA, dataHoje, plantaoUsuario, dataRef, plantaoRef) &&
                         reservaJanta == null;
         } else {
             // Fallback: usa dias fixos de semana (5x2) ou plantão estático
             int[] diasTrabalho = FiltroVisibilidadeCardapio.obterDiasTrabalho(horarioUsuario, plantaoUsuario);
-            podeAlmoco = TurnoUtil.podeReservar(TurnoUtil.TURNO_ALMOCO) &&
+            podeAlmoco = regrasHorario.podeReservar(TurnoUtil.TURNO_ALMOCO) &&
                          FiltroVisibilidadeCardapio.podeVerCardapio(horarioUsuario, TurnoUtil.TURNO_ALMOCO, dataHoje, diasTrabalho) &&
                          reservaAlmoco == null;
-            podeJanta = TurnoUtil.podeReservar(TurnoUtil.TURNO_JANTA) &&
+            podeJanta = regrasHorario.podeReservar(TurnoUtil.TURNO_JANTA) &&
                         FiltroVisibilidadeCardapio.podeVerCardapio(horarioUsuario, TurnoUtil.TURNO_JANTA, dataHoje, diasTrabalho) &&
                         reservaJanta == null;
         }
@@ -254,13 +287,13 @@ public class ReservaActivity extends AppCompatActivity {
             } else if (reservaAlmoco != null || reservaJanta != null) {
                 motivo = "Você já fez sua reserva para hoje. ✅";
             } else {
-                boolean foraHorario = !TurnoUtil.podeReservar(TurnoUtil.TURNO_ALMOCO)
-                        && !TurnoUtil.podeReservar(TurnoUtil.TURNO_JANTA);
+                boolean foraHorario = !regrasHorario.podeReservar(TurnoUtil.TURNO_ALMOCO)
+                        && !regrasHorario.podeReservar(TurnoUtil.TURNO_JANTA);
                 if (foraHorario) {
                     boolean isNoite = horarioUsuario.contains("18:00-06:00")
                             || horarioUsuario.equalsIgnoreCase("NOITE");
-                    motivo = "Fora do horário de reserva.\n"
-                            + TurnoUtil.getHorarioFuncionamento(isNoite ? TurnoUtil.TURNO_JANTA : TurnoUtil.TURNO_ALMOCO);
+                    String turno = isNoite ? TurnoUtil.TURNO_JANTA : TurnoUtil.TURNO_ALMOCO;
+                    motivo = "Fora do horário de reserva.\nReservas disponíveis em " + regrasHorario.janelaReserva(turno);
                 } else {
                     motivo = "Hoje é dia de folga para seu plantão.\n" + calcularSituacaoHoje();
                 }
@@ -286,9 +319,14 @@ public class ReservaActivity extends AppCompatActivity {
 
         new AlertDialog.Builder(this)
             .setTitle("Confirmar Reserva")
-            .setMessage("Deseja confirmar sua reserva para o " + turno + "?\n⏰ Válida até às " + TurnoUtil.getHoraLimiteRetirada(turno))
+            .setMessage("Deseja confirmar sua reserva para o " + turno + "?\n⏰ Válida até às " + regrasHorario.limiteRetirada(turno))
             .setPositiveButton("Sim, Reservar", (dialog, which) -> {
                 if (turnoReservaEmEnvio != null) return;
+                if (!regrasHorario.pronta() || !regrasHorario.podeReservar(turno)) {
+                    Toast.makeText(this, "O horário de reserva mudou ou encerrou. Confira os horários da unidade.",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
                 turnoReservaEmEnvio = turno;
                 atualizarInterfaceReservas();
 
@@ -342,6 +380,10 @@ public class ReservaActivity extends AppCompatActivity {
 
     private void atualizarInfoReserva() {
         if (txtInfoReserva == null) return;
+        if (!regrasHorario.pronta()) {
+            txtInfoReserva.setText("Horários de reserva da unidade indisponíveis.");
+            return;
+        }
         if (horarioUsuario == null) {
             txtInfoReserva.setText("⚠️ Seu horário de trabalho não está configurado. Fale com o administrador.");
             return;
@@ -355,19 +397,19 @@ public class ReservaActivity extends AppCompatActivity {
         if (is5x2) {
             info.append("🕐 Turno: Segunda a Sexta (07:00–17:00)\n");
             info.append("🍽️ Refeição: Almoço\n");
-            info.append("⏰ Reservas abertas: 06:00 às 14:00");
+            info.append("⏰ Reservas abertas: ").append(regrasHorario.janelaReserva(TurnoUtil.TURNO_ALMOCO));
         } else if (isManha) {
             info.append("🌅 Turno: Manhã (06:00–18:00)\n");
             if (plantaoUsuario != null)
                 info.append("👥 Seu Plantão: ").append(plantaoUsuario.toUpperCase()).append("\n");
             info.append(calcularSituacaoHoje()).append("\n");
-            info.append("🍽️ Refeição: Almoço | ⏰ Reserve: 06:00 às 14:00");
+            info.append("🍽️ Refeição: Almoço | ⏰ Reserve: ").append(regrasHorario.janelaReserva(TurnoUtil.TURNO_ALMOCO));
         } else if (isNoite) {
             info.append("🌙 Turno: Noite (18:00–06:00)\n");
             if (plantaoUsuario != null)
                 info.append("👥 Seu Plantão: ").append(plantaoUsuario.toUpperCase()).append("\n");
             info.append(calcularSituacaoHoje()).append("\n");
-            info.append("🍽️ Refeição: Jantar | ⏰ Reserve: 19:00 às 22:00");
+            info.append("🍽️ Refeição: Jantar | ⏰ Reserve: ").append(regrasHorario.janelaReserva(TurnoUtil.TURNO_JANTA));
         } else {
             info.append("ℹ️ ").append(FiltroVisibilidadeCardapio.getDescricaoRegras(horarioUsuario));
         }

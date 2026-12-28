@@ -22,7 +22,6 @@ import com.example.visualizadorapp.utils.FcmSubscriptionManager;
 import com.example.visualizadorapp.utils.PushDeviceRegistration;
 import com.example.visualizadorapp.utils.SessionManager;
 import com.example.visualizadorapp.utils.FirebaseConstants;
-import com.example.visualizadorapp.utils.RegrasHorarioUnidade;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.database.DataSnapshot;
@@ -90,8 +89,6 @@ public class RedirecionadorActivity extends AppCompatActivity {
                 String perfil = snapshot.child("perfil").getValue(String.class);
                 String papel = snapshot.child("papel").getValue(String.class);
                 String empresaId = EmpresaContext.normalizarEmpresaId(snapshot.child(FirebaseConstants.FIELD_EMPRESA_ID).getValue(String.class));
-                String unidadeId = snapshot.child(FirebaseConstants.FIELD_UNIDADE_ID).getValue(String.class);
-                String unidadeCodigo = snapshot.child(FirebaseConstants.FIELD_UNIDADE_CODIGO).getValue(String.class);
                 String nome = snapshot.child(FirebaseConstants.FIELD_NOME).getValue(String.class);
                 Boolean ativo = snapshot.child("ativo").getValue(Boolean.class);
                 Boolean funcionario = snapshot.child("funcionario").getValue(Boolean.class);
@@ -105,9 +102,7 @@ public class RedirecionadorActivity extends AppCompatActivity {
                 atualizarUltimoAcesso(uid, empresaId, nome);
                 FcmSubscriptionManager.clear(RedirecionadorActivity.this);
                 PushDeviceRegistration.register(RedirecionadorActivity.this);
-                String unidadeRegra = unidadeId != null && !unidadeId.trim().isEmpty() ? unidadeId : unidadeCodigo;
-                RegrasHorarioUnidade.carregar(database, empresaId, unidadeRegra,
-                        () -> redirecionarPorPerfil(uid, snapshot, cargoStr, tipo, perfil, papel, funcionario));
+                redirecionarPorPerfil(uid, snapshot, cargoStr, tipo, perfil, papel, funcionario);
             }
 
             @Override

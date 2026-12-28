@@ -8,134 +8,175 @@ import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.ValueEventListener;
 
 import java.util.Calendar;
-import java.util.HashMap;
 import java.util.Locale;
-import java.util.Map;
 
 /** Cache das janelas de refeição da unidade ativa, com padrões retrocompatíveis. */
 public final class RegrasHorarioUnidade {
 
-    private static final Map<String, Janela> JANELAS = new HashMap<>();
+    private static final Janela ALMOCO_PADRAO =
+            new Janela("11:00", "14:00", "06:00", "14:00", "11:30", "15:00", "18:00");
+    private static final Janela JANTAR_PADRAO =
+            new Janela("18:00", "22:00", "19:00", "22:00", "18:30", "23:00", "00:00");
 
-    static {
-        restaurarPadroes();
-    }
+    private Janela almoco = ALMOCO_PADRAO;
+    private Janela jantar = JANTAR_PADRAO;
+    private DatabaseReference reference;
+    private ValueEventListener listener;
+    private String codigoAtual = "";
+    private boolean pronta;
 
-    private RegrasHorarioUnidade() {}
-
-    public static void carregar(DatabaseReference root, String empresaId, String unidadeId, Runnable concluido) {
-        restaurarPadroes();
-        if (empresaId == null || empresaId.trim().isEmpty() || unidadeId == null || unidadeId.trim().isEmpty()) {
-            concluido.run();
+    public void observar(DatabaseReference root, DataSnapshot perfil, Runnable mudou) {
+        String empresa = valor(perfil.child(FirebaseConstants.FIELD_EMPRESA_ID));
+        String unidade = valor(perfil.child(FirebaseConstants.FIELD_UNIDADE_ID));
+        String codigo = valor(perfil.child(FirebaseConstants.FIELD_UNIDADE_CODIGO));
+        if (empresa.isEmpty() || (unidade.isEmpty() && codigo.isEmpty())) {
+            parar();
+            // Perfis antigos vinculados apenas à empresa usam os horários padrão.
+            pronta = !empresa.isEmpty();
+            mudou.run();
             return;
         }
-        root.child(FirebaseConstants.NODE_EMPRESAS)
-                .child(EmpresaContext.normalizarEmpresaId(empresaId))
-                .child("unidades")
-                .child(unidadeId)
-                .child("regrasOperacionais")
-                .child("refeicoes")
-                .addListenerForSingleValueEvent(new ValueEventListener() {
-                    @Override
-                    public void onDataChange(@NonNull DataSnapshot snapshot) {
-                        aplicar(snapshot.child("almoco"), "ALMOÇO");
-                        DataSnapshot jantar = snapshot.child("jantar").exists()
-                                ? snapshot.child("jantar") : snapshot.child("janta");
-                        aplicar(jantar, "JANTA");
-                        concluido.run();
-                    }
+        DatabaseReference unidades = root.child(FirebaseConstants.NODE_EMPRESAS).child(empresa).child("unidades");
+        boolean procurarCodigo = unidade.isEmpty();
+        DatabaseReference next = procurarCodigo ? unidades
+                : unidades.child(unidade).child("regrasOperacionais").child("refeicoes");
+        if (next.equals(reference) && codigo.equals(codigoAtual)) return;
+        parar();
+        reference = next;
+        codigoAtual = codigo;
+        listener = new ValueEventListener() {
+            @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
+                if (listener != this) return;
+                DataSnapshot origem = procurarCodigo ? regrasPeloCodigo(snapshot, codigo) : snapshot;
+                if (origem != null) aplicar(origem);
+                pronta = origem != null;
+                mudou.run();
+            }
 
-                    @Override
-                    public void onCancelled(@NonNull DatabaseError error) {
-                        concluido.run();
-                    }
-                });
+            @Override public void onCancelled(@NonNull DatabaseError error) {
+                if (listener != this) return;
+                parar();
+                mudou.run();
+            }
+        };
+        mudou.run();
+        next.addValueEventListener(listener);
     }
 
-    public static boolean dentroDoServico(String turno) {
+    public void parar() {
+        if (listener != null) reference.removeEventListener(listener);
+        reference = null;
+        listener = null;
+        codigoAtual = "";
+        pronta = false;
+        almoco = ALMOCO_PADRAO;
+        jantar = JANTAR_PADRAO;
+    }
+
+    private static DataSnapshot regrasPeloCodigo(DataSnapshot unidades, String codigo) {
+        for (DataSnapshot unidade : unidades.getChildren()) {
+            if (codigo.equals(unidade.getKey()) || codigo.equals(valor(unidade.child("codigo")))
+                    || codigo.equals(valor(unidade.child(FirebaseConstants.FIELD_UNIDADE_CODIGO)))) {
+                return unidade.child("regrasOperacionais").child("refeicoes");
+            }
+        }
+        return null;
+    }
+
+    public boolean pronta() {
+        return pronta;
+    }
+
+    void aplicar(DataSnapshot snapshot) {
+        almoco = lerJanela(snapshot.child("almoco"), ALMOCO_PADRAO);
+        DataSnapshot noite = snapshot.hasChild("jantar") ? snapshot.child("jantar") : snapshot.child("janta");
+        jantar = lerJanela(noite, JANTAR_PADRAO);
+    }
+
+    public boolean dentroDoServico(String turno) {
         Janela janela = janela(turno);
         return dentro(agora(), janela.servicoInicio, janela.servicoFim);
     }
 
-    public static boolean podeReservar(String turno) {
+    public boolean podeReservar(String turno) {
+        return podeReservarNoMinuto(turno, agora());
+    }
+
+    boolean podeReservarNoMinuto(String turno, int minuto) {
         Janela janela = janela(turno);
-        return dentro(agora(), janela.reservaInicio, janela.reservaFim);
+        return dentro(minuto, janela.reservaInicio, janela.reservaFim);
     }
 
-    public static boolean podeAvaliar() {
+    public boolean podeAvaliar() {
         int atual = agora();
-        for (Janela janela : JANELAS.values()) {
-            if (dentro(atual, janela.avaliacaoInicio, janela.avaliacaoFim)) return true;
-        }
-        return false;
+        return podeAvaliarNoMinuto(atual);
     }
 
-    public static boolean podeEscolher(String turno) {
+    boolean podeAvaliarNoMinuto(int atual) {
+        return dentro(atual, almoco.avaliacaoInicio, almoco.avaliacaoFim)
+                || dentro(atual, jantar.avaliacaoInicio, jantar.avaliacaoFim);
+    }
+
+    public boolean podeEscolher(String turno) {
         Janela janela = janela(turno);
         int inicio = normalizarMinutos(janela.servicoInicio) - 120;
         if (inicio < 0) inicio += 24 * 60;
         return dentro(agora(), minutosParaTexto(inicio), janela.servicoFim);
     }
 
-    public static String janelaServico(String turno) {
+    public String janelaServico(String turno) {
         Janela janela = janela(turno);
         return janela.servicoInicio + "–" + janela.servicoFim;
     }
 
-    public static String janelaReserva(String turno) {
+    public String janelaReserva(String turno) {
         Janela janela = janela(turno);
         return janela.reservaInicio + "–" + janela.reservaFim;
     }
 
-    public static String janelaEscolha(String turno) {
+    public String janelaEscolha(String turno) {
         Janela janela = janela(turno);
         int inicio = normalizarMinutos(janela.servicoInicio) - 120;
         if (inicio < 0) inicio += 24 * 60;
         return minutosParaTexto(inicio) + "–" + janela.servicoFim;
     }
 
-    public static String limiteRetirada(String turno) {
+    public String limiteRetirada(String turno) {
         return janela(turno).retiradaLimite;
     }
 
-    public static String turnoParaMinuto(int minuto) {
+    public String turnoParaMinuto(int minuto) {
         if (dentro(minuto, janela("ALMOÇO").servicoInicio, janela("ALMOÇO").servicoFim)) return "ALMOÇO";
         if (dentro(minuto, janela("JANTA").servicoInicio, janela("JANTA").servicoFim)) return "JANTA";
         return null;
     }
 
-    private static synchronized void restaurarPadroes() {
-        JANELAS.clear();
-        JANELAS.put("ALMOÇO", new Janela("11:00", "14:00", "06:00", "14:00", "11:30", "15:00", "18:00"));
-        JANELAS.put("JANTA", new Janela("18:00", "22:00", "19:00", "22:00", "18:30", "23:00", "00:00"));
-    }
-
-    private static synchronized void aplicar(DataSnapshot snapshot, String turno) {
-        if (!snapshot.exists()) return;
-        Janela atual = janela(turno);
-        JANELAS.put(turno, new Janela(
-                texto(snapshot, "servicoInicio", atual.servicoInicio),
-                texto(snapshot, "servicoFim", atual.servicoFim),
-                texto(snapshot, "reservaInicio", atual.reservaInicio),
-                texto(snapshot, "reservaFim", atual.reservaFim),
-                texto(snapshot, "avaliacaoInicio", atual.avaliacaoInicio),
-                texto(snapshot, "avaliacaoFim", atual.avaliacaoFim),
-                texto(snapshot, "retiradaLimite", atual.retiradaLimite)
-        ));
+    private static Janela lerJanela(DataSnapshot snapshot, Janela padrao) {
+        return new Janela(
+                texto(snapshot, "servicoInicio", padrao.servicoInicio),
+                texto(snapshot, "servicoFim", padrao.servicoFim),
+                texto(snapshot, "reservaInicio", padrao.reservaInicio),
+                texto(snapshot, "reservaFim", padrao.reservaFim),
+                texto(snapshot, "avaliacaoInicio", padrao.avaliacaoInicio),
+                texto(snapshot, "avaliacaoFim", padrao.avaliacaoFim),
+                texto(snapshot, "retiradaLimite", padrao.retiradaLimite)
+        );
     }
 
     private static String texto(DataSnapshot snapshot, String campo, String padrao) {
-        Object value = snapshot.child(campo).getValue();
-        String text = value == null ? "" : String.valueOf(value).trim();
-        return text.matches("\\d{2}:\\d{2}") ? text : padrao;
+        String text = valor(snapshot.child(campo));
+        return text.matches("(?:[01][0-9]|2[0-3]):[0-5][0-9]") ? text : padrao;
     }
 
-    private static Janela janela(String turno) {
+    private static String valor(DataSnapshot snapshot) {
+        Object value = snapshot.getValue();
+        return value instanceof String ? ((String) value).trim() : "";
+    }
+
+    private Janela janela(String turno) {
         String normalizado = turno == null ? "" : turno.trim().toUpperCase(Locale.ROOT);
-        if ("JANTAR".equals(normalizado) || "NOITE".equals(normalizado)) normalizado = "JANTA";
-        if ("TARDE".equals(normalizado)) normalizado = "ALMOÇO";
-        Janela result = JANELAS.get(normalizado);
-        return result != null ? result : JANELAS.get("ALMOÇO");
+        return "JANTA".equals(normalizado) || "JANTAR".equals(normalizado) || "NOITE".equals(normalizado)
+                ? jantar : almoco;
     }
 
     private static int agora() {

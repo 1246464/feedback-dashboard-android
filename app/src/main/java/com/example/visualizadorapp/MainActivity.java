@@ -31,6 +31,7 @@ import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.SessionManager;
 import com.example.visualizadorapp.utils.TurnoUtil;
+import com.example.visualizadorapp.utils.RegrasHorarioUnidade;
 import com.example.visualizadorapp.utils.PermissaoAcesso;
 import com.example.visualizadorapp.viewmodel.MainActivityViewModel;
 import java.text.SimpleDateFormat;
@@ -65,6 +66,16 @@ public class MainActivity extends AppCompatActivity {
     private DatabaseReference requestUserRef, requestConfigRef;
     private ValueEventListener requestUserListener, requestConfigListener;
     private DataSnapshot requestUser, requestConfig;
+    private final RegrasHorarioUnidade regrasHorario = new RegrasHorarioUnidade();
+    private boolean enviandoEscolha;
+    private boolean enviandoAvaliacao;
+    private final Handler horarioHandler = new Handler(Looper.getMainLooper());
+    private final Runnable relogioHorario = new Runnable() {
+        @Override public void run() {
+            atualizarControlesDeHorario();
+            horarioHandler.postDelayed(this, 60000L - System.currentTimeMillis() % 60000L);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -264,26 +275,35 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        boolean podeEscolher = TurnoUtil.estaNoHorarioEscolha(horarioUsuario);
-        boolean podeReservar = TurnoUtil.estaNoHorarioReserva(horarioUsuario);
-        String janelaEscolha = TurnoUtil.getJanelaEscolha(horarioUsuario);
-        String janelaReserva = TurnoUtil.getJanelaReserva(horarioUsuario);
+        String turno = TurnoUtil.getTurnoDoUsuario(horarioUsuario);
+        boolean pronta = regrasHorario.pronta();
+        boolean podeEscolher = pronta && regrasHorario.podeEscolher(turno);
+        boolean podeReservar = pronta && regrasHorario.podeReservar(turno);
+        String janelaEscolha = regrasHorario.janelaEscolha(turno);
+        String janelaReserva = regrasHorario.janelaReserva(turno);
 
-        btnConfirmarEscolha.setEnabled(podeEscolher && cardapioCarregado);
-        if (!podeEscolher) {
+        btnConfirmarEscolha.setEnabled(podeEscolher && cardapioCarregado && !enviandoEscolha);
+        btnReservarPrato.setEnabled(podeReservar && cardapioCarregado);
+        btnSugestoes.setEnabled(true);
+        if (!pronta) {
+            if (!enviandoEscolha) btnConfirmarEscolha.setText("Horário de escolha indisponível");
+            btnReservarPrato.setText("Horário de reserva indisponível");
+            return;
+        }
+        if (enviandoEscolha) {
+            btnConfirmarEscolha.setText("Enviando…");
+        } else if (!podeEscolher) {
             btnConfirmarEscolha.setText("🕐 Escolha disponível das " + janelaEscolha);
         } else {
             btnConfirmarEscolha.setText("Confirmar Escolha");
         }
 
-        btnReservarPrato.setEnabled(podeReservar && cardapioCarregado);
         if (!podeReservar) {
             btnReservarPrato.setText("🕐 Reservar (disponível " + janelaReserva + ")");
         } else {
             btnReservarPrato.setText("🍽️ Reservar Prato");
         }
 
-        btnSugestoes.setEnabled(true);
     }
 
     private void iniciarCardapioSeCompleto(String uid) {
@@ -369,19 +389,25 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void atualizarControlesDeHorario() {
+        atualizarBotoesHorario();
+        atualizarVisibilidadeAvaliacao(Boolean.TRUE.equals(viewModel.getJaAvaliou().getValue()));
+    }
+
     private void atualizarVisibilidadeAvaliacao(boolean jaAvaliou) {
-        boolean podeAvaliar = TurnoUtil.podeAvaliar() && trabalhaHoje;
-        int vis = (podeAvaliar && !jaAvaliou) ? View.VISIBLE : View.GONE;
-        findViewById(R.id.cardAvaliacao).setVisibility(vis);
+        boolean podeAvaliar = regrasHorario.pronta() && regrasHorario.podeAvaliar() && trabalhaHoje && !jaAvaliou;
+        findViewById(R.id.cardAvaliacao).setVisibility(podeAvaliar ? View.VISIBLE : View.GONE);
+        btnEnviarAvaliacao.setEnabled(podeAvaliar && !enviandoAvaliacao);
     }
 
     private void configurarListeners(String uid, String hoje) {
         btnConfirmarEscolha.setOnClickListener(v -> {
-            if (!trabalhaHoje) return;
+            if (!trabalhaHoje || enviandoEscolha || !regrasHorario.pronta()
+                    || !regrasHorario.podeEscolher(TurnoUtil.getTurnoDoUsuario(horarioUsuario))) return;
             int id = radioGrupoEscolha.getCheckedRadioButtonId();
             if (id != -1) {
                 String escolha = ((RadioButton) findViewById(id)).getText().toString();
-                CharSequence rotulo = btnConfirmarEscolha.getText();
+                enviandoEscolha = true;
                 btnConfirmarEscolha.setText("Enviando…");
                 btnConfirmarEscolha.setEnabled(false);
                 Map<String, Object> dados = new HashMap<>();
@@ -390,22 +416,24 @@ public class MainActivity extends AppCompatActivity {
                 dados.put("empresaId", empresaIdAtual);
                 dados.put("timestamp", System.currentTimeMillis());
                 empresaNode(FirebaseConstants.NODE_ESCOLHAS).child(hoje).child(uid).setValue(dados).addOnSuccessListener(aVoid -> {
-                    btnConfirmarEscolha.setText(rotulo);
+                    enviandoEscolha = false;
+                    atualizarBotoesHorario();
                     Snackbar.make(v, "Escolha registrada!", Snackbar.LENGTH_SHORT).show();
                     viewModel.verificarVotoHoje(uid, hoje, empresaIdAtual);
                 }).addOnFailureListener(error -> {
-                    btnConfirmarEscolha.setText(rotulo);
-                    btnConfirmarEscolha.setEnabled(true);
+                    enviandoEscolha = false;
+                    atualizarBotoesHorario();
                     Snackbar.make(v, "Não foi possível registrar a escolha. Tente novamente.", Snackbar.LENGTH_LONG).show();
                 });
             }
         });
 
         btnEnviarAvaliacao.setOnClickListener(v -> {
-            if (!trabalhaHoje) return;
+            if (!trabalhaHoje || enviandoAvaliacao || !regrasHorario.pronta() || !regrasHorario.podeAvaliar()) return;
             int id = radioGrupoAvaliacao.getCheckedRadioButtonId();
             if (id != -1) {
                 CharSequence rotulo = btnEnviarAvaliacao.getText();
+                enviandoAvaliacao = true;
                 btnEnviarAvaliacao.setText("Enviando…");
                 btnEnviarAvaliacao.setEnabled(false);
                 Map<String, Object> aval = new HashMap<>();
@@ -416,12 +444,15 @@ public class MainActivity extends AppCompatActivity {
                 aval.put("empresaId", empresaIdAtual);
                 aval.put("data", System.currentTimeMillis());
                 empresaNode(FirebaseConstants.NODE_AVALIACOES).child(hoje).child(uid).setValue(aval).addOnSuccessListener(aVoid -> {
+                    enviandoAvaliacao = false;
                     btnEnviarAvaliacao.setText(rotulo);
+                    atualizarVisibilidadeAvaliacao(Boolean.TRUE.equals(viewModel.getJaAvaliou().getValue()));
                     Snackbar.make(v, "Feedback enviado!", Snackbar.LENGTH_SHORT).show();
                     viewModel.verificarAvaliacaoHoje(uid, hoje, empresaIdAtual);
                 }).addOnFailureListener(error -> {
+                    enviandoAvaliacao = false;
                     btnEnviarAvaliacao.setText(rotulo);
-                    btnEnviarAvaliacao.setEnabled(true);
+                    atualizarVisibilidadeAvaliacao(Boolean.TRUE.equals(viewModel.getJaAvaliou().getValue()));
                     Snackbar.make(v, "Não foi possível enviar o feedback. Tente novamente.", Snackbar.LENGTH_LONG).show();
                 });
             }
@@ -433,7 +464,8 @@ public class MainActivity extends AppCompatActivity {
             startActivity(new Intent(this, SugestoesActivity.class));
         });
         btnReservarPrato.setOnClickListener(v -> {
-            if (!trabalhaHoje) return;
+            if (!trabalhaHoje || !regrasHorario.pronta()
+                    || !regrasHorario.podeReservar(TurnoUtil.getTurnoDoUsuario(horarioUsuario))) return;
             startActivity(new Intent(this, ReservaActivity.class));
         });
         btnSolicitarRefeicaoExtra.setOnClickListener(v ->
@@ -452,11 +484,13 @@ public class MainActivity extends AppCompatActivity {
         FirebaseUser authUser = FirebaseAuth.getInstance().getCurrentUser();
         if (authUser == null || database == null) return;
         showRequestAccess();
+        relogioHorario.run();
         requestUserRef = database.child(FirebaseConstants.NODE_USUARIOS).child(authUser.getUid());
         requestUserListener = new ValueEventListener() {
             @Override public void onDataChange(@NonNull DataSnapshot user) {
                 if (requestUserListener != this) return;
                 requestUser = user;
+                regrasHorario.observar(database, user, MainActivity.this::atualizarControlesDeHorario);
                 String company = user.child(FirebaseConstants.FIELD_EMPRESA_ID).getValue(String.class);
                 DatabaseReference configRef = company == null || company.trim().isEmpty() ? null
                         : database.child(FirebaseConstants.NODE_EMPRESAS)
@@ -472,6 +506,8 @@ public class MainActivity extends AppCompatActivity {
             @Override public void onCancelled(@NonNull DatabaseError error) {
                 if (requestUserListener != this) return;
                 requestUser = null;
+                regrasHorario.parar();
+                atualizarControlesDeHorario();
                 stopRequestConfig();
                 showRequestAccess();
             }
@@ -515,6 +551,8 @@ public class MainActivity extends AppCompatActivity {
         requestUserListener = null;
         requestUser = null;
         stopRequestConfig();
+        horarioHandler.removeCallbacks(relogioHorario);
+        regrasHorario.parar();
         super.onStop();
     }
 }

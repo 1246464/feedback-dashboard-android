@@ -363,6 +363,24 @@ describe("solicitações de refeições", () => {
     await assertFails(set(ref(requester, path + "/modulo_inativo"), newRequest("modulo_inativo")));
   });
 
+  test("usuário comum com permissão individual envia extras com ou sem aprovação clínica", async () => {
+    const user = db("comum_a", "comum@a.test");
+    const requests = "solicitacoesRefeicaoEmpresas/" + empresaA;
+    const configure = (data) => env.withSecurityRulesDisabled((context) => update(ref(context.database()), data));
+    await configure({ "usuarios/comum_a/permissoes/solicitacoesRefeicaoCriar": true });
+    const payload = request({ id: "req_comum", criadoPor: "comum_a",
+      setorId: "recepcao", setorNome: "Recepção", beneficiarioIdade: 0 });
+    await assertFails(set(ref(user, requests + "/nome_curto"), { ...payload, id: "nome_curto", beneficiarioNome: "AB" }));
+    await assertFails(set(ref(user, requests + "/idade_invalida"), { ...payload, id: "idade_invalida", beneficiarioIdade: 131 }));
+    await assertSucceeds(set(ref(user, requests + "/req_comum"), payload));
+    const automatic = { ...payload, id: "req_automatico", status: "APROVADA",
+      aprovacaoObrigatoria: false, aprovadoPor: "sistema", aprovadoEm: 1000 };
+    const automaticRef = ref(user, requests + "/req_automatico");
+    await assertFails(set(automaticRef, automatic));
+    await configure({ ["empresas/" + empresaA + "/configuracoes/solicitacoesRefeicao/exigirAprovacaoClinica"]: false });
+    await assertSucceeds(set(automaticRef, automatic));
+  });
+
   test("médico consulta e aprova somente a própria unidade", async () => {
     const doctor = db("medico_a", "medico@a.test");
     await assertSucceeds(get(query(ref(doctor, `solicitacoesRefeicaoEmpresas/${empresaA}`), orderByChild("unidadeId"), equalTo("unidade_a"))));
@@ -415,6 +433,15 @@ describe("solicitações de refeições", () => {
     await assertFails(set(unsafeEventRef, { ...event, id: unsafeEventRef.key, beneficiarioNome: "Não pode vazar" }));
     await assertFails(update(eventRef, { processada: true }));
   });
+});
+
+test("gestor publica horários que o usuário comum consegue ler na própria empresa", async () => {
+  const path = "empresas/" + empresaA + "/unidades/unidade_a/regrasOperacionais/refeicoes/almoco";
+  const janela = { servicoInicio: "12:30", reservaFim: "13:30", avaliacaoInicio: "13:00" };
+  await assertSucceeds(set(ref(db("admin_a", "admin@a.test"), path), janela));
+  const result = await assertSucceeds(get(ref(db("comum_a", "comum@a.test"), path)));
+  assert.deepEqual(result.val(), janela);
+  await assertFails(get(ref(db("medico_b", "medico@b.test"), path)));
 });
 
 describe("censo alimentar", () => {
