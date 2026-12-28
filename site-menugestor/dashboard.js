@@ -3763,8 +3763,63 @@ function renderCensusExtras(records) {
   </section>`;
 }
 
+const censusMealOrder = ["Café da manhã", "Almoço", "Lanche", "Jantar", "Ceia"];
+
+function groupCensusPeople(records) {
+  const groups = new Map();
+  const normalized = (value) => String(value || "").trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  for (const item of records) {
+    const name = normalized(item.nomeExibicao);
+    const bed = normalized(item.leito);
+    const suffix = ":" + item.refeicao;
+    let identity;
+    if (item.fonteId && item.identificadorOrigem) {
+      identity = ["fonte", item.fonteId, item.identificadorOrigem, name];
+    } else if (name && name !== "identificacao nao informada" && bed) {
+      identity = ["leito", bed, name];
+    } else if (item.chaveOrigem?.includes(":pessoa:") && item.chaveOrigem.endsWith(suffix)) {
+      identity = ["origem", item.chaveOrigem.slice(0, -suffix.length)];
+    } else {
+      identity = ["registro", item.id];
+    }
+    const key = JSON.stringify([item.data, item.unidadeId, item.setorId, item.pessoaTipo, ...identity]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(item);
+  }
+  const order = (meal) => {
+    const index = censusMealOrder.indexOf(meal);
+    return index < 0 ? censusMealOrder.length : index;
+  };
+  return [...groups.values()].map((group) => group.sort((a, b) => order(a.refeicao) - order(b.refeicao)));
+}
+
+function renderCensusPerson(group, selected) {
+  const person = group[0];
+  const companion = person.pessoaTipo === "ACOMPANHANTE";
+  const location = [companion ? "Acompanhante" : "Paciente", person.leito, person.setorNome, person.unidadeNome]
+    .filter(Boolean).join(" · ");
+  const byMeal = new Map();
+  for (const item of group) {
+    if (!byMeal.has(item.refeicao)) byMeal.set(item.refeicao, []);
+    byMeal.get(item.refeicao).push(item);
+  }
+  return `<article class="census-person">
+    <header><h3>${escapeHtml(person.nomeExibicao)}</h3><p>${escapeHtml(location)}</p></header>
+    <ul class="census-person-meals">${[...byMeal.entries()].map(([meal, items]) => `<li>
+      <strong>${escapeHtml(meal)}</strong>
+      ${items.map((item) => `<button class="census-person-meal" type="button" data-row-type="censo"
+          data-row-id="${escapeHtml(item.id)}" aria-pressed="${selected?.id === item.id}"
+          aria-label="${escapeHtml(meal)} · ${escapeHtml(censusStatuses[item.status] || item.status)}">
+        <span>${escapeHtml(item.dieta)}</span>
+        <span>${item.status === "SERVIDO" ? '<span class="census-served-mark" aria-hidden="true">✓</span>' : ""}${censusStatusChip(item.status)}</span>
+      </button>`).join("")}
+    </li>`).join("")}</ul>
+  </article>`;
+}
+
 function renderCensus() {
   const records = filteredCensusRecords();
+  const people = groupCensusPeople(records);
   const allForDate = (currentData.censusRecords || []).filter((item) => item.data === dashboardFilters.censo.data);
   const selected = records.find((item) => item.id === selectedRows.censo) || records[0];
   if (selected) selectedRows.censo = selected.id;
@@ -3773,8 +3828,8 @@ function renderCensus() {
   const sectors = [...new Map([...allForDate, ...extrasForDate].filter((item) => item.setorId).map((item) => [item.setorId, item.setorNome || "Setor"])).entries()];
   const pending = records.filter((item) => item.status === "PENDENTE").length;
   const served = records.filter((item) => item.status === "SERVIDO").length;
-  const patients = records.filter((item) => item.pessoaTipo !== "ACOMPANHANTE").length;
-  const companions = records.filter((item) => item.pessoaTipo === "ACOMPANHANTE").length;
+  const patients = people.filter(([person]) => person.pessoaTipo !== "ACOMPANHANTE").length;
+  const companions = people.length - patients;
   const activeExtras = extras.filter((item) => ["APROVADA", "EM_PREPARO"].includes(item.status))
     .reduce((total, item) => total + (Number(item.quantidadeRefeicoes) || 1), 0);
   const lastSync = Math.max(0, ...allForDate.map((item) => Number(item.sincronizadoEm || 0)));
@@ -3785,19 +3840,19 @@ function renderCensus() {
       <label>Data<input type="date" value="${escapeHtml(dashboardFilters.censo.data)}" data-filter-page="censo" data-filter-key="data"></label>
       <label>Unidade<select data-filter-page="censo" data-filter-key="unidade"><option value="todas">Todas</option>${currentData.units.map((unit) => `<option value="${escapeHtml(unit.id)}" ${dashboardFilters.censo.unidade === unit.id ? "selected" : ""}>${escapeHtml(unit.nome)}</option>`).join("")}</select></label>
       <label>Setor<select data-filter-page="censo" data-filter-key="setor"><option value="todos">Todos</option>${sectors.map(([id, name]) => `<option value="${escapeHtml(id)}" ${dashboardFilters.censo.setor === id ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label>
-      <label>Refeição<select data-filter-page="censo" data-filter-key="refeicao"><option value="todas">Todas</option>${["Café da manhã", "Almoço", "Lanche", "Jantar", "Ceia"].map((meal) => `<option value="${meal}" ${dashboardFilters.censo.refeicao === meal ? "selected" : ""}>${meal}</option>`).join("")}</select></label>
+      <label>Refeição<select data-filter-page="censo" data-filter-key="refeicao"><option value="todas">Todas</option>${censusMealOrder.map((meal) => `<option value="${meal}" ${dashboardFilters.censo.refeicao === meal ? "selected" : ""}>${meal}</option>`).join("")}</select></label>
       <label>Status<select data-filter-page="censo" data-filter-key="status"><option value="todos">Todos</option>${Object.entries({ ...censusStatuses, ...censusExtraStatuses }).map(([id, label]) => `<option value="${id}" ${dashboardFilters.censo.status === id ? "selected" : ""}>${label}</option>`).join("")}</select></label>
     </section>
     ${kpiGrid([
       ["◌", patients, "pacientes", `${companions} acompanhante(s)`],
       ["◷", pending, "aguardando serviço", `${records.length} refeições filtradas`],
-      ["✓", served, "servidas", records.length ? `${Math.round(served / records.length * 100)}% da fila` : "sem registros"],
+      ["✓", served, "refeições servidas", records.length ? `${Math.round(served / records.length * 100)}% das refeições filtradas` : "sem registros"],
       ["+", activeExtras, "extras liberadas", "aprovadas ou em preparo"]
     ])}
     <section class="dashboard-grid census-workspace">
       <div class="panel census-list-panel">
-        <div class="panel-head"><div><h2>Fila operacional</h2><span>Dados mínimos necessários para distribuição</span></div></div>
-        ${records.length ? table(["Pessoa", "Leito", "Setor", "Refeição", "Dieta", "Plantão", "Status"], records.map((item) => `<tr class="${selected?.id === item.id ? "selected" : ""}" data-row-type="censo" data-row-id="${escapeHtml(item.id)}"><td><strong>${escapeHtml(item.nomeExibicao)}</strong><small>${item.pessoaTipo === "ACOMPANHANTE" ? "Acompanhante" : "Paciente"}</small></td><td>${escapeHtml(item.leito || "-")}</td><td>${escapeHtml(item.setorNome)}</td><td>${escapeHtml(item.refeicao)}<small>${escapeHtml(item.horarioPrevisto || "")}</small></td><td>${escapeHtml(item.dieta)}</td><td>${escapeHtml(item.plantao || "-")}</td><td>${censusStatusChip(item.status)}</td></tr>`)) : '<div class="operational-empty"><strong>Nenhum registro neste filtro</strong><span>Confira a data ou execute a sincronização das planilhas.</span></div>'}
+        <div class="panel-head"><div><h2>Refeições por pessoa</h2></div></div>
+        ${people.length ? `<div class="census-people">${people.map((person) => renderCensusPerson(person, selected)).join("")}</div>` : '<div class="operational-empty"><strong>Nenhum registro neste filtro</strong><span>Confira a data ou execute a sincronização das planilhas.</span></div>'}
       </div>
       ${censusDetail(selected)}
     </section>
@@ -8184,7 +8239,7 @@ document.addEventListener("click", async (event) => {
     openStockDrawer("item", row.querySelector("[data-stock-drawer]"));
     return;
   }
-  if (row && !event.target.closest("button, a, input, select")) {
+  if (row && (row.dataset.rowType === "censo" || !event.target.closest("button, a, input, select"))) {
     selectedRows[row.dataset.rowType] = row.dataset.rowId;
     render();
     return;

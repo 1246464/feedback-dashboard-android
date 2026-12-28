@@ -415,10 +415,10 @@ public class CensoAlimentarActivity extends AppCompatActivity {
             return bed == 0 ? text(left, "nomeExibicao").compareToIgnoreCase(text(right, "nomeExibicao")) : bed;
         });
         Set<String> queued = new HashSet<>();
+        Set<String> peopleInHistory = new HashSet<>();
         int visible = 0;
         int pendingCount = 0;
         int servedCount = 0;
-        boolean isToday = LocalDate.now(timeZone).toString().equals(censusDate);
         for (DataSnapshot record : ordered) {
             String sectorKey = text(record, "unidadeId") + "|" +
                     first(text(record, "setorId"), normalize(sectorName(record)));
@@ -428,7 +428,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
             boolean waiting = "PENDENTE".equals(status) || "DADOS_PENDENTES".equals(status);
             if ("SERVIDO".equals(status)) servedCount++;
             if (history) {
-                if (isToday && waiting && !CensoHorarioUtil.refeicaoAnterior(text(record, "refeicao"), currentMeal)) continue;
+                peopleInHistory.add(sectorKey + "|" + historyPersonKey(record));
             } else {
                 if (!waiting) continue;
                 String key = sectorKey + "|" + normalize(text(record, "leito")) + "|"
@@ -446,7 +446,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
             list.addView(buildSector(sector.getKey(), sectorName(record), sectorUnit,
                     sectors.getOrDefault(sector.getKey(), java.util.Collections.emptyList())));
         }
-        total.setText(visible + (history ? "\nregistros" : "\nna fila"));
+        total.setText(history ? peopleInHistory.size() + "\npessoas" : visible + "\nna fila");
         pending.setText(pendingCount + "\npendentes");
         served.setText(servedCount + "\nservidos");
         int extrasVisible = renderExtras();
@@ -489,8 +489,14 @@ public class CensoAlimentarActivity extends AppCompatActivity {
         LinearLayout labels = new LinearLayout(this);
         labels.setOrientation(LinearLayout.VERTICAL);
         labels.addView(textView(sector, 18, Color.rgb(21, 40, 57), true));
-        int count = entries.size();
-        String summary = history ? count + (count == 1 ? " registro" : " registros")
+        Map<String, List<DataSnapshot>> people = new LinkedHashMap<>();
+        if (history) {
+            for (DataSnapshot entry : entries) {
+                people.computeIfAbsent(historyPersonKey(entry), ignored -> new ArrayList<>()).add(entry);
+            }
+        }
+        int count = history ? people.size() : entries.size();
+        String summary = history ? count + (count == 1 ? " pessoa" : " pessoas")
                 : count == 0 ? "Sem pendências nesta refeição"
                 : count + (count == 1 ? " atendimento na fila" : " atendimentos na fila");
         TextView subtitle = textView(unit.isEmpty() ? summary : unit + " · " + summary,
@@ -518,6 +524,16 @@ public class CensoAlimentarActivity extends AppCompatActivity {
                             14, Color.rgb(69, 89, 107), false);
                     message.setPadding(dp(4), dp(8), dp(4), dp(13));
                     content.addView(message);
+                } else if (history) {
+                    String room = null;
+                    for (List<DataSnapshot> meals : people.values()) {
+                        String nextRoom = CensoHorarioUtil.quartoDoLeito(text(meals.get(0), "leito"));
+                        if (!nextRoom.equals(room)) {
+                            room = nextRoom;
+                            addRoomTitle(content, room);
+                        }
+                        content.addView(buildHistoryCard(meals));
+                    }
                 } else fillSector(content, entries);
             }
         };
@@ -531,27 +547,83 @@ public class CensoAlimentarActivity extends AppCompatActivity {
         return block;
     }
 
+    private static String historyPersonKey(DataSnapshot record) {
+        return CensoHorarioUtil.chavePessoaNoHistorico(text(record, "pessoaTipo"),
+                text(record, "nomeExibicao"), text(record, "leito"), text(record, "fonteId"),
+                text(record, "identificadorOrigem"), text(record, "chaveOrigem"),
+                text(record, "refeicao"), record.getKey());
+    }
+
+    private View buildHistoryCard(List<DataSnapshot> records) {
+        records.sort((a, b) -> Integer.compare(CensoHorarioUtil.ordemRefeicao(text(a, "refeicao")),
+                CensoHorarioUtil.ordemRefeicao(text(b, "refeicao"))));
+        DataSnapshot firstRecord = records.get(0);
+        LinearLayout card = newCensusCard();
+        card.addView(textView(first(text(firstRecord, "nomeExibicao"), "Pessoa sem nome"),
+                17, Color.rgb(21, 32, 43), true));
+        String type = "ACOMPANHANTE".equals(text(firstRecord, "pessoaTipo")) ? "Acompanhante" : "Paciente";
+        TextView location = textView(type + " · " + first(text(firstRecord, "leito"), "Local não informado"),
+                14, Color.rgb(82, 97, 112), false);
+        location.setPadding(0, dp(4), 0, dp(5));
+        card.addView(location);
+        String lastMeal = null;
+        for (DataSnapshot record : records) {
+            String meal = first(text(record, "refeicao"), "Refeição");
+            String status = text(record, "status");
+            boolean served = "SERVIDO".equals(status);
+            if (!meal.equals(lastMeal)) {
+                TextView label = textView(meal, 15, Color.rgb(36, 67, 88), true);
+                label.setPadding(0, dp(10), 0, 0);
+                card.addView(label);
+                lastMeal = meal;
+            }
+            String statusText = (served ? "✓ " : "") + statusLabel(status);
+            card.addView(textView(statusText, 13, statusColor(status), true));
+            String diet = first(text(record, "dieta"), "Dieta não informada");
+            String planned = text(record, "horarioPrevisto");
+            String detail = planned.isEmpty() ? diet : diet + " · Previsto às " + planned;
+            if (served) detail += " · " + first(text(record, "servidoPorNome"), "Equipe autorizada");
+            card.addView(textView(detail, 13, Color.rgb(82, 97, 112), false));
+            String note = first(text(record, "motivoNaoServido"), text(record, "observacaoOperacional"));
+            if (!note.isEmpty()) card.addView(textView(note, 13, Color.rgb(142, 59, 34), false));
+        }
+        return card;
+    }
+
+    private LinearLayout newCensusCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setBackgroundResource(R.drawable.manager_card_background);
+        card.setElevation(dp(2));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(10);
+        card.setLayoutParams(params);
+        return card;
+    }
+
     private void fillSector(LinearLayout content, List<DataSnapshot> entries) {
         String room = null;
         for (DataSnapshot record : entries) {
             String nextRoom = CensoHorarioUtil.quartoDoLeito(text(record, "leito"));
             if (!nextRoom.equals(room)) {
                 room = nextRoom;
-                String label = room.matches("[0-9]+") ? "Quarto " + room : first(room, "Local não informado");
-                TextView roomTitle = textView(label, 13, Color.rgb(36, 67, 88), true);
-                roomTitle.setPadding(0, dp(5), 0, dp(6));
-                content.addView(roomTitle);
+                addRoomTitle(content, room);
             }
             content.addView(buildCard(record));
         }
     }
 
+    private void addRoomTitle(LinearLayout content, String room) {
+        String label = room.matches("[0-9]+") ? "Quarto " + room : first(room, "Local não informado");
+        TextView roomTitle = textView(label, 13, Color.rgb(36, 67, 88), true);
+        roomTitle.setPadding(0, dp(5), 0, dp(6));
+        content.addView(roomTitle);
+    }
+
     private View buildCard(DataSnapshot record) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(16), dp(16), dp(16), dp(16));
-        card.setBackgroundResource(R.drawable.manager_card_background);
-        card.setElevation(dp(2));
+        LinearLayout card = newCensusCard();
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -571,10 +643,6 @@ public class CensoAlimentarActivity extends AppCompatActivity {
         String location = first(text(record, "leito"), "Local não informado");
         String detailText = type + " · Leito/Sala " + location + "\n"
                 + first(text(record, "dieta"), "Dieta não informada");
-        if (history) {
-            detailText += "\n" + first(text(record, "refeicao"), "Refeição") + " · "
-                    + first(text(record, "horarioPrevisto"), "Horário não informado");
-        }
         TextView detail = textView(detailText, 14, Color.rgb(82, 97, 112), false);
         detail.setPadding(0, dp(7), 0, 0);
         card.addView(header);
@@ -587,7 +655,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
             card.addView(note);
         }
 
-        if (!history && "PENDENTE".equals(text(record, "status")) && canAttend) {
+        if ("PENDENTE".equals(text(record, "status")) && canAttend) {
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
             actions.setPadding(0, dp(10), 0, 0);
@@ -598,7 +666,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
             actions.addView(notServed, weightedButtonParams(0));
             actions.addView(servedButton, weightedButtonParams(dp(8)));
             card.addView(actions);
-        } else if (!history && "DADOS_PENDENTES".equals(text(record, "status"))) {
+        } else if ("DADOS_PENDENTES".equals(text(record, "status"))) {
             List<String> missing = new ArrayList<>();
             for (Map.Entry<String, String> field : completionLabels().entrySet()) {
                 if (missingField(record, field.getKey())) missing.add(field.getValue());
@@ -609,17 +677,7 @@ public class CensoAlimentarActivity extends AppCompatActivity {
                 complete.setOnClickListener(view -> askMissingData(record));
                 card.addView(complete);
             }
-        } else if ("SERVIDO".equals(text(record, "status"))) {
-            String by = first(text(record, "servidoPorNome"), "Equipe autorizada");
-            TextView audit = textView("Registrado por " + by, 11, Color.rgb(88, 117, 103), false);
-            audit.setPadding(0, dp(7), 0, 0);
-            card.addView(audit);
         }
-
-        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cardParams.setMargins(0, 0, 0, dp(10));
-        card.setLayoutParams(cardParams);
         return card;
     }
 

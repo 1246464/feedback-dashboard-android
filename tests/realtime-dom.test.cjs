@@ -140,6 +140,38 @@ test('gestor cadastra setor de solicitações e o usuário comum pode seguir o s
   } finally { h.dom.window.close(); }
 });
 
+test('censo reúne as refeições por pessoa e abre o atendimento escolhido', async () => {
+  const h = await open();
+  try {
+    const { window } = h.dom;
+    window.eval(`
+      currentEmpresaId = "demo_empresa";
+      currentData = buildDemoData();
+      dashboardFilters.censo.refeicao = "todas";
+      const paciente = currentData.censusRecords.find(item => item.id === "censo_demo_3");
+      currentData.censusRecords = [
+        { ...paciente, pilotoEntregas: false, status: "SERVIDO" },
+        { ...paciente, id: "jantar_ficticio", refeicao: "Jantar", dieta: "Pastosa", pilotoEntregas: false, status: "PENDENTE" },
+        { ...paciente, id: "outra_unidade", unidadeId: "centro", unidadeNome: "Filial Centro", pilotoEntregas: false },
+        { ...paciente, id: "mesmo_nome_acomp", pessoaTipo: "ACOMPANHANTE", pilotoEntregas: false }
+      ];
+      currentPage = "censo";
+      render();
+    `);
+    const cards = [...h.document.querySelectorAll('.census-person')];
+    assert.equal(cards.length, 3);
+    assert.equal(cards[0].querySelectorAll('h3').length, 1);
+    assert.deepEqual([...cards[0].querySelectorAll('.census-person-meals li > strong')].map(heading => heading.textContent), ['Almoço', 'Jantar']);
+    assert.equal(cards[0].querySelectorAll('.census-served-mark').length, 1);
+    cards[0].querySelector('[data-row-id="jantar_ficticio"]').click();
+    const detail = h.document.querySelector('.census-detail');
+    assert.match(detail.textContent, /Jantar/);
+    assert.match(detail.textContent, /Pastosa/);
+    assert.ok(detail.querySelector('[data-census-status="SERVIDO"][data-census-id="jantar_ficticio"]'));
+    assert.deepEqual(h.errors, []);
+  } finally { h.dom.window.close(); }
+});
+
 test('piloto do censo mantém a dieta de cada entrega e separa paciente de acompanhante', async () => {
   const h = await open();
   try {

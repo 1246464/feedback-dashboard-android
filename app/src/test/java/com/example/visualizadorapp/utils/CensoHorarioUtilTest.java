@@ -6,7 +6,24 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import static org.junit.Assert.assertNotEquals;
+
 public class CensoHorarioUtilTest {
+    @Test
+    public void agrupaRefeicoesSemConfundirPacienteEAcompanhante() {
+        String almoco = CensoHorarioUtil.chavePessoaNoHistorico(
+                "PACIENTE", "Pessoa Teste", "201-1", "", "", "", "Almoço", "um");
+        String jantar = CensoHorarioUtil.chavePessoaNoHistorico(
+                "PACIENTE", "Pessoa Teste", "201-1", "", "", "", "Jantar", "dois");
+        String acompanhante = CensoHorarioUtil.chavePessoaNoHistorico(
+                "ACOMPANHANTE", "Pessoa Teste", "201-1", "", "", "", "Almoço", "três");
+        assertEquals(almoco, jantar);
+        assertNotEquals(almoco, acompanhante);
+        assertNotEquals(
+                CensoHorarioUtil.chavePessoaNoHistorico("PACIENTE", "", "", "", "", "", "Almoço", "a"),
+                CensoHorarioUtil.chavePessoaNoHistorico("PACIENTE", "", "", "", "", "", "Jantar", "b"));
+    }
+
 
     @Test
     public void mudaFilaSemAlterarHorarioPrevisto() {
