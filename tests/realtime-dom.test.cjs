@@ -140,6 +140,39 @@ test('gestor cadastra setor de solicitações e o usuário comum pode seguir o s
   } finally { h.dom.window.close(); }
 });
 
+test('Destinos atualiza a demanda de outra data e conserva o total servido após a saída', async () => {
+  const h = await open();
+  try {
+    const { window } = h.dom;
+    await window.eval(`(async () => {
+      const data = "2026-12-16";
+      const record = { data, unidadeId: "matriz", unidadeNome: "Matriz", setorId: "maternidade",
+        setorNome: "Maternidade", refeicao: "Almoço", dieta: "Pastosa", nomeExibicao: "Nome fictício reservado" };
+      window.fixtureCensus(data, {
+        servido: { ...record, id: "servido", status: "SERVIDO" },
+        pendente: { ...record, id: "pendente", status: "PENDENTE" },
+        dados: { ...record, id: "dados", status: "DADOS_PENDENTES" },
+        jantar: { ...record, id: "jantar", refeicao: "Jantar", status: "PENDENTE" },
+        suspenso: { ...record, id: "suspenso", status: "SUSPENSO" }
+      });
+      currentPage = "destinos";
+      await loadCensusDate(data, "destinos");
+    })()`);
+    const section = () => h.document.querySelector('[aria-label="Demanda do censo"]');
+    const rows = () => [...section().querySelectorAll('tbody tr')].map(row => [...row.cells].map(td => td.textContent.trim()));
+    assert.deepEqual(rows(), [['Matriz', 'Maternidade', 'Pastosa', '1', '1', '1']]);
+    assert.doesNotMatch(section().textContent, /Nome fictício reservado/);
+    const records = JSON.parse(window.eval('JSON.stringify(currentData.censusRecords)'));
+    const current = Object.fromEntries(records.map((record) => [record.id, record]));
+    current.pendente.status = 'SAIU_CENSO';
+    window.fixtureCensus('2026-12-16', current);
+    for (let attempt = 0; attempt < 20 && rows()[0]?.[3] !== '0'; attempt++) await pause();
+    assert.deepEqual(rows(), [['Matriz', 'Maternidade', 'Pastosa', '0', '1', '1']]);
+    assert.ok(window.fixtureListenerPaths().includes('censosAlimentaresEmpresas/teste/2026-12-16'));
+    assert.deepEqual(h.errors, []);
+  } finally { h.dom.window.close(); }
+});
+
 test('piloto do censo mantém a dieta de cada entrega e separa paciente de acompanhante', async () => {
   const h = await open();
   try {
