@@ -21,7 +21,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
-import com.example.visualizadorapp.utils.NotificationHelper;
+import com.example.visualizadorapp.utils.PlantaoSolicitacao;
 import com.example.visualizadorapp.utils.PermissaoAcesso;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
@@ -35,18 +35,15 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 /** Fluxo protegido de solicitação, aprovação e atendimento de refeições extras. */
 public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
     public static final String EXTRA_PEDIDO = "pedido_refeicao";
 
     private final List<DataSnapshot> visibleRequests = new ArrayList<>();
-    private final Set<String> knownRequestIds = new HashSet<>();
     private DatabaseReference root;
     private DatabaseReference requestsRef;
     private DataSnapshot userSnapshot;
@@ -64,7 +61,6 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
     private boolean canApprove;
     private boolean canAttend;
     private boolean canManage;
-    private boolean firstQueueLoad = true;
 
     private DatabaseReference configRef;
     private ValueEventListener configListener;
@@ -190,29 +186,14 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
                 int countPending = 0;
                 int countReady = 0;
                 int countServed = 0;
-                Set<String> nextKnown = new HashSet<>();
                 for (DataSnapshot child : snapshot.getChildren()) {
                     if (!requestVisible(child)) continue;
                     visibleRequests.add(child);
-                    String id = child.getKey();
                     String status = text(child, "status");
-                    if (id != null) {
-                        nextKnown.add(id);
-                        if (!firstQueueLoad && !knownRequestIds.contains(id)
-                                && ("APROVADA".equals(status) || "EM_PREPARO".equals(status))) {
-                            NotificationHelper.notificarSolicitacaoRefeicao(
-                                    SolicitacoesRefeicaoActivity.this,
-                                    "Nova refeição para atender",
-                                    "Há uma solicitação para " + text(child, "refeicao") + " no seu plantão.");
-                        }
-                    }
                     if ("PENDENTE_APROVACAO".equals(status)) countPending++;
                     if ("APROVADA".equals(status) || "EM_PREPARO".equals(status)) countReady++;
                     if ("SERVIDA".equals(status)) countServed++;
                 }
-                knownRequestIds.clear();
-                knownRequestIds.addAll(nextKnown);
-                firstQueueLoad = false;
                 renderQueue(countPending, countReady, countServed);
                 String pedido = getIntent().getStringExtra(EXTRA_PEDIDO);
                 if (pedido != null) {
@@ -240,8 +221,10 @@ public class SolicitacoesRefeicaoActivity extends AppCompatActivity {
         if (canManage) return true;
         if (!unidadeId.isEmpty() && !unidadeId.equals(text(request, "unidadeId"))) return false;
         if (canAttend && !canApprove) {
-            String requestShift = text(request, "plantao");
-            return plantao.equalsIgnoreCase(requestShift) || "Não informado".equals(requestShift);
+            return PlantaoSolicitacao.apareceNaFila(text(request, "plantao"),
+                    text(userSnapshot, FirebaseConstants.FIELD_PLANTAO),
+                    first(text(userSnapshot, FirebaseConstants.FIELD_HORARIO), text(userSnapshot, "turno")),
+                    text(userSnapshot, "escala"), cargo);
         }
         return true;
     }

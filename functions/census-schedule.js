@@ -53,4 +53,4 @@ function censusWindow(profile, alert, now = Date.now()) {
   return Math.max(0, (Math.min(clock.mealEnd, dutyEnd) - clock.minute) * 60_000 - (now % 60_000));
 }
 
-module.exports = { censusWindow, operationalClock };
+module.exports = { censusWindow, operationalClock, dateNumber, dutyCode, workHours };

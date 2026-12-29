@@ -1,7 +1,8 @@
 const { createHash } = require("node:crypto");
 const { HttpsError } = require("firebase-functions/v2/https");
 const { active, manager, normalize, permission } = require("./accounts");
-const { censusWindow } = require("./census-schedule");
+const { censusWindow, dateNumber, dutyCode, workHours } = require("./census-schedule");
+const { meals } = require("./census-clock");
 
 const lead = ["tecnica", "tecnica_em_nutricao", "lider_cozinha", "lider_de_cozinha"];
 const kitchen = [
@@ -43,6 +44,42 @@ function menuMatchesSchedule(profile, alert) {
   return weekday !== 0 && duty === (weekday % 2 ? "a" : "b");
 }
 
+function mealRequestMatchesDuty(profile, alert) {
+  const hours = workHours(profile.horario || profile.turno);
+  const time = meals.find(([meal]) => normalize(meal) === normalize(alert.meal))?.[2];
+  if (!hours || !time) return false;
+  const [hour, minute] = time.split(":").map(Number);
+  const serviceAt = hour * 60 + minute;
+  const overnight = hours.start > hours.end;
+  const afterMidnight = overnight && serviceAt < hours.end;
+  if (!afterMidnight && !(serviceAt >= hours.start && (overnight || serviceAt < hours.end))) return false;
+
+  const requestedDuty = dutyCode(alert.duty);
+  const requestedHours = workHours(alert.duty);
+  const staffDuty = dutyCode(profile.plantao);
+  const fiveByTwo = normalize(profile.escala) === "5x2" || normalize(profile.cargo) === "copeira_5x2"
+    || (hours.start === 420 && hours.end === 1020);
+  const explicitFive = normalize(alert.duty) === "5x2";
+
+  if (requestedDuty) return !fiveByTwo && requestedDuty === staffDuty;
+  if (!requestedHours && !explicitFive) return false;
+  if (requestedHours && (requestedHours.start !== hours.start || requestedHours.end !== hours.end)) return false;
+
+  const dutyDay = dateNumber(alert.serviceDate) - (afterMidnight ? 1 : 0);
+  if (!Number.isFinite(dutyDay)) return false;
+  if (fiveByTwo) {
+    const weekday = new Date(dutyDay * 86_400_000).getUTCDay();
+    return weekday >= 1 && weekday <= 5;
+  }
+  if (explicitFive) return false;
+
+  // A time range alone does not distinguish Plantão A from Plantão B.
+  const reference = dutyCode(alert.reference?.plantao);
+  const referenceDay = dateNumber(alert.reference?.data);
+  return Boolean(staffDuty && reference && Number.isFinite(referenceDay)
+    && ((dutyDay - referenceDay) % 2 === 0) === (staffDuty === reference));
+}
+
 function accepts(profile, empresaId, alert) {
   if (!active(profile) || profile.empresaId !== empresaId || !permission(profile, "notificacoes", true)) return false;
   if (alert.exceptUid && alert.exceptUid === profile.uid) return false;
@@ -71,15 +108,18 @@ function accepts(profile, empresaId, alert) {
   if (alert.kind === "estoque") return sameUnit(profile, alert.unit)
     && permission(profile, "estoque", managed(profile, [...kitchen, "estoquista"]));
   if (alert.kind === "refeicao") {
-    const roles = alert.status === "PENDENTE_APROVACAO"
-      ? ["solicitacoesRefeicaoAprovar", "solicitacoesRefeicaoGerenciar"]
-      : ["solicitacoesRefeicaoAtender", "solicitacoesRefeicaoGerenciar"];
     const group = profile.permissoes?.solicitacoesRefeicao ?? profile.permissions?.solicitacoesRefeicao;
-    return sameUnit(profile, alert.unit) && group !== false
-      && roles.some(role => permission(profile, role, manager(profile)
-        || (role.endsWith("Aprovar") && ["medico", "doutor"].includes(normalize(profile.cargo)))
-        || (role.endsWith("Atender") && service.includes(normalize(profile.cargo)))
-        || (role.endsWith("Gerenciar") && lead.includes(normalize(profile.cargo)))));
+    if (group !== undefined && group !== null && group !== true) return false;
+    const role = normalize(profile.cargo);
+    if (alert.status === "PENDENTE_APROVACAO") {
+      return sameUnit(profile, alert.unit) &&
+        (permission(profile, "solicitacoesRefeicaoAprovar", manager(profile) || ["medico", "doutor"].includes(role))
+        || permission(profile, "solicitacoesRefeicaoGerenciar", manager(profile) || lead.includes(role)));
+    }
+    return alert.status === "APROVADA" && Boolean(alert.unit)
+      && (profile.unidadeId || profile.unidadeCodigo) === alert.unit
+      && service.includes(role) && permission(profile, "solicitacoesRefeicaoAtender", true)
+      && mealRequestMatchesDuty(profile, alert);
   }
   return false;
 }
