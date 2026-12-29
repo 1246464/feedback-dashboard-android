@@ -608,133 +608,87 @@ h3 {
 
 .auth-section {
   display: grid;
-  grid-template-columns: minmax(340px, 0.88fr) minmax(520px, 1.12fr);
-  gap: clamp(28px, 4vw, 58px);
-  align-items: center;
-  min-height: calc(100vh - 72px);
-  padding: clamp(42px, 6vw, 76px) clamp(20px, 5vw, 72px);
-  background:
-    radial-gradient(circle at 10% 20%, rgba(200, 95, 74, 0.12), transparent 28%),
-    linear-gradient(110deg, rgba(247, 248, 251, 1), rgba(237, 241, 246, 0.96) 58%, rgba(220, 234, 254, 0.38));
-}
-
-.auth-copy {
-  position: sticky;
-  top: 96px;
-  min-width: 0;
-}
-
-.auth-copy h1 {
-  max-width: 680px;
-  font-size: clamp(2.2rem, 4.6vw, 4.3rem);
-}
-
-.auth-copy > p {
-  max-width: 560px;
-  color: var(--muted);
-  font-size: 1.08rem;
-  line-height: 1.62;
-}
-
-.auth-preview {
-  margin-top: 26px;
-  border: 1px solid rgba(23, 32, 51, 0.14);
-  border-radius: 8px;
-  background: white;
-  box-shadow: var(--shadow);
-  overflow: hidden;
-}
-
-.auth-preview img {
-  width: 100%;
-  aspect-ratio: 16 / 10;
-  object-fit: cover;
-  object-position: top left;
-}
-
-.auth-benefits {
-  display: grid;
-  gap: 10px;
-  margin-top: 18px;
-}
-
-.auth-benefits span {
-  position: relative;
-  padding: 12px 14px 12px 38px;
-  border: 1px solid rgba(217, 224, 234, 0.96);
-  border-radius: 8px;
-  color: var(--ink);
-  background: rgba(255, 255, 255, 0.72);
-  font-weight: 800;
-}
-
-.auth-benefits span::before {
-  content: "";
-  position: absolute;
-  left: 14px;
-  top: 50%;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--coral);
-  transform: translateY(-50%);
-}
-
-.auth-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.06fr) minmax(280px, 0.94fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+  gap: clamp(16px, 3vw, 32px);
   align-items: start;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: clamp(20px, 4vw, 48px) clamp(14px, 4vw, 36px);
 }
 
 .auth-card {
-  align-self: start;
-  border-color: rgba(217, 224, 234, 0.98);
-  background: rgba(255, 255, 255, 0.94);
+  scroll-margin-top: 100px;
 }
 
 .auth-card-head {
   display: grid;
   gap: 6px;
-  padding-bottom: 16px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--line);
 }
 
-.auth-card-head span {
-  color: var(--coral);
-  font-size: 0.78rem;
-  font-weight: 900;
-  text-transform: uppercase;
-}
-
+.auth-card-head h1,
 .auth-card-head h2 {
   margin: 0;
-  font-size: clamp(1.45rem, 2.4vw, 2rem);
+  font-size: clamp(1.55rem, 2.6vw, 2.25rem);
+  line-height: 1.16;
 }
 
-.auth-card-head p {
+.auth-card p,
+.auth-card h3 {
   margin: 0;
+}
+
+.auth-card-head p,
+.auth-card small {
   color: var(--muted);
-  line-height: 1.5;
 }
 
-.auth-card fieldset {
-  grid-template-columns: 1fr;
-  padding-bottom: 0;
-  border-bottom: 0;
+.auth-fields {
+  display: grid;
+  gap: 14px;
 }
 
-.auth-card:first-child fieldset {
+.auth-fields[hidden] {
+  display: none;
+}
+
+#registerForm {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.auth-card:first-child label:first-of-type {
+#registerForm .auth-wide {
   grid-column: 1 / -1;
 }
 
-.auth-card .submit-button {
-  width: 100%;
-  margin-top: 2px;
+.auth-message:empty {
+  display: none;
+}
+
+.auth-message[data-error="true"] {
+  color: #9a2828;
+}
+
+.auth-link,
+.auth-recovery summary {
+  color: #21486f;
+  font-weight: 750;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-recovery summary {
+  cursor: pointer;
+}
+
+.auth-recovery form {
+  margin-top: 12px;
+}
+
+@media (max-width: 540px) {
+  #registerForm {
+    grid-template-columns: 1fr;
+  }
 }
 
 .checkout-copy {
@@ -1160,14 +1114,6 @@ input:focus {
     position: static;
   }
 
-  .auth-copy {
-    position: static;
-  }
-
-  .auth-preview {
-    max-width: 760px;
-  }
-
   .product-showcase {
     justify-self: stretch;
   }
@@ -1175,14 +1121,9 @@ input:focus {
   .steps-grid,
   .pricing-grid,
   .gallery-grid,
-  .auth-grid,
   .portal-metrics,
   .portal-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .auth-grid {
-    grid-template-columns: 1fr;
   }
 
   .gallery-feature {
@@ -1243,15 +1184,10 @@ input:focus {
   .steps-grid,
   .pricing-grid,
   .gallery-grid,
-  .auth-grid,
   .portal-metrics,
   .portal-grid,
   fieldset,
   .payment-tabs {
-    grid-template-columns: 1fr;
-  }
-
-  .auth-card:first-child fieldset {
     grid-template-columns: 1fr;
   }
 
