@@ -2,6 +2,44 @@
   "rules": {
     ".read": false,
     ".write": false,
+    "solicitacoesAtivacaoMenuGestor": {
+      ".read": "auth != null && auth.token.email_verified === true && auth.token.platformAdmin === true",
+      "$uid": {
+        ".read": "auth != null && auth.token.email_verified === true && auth.uid === $uid",
+        ".write": "auth != null && auth.token.email_verified === true && auth.uid === $uid && !data.exists() && newData.exists() && !root.child('usuarios').child($uid).child('empresaId').exists()",
+        ".validate": "newData.hasChildren(['companyName', 'companyDocument', 'companyCity', 'ownerName', 'ownerPhone', 'plan', 'email', 'status', 'criadoEm'])",
+        "companyName": {
+          ".validate": "newData.isString() && newData.val().length <= 120 && newData.val().matches(/.*[^ ].*/)"
+        },
+        "companyDocument": {
+          ".validate": "newData.isString() && newData.val().length <= 24 && newData.val().matches(/.*[^ ].*/)"
+        },
+        "companyCity": {
+          ".validate": "newData.isString() && newData.val().length <= 100 && newData.val().matches(/.*[^ ].*/)"
+        },
+        "ownerName": {
+          ".validate": "newData.isString() && newData.val().length <= 120 && newData.val().matches(/.*[^ ].*/)"
+        },
+        "ownerPhone": {
+          ".validate": "newData.isString() && newData.val().length <= 32 && newData.val().matches(/.*[^ ].*/)"
+        },
+        "plan": {
+          ".validate": "newData.val() === 'inicial' || newData.val() === 'profissional' || newData.val() === 'operacao'"
+        },
+        "email": {
+          ".validate": "newData.isString() && newData.val() === auth.token.email"
+        },
+        "status": {
+          ".validate": "newData.val() === 'pendente'"
+        },
+        "criadoEm": {
+          ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= now"
+        },
+        "$outro": {
+          ".validate": "false"
+        }
+      }
+    },
     "accountDeletions": { ".indexOn": ["solicitadoEm"] },
     "censoMonitores": { ".indexOn": ["dueAt"] },
     "pushDevices": { ".indexOn": ["empresaId", "uid"] },

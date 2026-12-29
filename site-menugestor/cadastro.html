@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#173a5e">
+  <title>Cadastrar empresa | MenuGestor</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/menugestor-mark.svg">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./cadastro.css">
+</head>
+<body class="cadastro-page">
+  <header class="cadastro-header">
+    <a class="brand" href="./index.html">
+      <img class="brand-mark" src="./assets/menugestor-mark.svg" width="34" height="34" alt="">
+      <span>MenuGestor</span>
+    </a>
+    <a href="./acesso.html">Já tenho conta</a>
+  </header>
+  <main class="cadastro-main">
+    <div class="cadastro-intro">
+      <h1>Cadastrar empresa</h1>
+      <p>Escolha os recursos para sua operação e solicite a ativação.</p>
+    </div>
+
+    <ol class="cadastro-progress" id="progress" aria-label="Etapas do cadastro">
+      <li aria-current="step"><span>1</span> Conta</li>
+      <li><span>2</span> Pacote</li>
+      <li><span>3</span> Empresa</li>
+      <li><span>4</span> Revisão</li>
+    </ol>
+
+    <article class="cadastro-card">
+      <section id="stepAccount">
+        <h2 tabindex="-1">Sua conta</h2>
+        <div id="accountChoice" hidden>
+          <button id="useGoogle" class="button secondary google-button" type="button">Continuar com Google</button>
+          <p class="cadastro-separator"><span>ou use seu e-mail</span></p>
+          <form id="emailForm" class="cadastro-fields">
+            <label>E-mail
+              <input name="email" type="email" autocomplete="username" required maxlength="254">
+            </label>
+            <label>Senha
+              <input name="password" type="password" autocomplete="new-password" required minlength="6">
+            </label>
+            <button id="emailSubmit" class="button primary" type="submit">Criar conta com e-mail</button>
+          </form>
+          <button id="emailMode" class="cadastro-text-link" type="button">Já tenho conta por e-mail</button>
+          <a id="emailRecovery" class="cadastro-text-link" href="./acesso.html" hidden>Recuperar senha</a>
+        </div>
+        <div id="verifyAccount" class="cadastro-fields" hidden>
+          <p>Abra o link de confirmação enviado para <strong id="verificationAddress"></strong> e volte a esta página.</p>
+          <button id="verifyAgain" type="button" class="button primary">Já confirmei meu e-mail</button>
+          <button id="sendAgain" type="button" class="button secondary">Reenviar link</button>
+          <button data-switch-account class="cadastro-text-link" type="button">Usar outra conta</button>
+        </div>
+        <div id="confirmedAccount" class="cadastro-fields" hidden>
+          <p id="confirmedAddress"></p>
+          <button id="continueAccount" type="button" class="button primary">Escolher pacote</button>
+          <button data-switch-account class="cadastro-text-link" type="button">Usar outra conta</button>
+        </div>
+        <button id="retryAccount" type="button" class="button secondary" hidden>Tentar carregar a conta novamente</button>
+      </section>
+
+      <section id="stepPlan" hidden>
+        <h2 tabindex="-1">Qual pacote você precisa?</h2>
+        <form id="planForm" class="cadastro-fields">
+          <fieldset id="planOptions" class="cadastro-plans"><legend class="visually-hidden">Pacotes disponíveis</legend></fieldset>
+          <div class="cadastro-actions">
+            <button data-back="0" class="button secondary" type="button">Voltar</button>
+            <button class="button primary" type="submit">Continuar</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="stepCompany" hidden>
+        <h2 tabindex="-1">Dados da empresa</h2>
+        <form id="companyForm" class="cadastro-fields">
+          <div class="cadastro-company">
+            <label>Nome da empresa
+              <input name="companyName" autocomplete="organization" required maxlength="120">
+            </label>
+            <label>CNPJ
+              <input name="companyDocument" required maxlength="24" placeholder="00.000.000/0001-00">
+            </label>
+            <label>Cidade
+              <input name="companyCity" autocomplete="address-level2" required maxlength="100">
+            </label>
+            <label>Nome do responsável
+              <input name="ownerName" autocomplete="name" required maxlength="120">
+            </label>
+            <label>Telefone do responsável
+              <input name="ownerPhone" type="tel" autocomplete="tel" required maxlength="32">
+            </label>
+          </div>
+          <div class="cadastro-actions">
+            <button data-back="1" class="button secondary" type="button">Voltar</button>
+            <button class="button primary" type="submit">Revisar solicitação</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="stepReview" hidden>
+        <h2 tabindex="-1">Revise sua solicitação</h2>
+        <dl id="reviewSummary" class="cadastro-summary"></dl>
+        <p class="cadastro-note">A solicitação será analisada antes de liberar o acesso da empresa. Nenhum pagamento será solicitado.</p>
+        <div class="cadastro-actions">
+          <button data-back="2" class="button secondary" type="button">Voltar</button>
+          <button id="requestActivation" class="button primary" type="button">Solicitar ativação</button>
+        </div>
+      </section>
+
+      <section id="stepResult" hidden>
+        <h2 id="resultTitle" tabindex="-1">Solicitação enviada</h2>
+        <p id="resultMessage"></p>
+        <a id="resultLink" class="button secondary" href="./acesso.html">Voltar para Acesso</a>
+      </section>
+      <p id="flowMessage" class="cadastro-message" role="status">Carregando sua conta…</p>
+    </article>
+  </main>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-database-compat.js"></script>
+  <script src="./config.js"></script>
+  <script src="./conta-firebase.js"></script>
+  <script src="./cadastro-planos.js"></script>
+  <script src="./cadastro.js"></script>
+</body>
+</html>

@@ -8149,6 +8149,15 @@ async function handleAction(action, actionButton) {
 function setAuthUi(userAuth) {
   loginForm?.classList.toggle("hidden", Boolean(userAuth));
   logoutButton?.classList.toggle("hidden", !userAuth);
+  const activationLink = document.getElementById("activationRequestsLink");
+  if (activationLink) {
+    activationLink.hidden = true;
+    if (userAuth?.emailVerified && userAuth.getIdTokenResult) {
+      userAuth.getIdTokenResult().then(token => {
+        if (currentAuthUser()?.uid === userAuth.uid) activationLink.hidden = token.claims.platformAdmin !== true;
+      }).catch(() => {});
+    }
+  }
   const label = userAuth?.email ? userAuth.email.split("@")[0] : "Administrador";
   adminName.textContent = label;
   adminAvatar.textContent = initials(label);

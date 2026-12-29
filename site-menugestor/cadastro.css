@@ -1,0 +1,172 @@
+.cadastro-page {
+  background: radial-gradient(ellipse at top right, #dcebf6, transparent 58%), #f4f7fa;
+  color: #182d43;
+  min-height: 100vh;
+}
+
+.cadastro-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 15px clamp(16px, 5vw, 64px);
+  background: #112d48;
+  color: #fff;
+}
+
+.cadastro-header > a:last-child {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cadastro-main {
+  width: min(100% - 32px, 850px);
+  margin: 30px auto 44px;
+}
+
+.cadastro-intro h1 {
+  font-size: clamp(1.85rem, 5vw, 2.8rem);
+  line-height: 1.12;
+}
+
+.cadastro-intro p, .cadastro-card p {
+  line-height: 1.5;
+}
+
+.cadastro-progress {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 20px 0 12px;
+}
+
+.cadastro-progress li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 3px solid #c4d4e3;
+  padding: 0 0 10px;
+  color: #3b546c;
+  font-weight: 650;
+}
+
+.cadastro-progress span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #e1ebf4;
+}
+
+.cadastro-progress li[aria-current="step"] {
+  border-color: #204c75;
+  color: #102b46;
+}
+
+.cadastro-progress li[aria-current="step"] span {
+  background: #204c75;
+  color: #fff;
+}
+
+.cadastro-card {
+  padding: clamp(16px, 4vw, 34px);
+  background: #fff;
+  border: 1px solid #cbd9e6;
+  border-radius: 16px;
+  box-shadow: 0 15px 32px rgba(16, 43, 70, .08);
+}
+
+.cadastro-card h2 { font-size: clamp(1.35rem, 4vw, 1.8rem); margin: 0 0 18px; }
+.cadastro-card h2:focus { outline: none; }
+.cadastro-fields { display: grid; gap: 14px; }
+.cadastro-page [hidden] { display: none !important; }
+#stepAccount { max-width: 430px; }
+.google-button { width: 100%; justify-content: center; }
+
+.cadastro-separator {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #43566b;
+}
+
+.cadastro-separator::before, .cadastro-separator::after {
+  content: "";
+  height: 1px;
+  background: #ccd8e4;
+  flex: 1;
+}
+
+.cadastro-text-link {
+  display: inline-block;
+  width: fit-content;
+  padding: 7px 0;
+  margin-top: 8px;
+  border: 0;
+  background: none;
+  color: #164777;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cadastro-plans {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.cadastro-plan {
+  height: 100%;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  cursor: pointer;
+  background: #f7fafd;
+  border: 2px solid #d1dfec;
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.cadastro-plan:has(input:checked) { border-color: #286397; background: #edf6ff; }
+.cadastro-plan:focus-within { outline: 3px solid #286397; outline-offset: 2px; }
+.cadastro-plan input { width: 18px; height: 18px; accent-color: #204c75; margin: 0; }
+.cadastro-plan strong { font-size: 1.15rem; }
+.cadastro-plan ul { margin: 0; padding-left: 19px; font-weight: 400; }
+
+.cadastro-company { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.cadastro-company label:first-child { grid-column: 1 / -1; }
+.cadastro-card input:not([type="radio"]) { width: 100%; }
+.cadastro-actions { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.cadastro-summary { display: grid; grid-template-columns: minmax(100px, .8fr) 1.5fr; gap: 10px 16px; margin: 0; }
+.cadastro-summary dt { color: #43566b; }
+.cadastro-summary dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.cadastro-note { background: #edf4fb; padding: 12px; border-radius: 8px; }
+.cadastro-message { margin: 16px 0 0; }
+.cadastro-message:empty { display: none; }
+.cadastro-message[data-error="true"] { color: #9a2828; }
+.cadastro-card button:disabled { opacity: .6; cursor: wait; }
+.cadastro-queue .cadastro-note { margin: 12px 0; }
+.cadastro-queue .cadastro-note h2 { margin-bottom: 8px; }
+
+@media (max-width: 580px) {
+  .cadastro-main { margin-top: 22px; }
+  .cadastro-progress li { flex-direction: column; gap: 4px; font-size: .85rem; }
+  .cadastro-plans, .cadastro-company { grid-template-columns: 1fr; }
+  .cadastro-actions .button { min-height: 44px; padding-inline: 12px; }
+}
+
+.cadastro-page .visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

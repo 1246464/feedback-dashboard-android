@@ -294,3 +294,31 @@ test('histórico de notificações é privado e permite ao titular marcar a leit
     set(ref(ctx.database(), 'usuarios/owner/permissoes/notificacoes'), false));
   await assertFails(get(ref(db('owner'), list)));
 });
+
+test('solicitação de ativação é única, exige e-mail verificado e pode ser lida pelo solicitante e pela plataforma', async () => {
+  const applicant = db('applicant');
+  const requestPath = 'solicitacoesAtivacaoMenuGestor/applicant';
+  const request = { companyName: 'Cozinha Teste', companyDocument: '12345678000100', companyCity: 'São Paulo',
+    ownerName: 'Gestora Teste', ownerPhone: '11900000000', email: 'user@example.test', plan: 'inicial',
+    status: 'pendente', criadoEm: serverTimestamp() };
+  const unverified = env.authenticatedContext('applicant', { email: request.email, email_verified: false }).database();
+  const platform = env.authenticatedContext('platform', {
+    email: 'platform@example.test', email_verified: true, platformAdmin: true
+  }).database();
+
+  await assertFails(set(ref(unverified, requestPath), request));
+  await assertFails(set(ref(applicant, requestPath), { ...request, email: 'other@example.test' }));
+  await assertFails(set(ref(applicant, requestPath), { ...request, plan: 'gratuito' }));
+  await assertFails(set(ref(applicant, requestPath), { ...request, status: 'ativado' }));
+  await assertFails(set(ref(applicant, requestPath), { ...request, companyName: '    ' }));
+  await assertFails(set(ref(applicant, requestPath), { ...request, payment: 'test-only' }));
+  await assertFails(set(ref(db('admin'), 'solicitacoesAtivacaoMenuGestor/admin'), request));
+
+  await assertSucceeds(set(ref(applicant, requestPath), request));
+  await assertSucceeds(get(ref(applicant, requestPath)));
+  await assertSucceeds(get(ref(platform, 'solicitacoesAtivacaoMenuGestor')));
+  await assertFails(get(ref(unverified, requestPath)));
+  await assertFails(get(ref(db('admin'), requestPath)));
+  await assertFails(get(ref(applicant, 'solicitacoesAtivacaoMenuGestor')));
+  await assertFails(set(ref(applicant, requestPath), { ...request, plan: 'operacao' }));
+});

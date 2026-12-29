@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#173A5E">
   <link rel="icon" type="image/svg+xml" href="./assets/menugestor-mark.svg">
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="./styles.css?v=acesso-cadastro">
+  <link rel="stylesheet" href="./styles.css?v=cadastro-etapas">
 </head>
 <body>
   <header class="topbar">
@@ -21,7 +21,7 @@
       <a href="./pacotes.html">Pacotes</a>
       <a href="./dashboard.html?demo=1">Painel demo</a>
     </nav>
-    <a class="top-cta" href="#cadastro">Cadastrar empresa</a>
+    <a class="top-cta" href="./cadastro.html">Cadastrar empresa</a>
   </header>
 
   <main>
@@ -42,6 +42,7 @@
           <button class="button primary submit-button" type="submit">Entrar</button>
           <p id="loginMessage" class="auth-message" role="status"></p>
         </form>
+        <button id="googleLogin" class="button secondary" type="button">Entrar com Google</button>
         <details id="passwordRecovery" class="auth-recovery">
           <summary>Esqueci minha senha</summary>
           <form id="resetForm" class="auth-fields" aria-describedby="resetMessage">
@@ -53,50 +54,16 @@
             <p id="resetMessage" class="auth-message" role="status"></p>
           </form>
         </details>
-        <a class="auth-link" href="#cadastro">Ainda não tenho conta</a>
+        <a class="auth-link" href="./cadastro.html">Ainda não tenho conta</a>
       </div>
 
-      <div class="auth-card checkout-form" id="cadastro">
+      <aside class="auth-card checkout-form" aria-labelledby="newCompany">
         <div class="auth-card-head">
-          <h2>Cadastrar empresa</h2>
-          <p>Crie seu acesso e confirme o e-mail para seguir para os pacotes.</p>
+          <h2 id="newCompany">Primeira vez no MenuGestor?</h2>
+          <p>Escolha o pacote para sua operação e solicite a ativação em quatro etapas.</p>
         </div>
-        <form id="registerForm" class="auth-fields" aria-describedby="registrationMessage">
-          <label class="auth-wide">
-            Nome da empresa
-            <input name="companyName" type="text" autocomplete="organization" required>
-          </label>
-          <label>
-            CNPJ
-            <input name="companyDocument" type="text" placeholder="00.000.000/0001-00" required>
-          </label>
-          <label>
-            Responsável
-            <input name="ownerName" type="text" autocomplete="name" required>
-          </label>
-          <label>
-            E-mail
-            <input name="ownerEmail" type="email" autocomplete="email" required>
-          </label>
-          <label>
-            WhatsApp
-            <input name="ownerPhone" type="tel" autocomplete="tel" required>
-          </label>
-          <label class="auth-wide">
-            Senha
-            <input name="ownerPassword" type="password" autocomplete="new-password" minlength="6" required>
-            <small>Pelo menos 6 caracteres</small>
-          </label>
-          <button class="button primary submit-button auth-wide" type="submit">Criar conta</button>
-        </form>
-        <section id="pendingRegistration" class="auth-fields" aria-labelledby="verifyHeading" hidden>
-          <h3 id="verifyHeading" tabindex="-1">Confirme seu e-mail</h3>
-          <p>Abra o link enviado para <strong id="verificationEmail"></strong> e volte a esta página para continuar.</p>
-          <button id="checkVerification" class="button primary" type="button">Já confirmei meu e-mail</button>
-          <button id="resendVerification" class="button secondary" type="button">Reenviar link</button>
-        </section>
-        <p id="registrationMessage" class="auth-message" role="status"></p>
-      </div>
+        <a class="button secondary" href="./cadastro.html">Cadastrar empresa</a>
+      </aside>
     </section>
   </main>
 
@@ -104,6 +71,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-database-compat.js"></script>
   <script src="./config.js"></script>
-  <script src="./acesso.js?v=retomar-cadastro"></script>
+  <script src="./conta-firebase.js"></script>
+  <script src="./acesso.js?v=cadastro-etapas"></script>
 </body>
 </html>
