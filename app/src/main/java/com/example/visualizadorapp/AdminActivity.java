@@ -18,6 +18,7 @@ import com.example.visualizadorapp.utils.AutoTaskGenerator;
 import com.example.visualizadorapp.utils.EmpresaContext;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.PadroesOperacionais;
+import com.example.visualizadorapp.utils.PermissaoAcesso;
 import com.example.visualizadorapp.utils.SeletorPadronizado;
 import com.example.visualizadorapp.viewmodel.AdminViewModel;
 import com.example.visualizadorapp.viewmodel.GestaoPreparoViewModel;
@@ -188,6 +189,23 @@ public class AdminActivity extends ProfileDashboardActivity {
         SeletorPadronizado.configurar(this, edtAcompanhamento, PadroesOperacionais.ACOMPANHAMENTOS);
         SeletorPadronizado.configurar(this, edtSalada, PadroesOperacionais.SALADAS);
         SeletorPadronizado.configurar(this, edtSobremesa, PadroesOperacionais.SOBREMESAS);
+    }
+
+    @Override protected void onDashboardProfile(DataSnapshot profile) {
+        if (!showActions(profile, PermissaoAcesso.CARDAPIOS,
+                R.id.cardManagerMenu, R.id.btnViewFullMenu, R.id.btnEditDailyMenu)) {
+            managerEditorSection.setVisibility(View.GONE);
+        }
+        showActions(profile, PermissaoAcesso.RESERVAS, R.id.cardManagerOrders, R.id.navManagerOrders);
+        showActions(profile, PermissaoAcesso.ESTOQUE, R.id.cardManagerStock, R.id.navManagerStock);
+        showActions(profile, PermissaoAcesso.COMPRAS, R.id.cardManagerPurchases, R.id.navManagerPurchases);
+    }
+
+    private boolean showActions(DataSnapshot profile, String permission, int... actions) {
+        String role = profile.child(FirebaseConstants.FIELD_CARGO).getValue(String.class);
+        boolean allowed = PermissaoAcesso.permitido(profile, permission, role);
+        for (int action : actions) findViewById(action).setVisibility(allowed ? View.VISIBLE : View.GONE);
+        return allowed;
     }
 
     private void configurarNovoPainelGerente() {

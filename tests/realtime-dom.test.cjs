@@ -320,3 +320,81 @@ test('Cardápios acompanha a demanda da data selecionada sem alterar o filtro de
     assert.deepEqual(h.errors, []);
   } finally { h.dom.window.close(); }
 });
+
+test('pacote aplicado retira o estoque do painel aberto e reabilita o módulo ao editar o catálogo', async () => {
+  const h = await open();
+  try {
+    const root = h.document.querySelector('#dashboardRoot');
+    const stock = h.document.querySelector('a[data-page="produtos"]');
+    const menu = h.document.querySelector('a[data-page="cardapios"]');
+    assert.equal(stock.hidden, false);
+    h.dom.window.fixturePackage('basico', { nome: 'Básico', modulos: { cardapios: true } });
+    const plan = h.document.querySelector('#sidebarPlanName');
+    for (let attempt = 0; attempt < 20 && plan.textContent !== 'Plano Básico'; attempt++) await pause();
+    assert.match(root.textContent, /Acesso não autorizado/);
+    assert.doesNotMatch(root.textContent, /Arroz teste/);
+    assert.equal(stock.hidden, true);
+    assert.equal(menu.hidden, false);
+    assert.equal(h.document.querySelector('#sidebarPlanName').textContent, 'Plano Básico');
+    assert.ok(!h.dom.window.fixtureListenerPaths().includes('empresas/teste/ingredientes'));
+
+    h.dom.window.fixturePackage('basico', { nome: 'Básico', modulos: { cardapios: true, estoque: true } });
+    for (let attempt = 0; attempt < 20 && stock.hidden; attempt++) await pause();
+    assert.equal(stock.hidden, false);
+    assert.match(root.textContent, /Arroz teste/);
+    assert.deepEqual(h.errors, []);
+  } finally { h.dom.window.close(); }
+});
+
+test('administração da plataforma salva os módulos marcados e aplica o pacote à empresa', async () => {
+  const html = fs.readFileSync(path.join(root, 'gerenciar-pacotes.html'), 'utf8');
+  const dom = new JSDOM(html, { url: 'https://example.invalid/gerenciar-pacotes.html?empresaId=teste',
+    runScripts: 'outside-only' });
+  try {
+    const { window } = dom;
+    const { document } = window;
+    const catalog = {};
+    const assignments = {};
+    let catalogListener;
+    let authListener;
+    window.firebase = {
+      initializeApp() {},
+      auth: () => ({ onAuthStateChanged: listener => { authListener = listener; } }),
+      database: () => ({ ref: path => ({
+        get: async () => ({ val: () => assignments[path] ?? null }),
+        on: (event, listener) => { catalogListener = listener; listener({ val: () => catalog }); },
+        off: () => { catalogListener = null; },
+        set: async value => {
+          if (path.startsWith('pacotesMenuGestor/')) {
+            catalog[path.split('/')[1]] = value;
+            catalogListener({ val: () => catalog });
+          } else assignments[path] = value;
+        }
+      }) })
+    };
+    for (const file of ['access-policy.js', 'gerenciar-pacotes.js']) {
+      vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), dom.getInternalVMContext(), { filename: file });
+    }
+    const workspace = document.querySelector('#package-content');
+    await authListener({ emailVerified: true, getIdTokenResult: async () => ({ claims: {} }) });
+    assert.equal(workspace.hidden, true);
+    await authListener({ emailVerified: true, getIdTokenResult: async () => ({ claims: { platformAdmin: true } }) });
+    assert.equal(workspace.hidden, false);
+
+    const editor = document.querySelector('#package-editor');
+    editor.elements.nome.value = 'Básico';
+    editor.querySelector('input[value="cardapios"]').checked = true;
+    editor.requestSubmit(editor.querySelector('button'));
+    await pause();
+    const [id] = Object.keys(catalog);
+    assert.ok(id);
+    assert.deepEqual(JSON.parse(JSON.stringify(catalog[id])), { nome: 'Básico', modulos: { cardapios: true } });
+
+    const assignment = document.querySelector('#package-assignment');
+    assignment.elements.pacote.value = id;
+    assignment.requestSubmit(assignment.querySelector('button'));
+    await pause();
+    assert.equal(assignments['assinaturasMenuGestor/teste'], id);
+    assert.match(document.querySelector('#package-current').textContent, /Básico/);
+  } finally { dom.window.close(); }
+});

@@ -31,6 +31,7 @@ import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.TurnoUtil;
 import com.example.visualizadorapp.utils.RegrasHorarioUnidade;
 import com.example.visualizadorapp.utils.PermissaoAcesso;
+import com.example.visualizadorapp.utils.PacoteEmpresa;
 import com.example.visualizadorapp.viewmodel.MainActivityViewModel;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
@@ -50,6 +51,8 @@ public class MainActivity extends ProfileDashboardActivity {
     private RadioGroup radioGrupoEscolha, radioGrupoAvaliacao;
     private EditText edtComentario;
     private LinearLayout cardapioContainer;
+    private boolean podeVerCardapio = true;
+    private boolean podeAvaliarRefeicao = true;
     private String hoje;
     private String setorUsuario;
     private String horarioUsuario;
@@ -150,7 +153,7 @@ public class MainActivity extends ProfileDashboardActivity {
                 ((TextView) findViewById(R.id.txtAcompanhamento)).setText(getString(R.string.acompanhamento, cardapioData.getAcompanhamento()));
                 ((TextView) findViewById(R.id.txtSalada)).setText(getString(R.string.salada, cardapioData.getSalada()));
                 ((TextView) findViewById(R.id.txtSobremesa)).setText(getString(R.string.sobremesa, cardapioData.getSobremesa()));
-                cardapioContainer.setVisibility(View.VISIBLE);
+                cardapioContainer.setVisibility(podeVerCardapio ? View.VISIBLE : View.GONE);
                 cardapioCarregado = true;
 
                 atualizarBotoesHorario();
@@ -161,7 +164,7 @@ public class MainActivity extends ProfileDashboardActivity {
                 CharSequence rotulo = btnConfirmarEscolha.getText();
                 btnConfirmarEscolha.setText("Enviando…");
                 btnConfirmarEscolha.setEnabled(false);
-                if (cardapioListenerIniciado) {
+                if (podeVerCardapio && cardapioListenerIniciado) {
                     Snackbar.make(contentScrollView, "⏳ Cardápio não publicado para seu turno hoje.", Snackbar.LENGTH_INDEFINITE).show();
                 }
             }
@@ -170,7 +173,7 @@ public class MainActivity extends ProfileDashboardActivity {
         viewModel.getMensagemDoDia().observe(this, msg -> atualizarMensagemInformativa());
 
         viewModel.getJaVotou().observe(this, votou -> {
-            if (!trabalhaHoje) {
+            if (!podeVerCardapio || !trabalhaHoje) {
                 ocultarSecaoEscolha();
                 return;
             }
@@ -367,7 +370,7 @@ public class MainActivity extends ProfileDashboardActivity {
 
     private void atualizarMensagemInformativa() {
         TextView label = findViewById(R.id.labelFacaSuaEscolha);
-        if (label == null) return;
+        if (label == null || !podeVerCardapio) return;
 
         String msgDoDia = viewModel.getMensagemDoDia().getValue();
 
@@ -388,7 +391,7 @@ public class MainActivity extends ProfileDashboardActivity {
     }
 
     private void atualizarVisibilidadeAvaliacao(boolean jaAvaliou) {
-        boolean podeAvaliar = regrasHorario.pronta() && regrasHorario.podeAvaliar() && trabalhaHoje && !jaAvaliou;
+        boolean podeAvaliar = podeAvaliarRefeicao && regrasHorario.pronta() && regrasHorario.podeAvaliar() && trabalhaHoje && !jaAvaliou;
         findViewById(R.id.cardAvaliacao).setVisibility(podeAvaliar ? View.VISIBLE : View.GONE);
         btnEnviarAvaliacao.setEnabled(podeAvaliar && !enviandoAvaliacao);
     }
@@ -468,6 +471,28 @@ public class MainActivity extends ProfileDashboardActivity {
         return database.child(FirebaseConstants.NODE_EMPRESAS)
                 .child(EmpresaContext.normalizarEmpresaId(empresaIdAtual))
                 .child(node);
+    }
+
+    @Override protected void onDashboardProfile(DataSnapshot profile) {
+        String role = profile.child(FirebaseConstants.FIELD_CARGO).getValue(String.class);
+        podeVerCardapio = PermissaoAcesso.permitido(profile, PermissaoAcesso.CARDAPIOS, role);
+        podeAvaliarRefeicao = PacoteEmpresa.permite(profile, PermissaoAcesso.QUALIDADE);
+        int menuVisibility = podeVerCardapio ? View.VISIBLE : View.GONE;
+        findViewById(R.id.txtTitulo).setVisibility(menuVisibility);
+        findViewById(R.id.txtDataCardapio).setVisibility(menuVisibility);
+        cardapioContainer.setVisibility(podeVerCardapio && cardapioCarregado ? View.VISIBLE : View.GONE);
+        btnSugestoes.setVisibility(menuVisibility);
+        btnReservarPrato.setVisibility(PermissaoAcesso.permitido(profile, PermissaoAcesso.RESERVAS, role)
+                ? View.VISIBLE : View.GONE);
+        if (podeVerCardapio && trabalhaHoje && !Boolean.TRUE.equals(viewModel.getJaVotou().getValue())) {
+            radioGrupoEscolha.setVisibility(View.VISIBLE);
+            btnConfirmarEscolha.setVisibility(View.VISIBLE);
+            atualizarMensagemInformativa();
+        } else if (!podeVerCardapio) {
+            ocultarSecaoEscolha();
+        }
+        atualizarControlesDeHorario();
+        showRequestAccess();
     }
 
     @Override protected void onStart() {

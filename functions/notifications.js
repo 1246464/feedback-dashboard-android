@@ -1,3 +1,4 @@
+const { allowsPackage } = require("./package-access");
 const { createHash } = require("node:crypto");
 const { HttpsError } = require("firebase-functions/v2/https");
 const { active, manager, normalize, permission } = require("./accounts");
@@ -124,6 +125,10 @@ function accepts(profile, empresaId, alert) {
   return false;
 }
 
+const alertModules = {
+  cardapio: "cardapios", reserva: "reservas", passagem: "passagemTurno",
+  censo: "censoAlimentar", estoque: "estoque", refeicao: "solicitacoesRefeicao"
+};
 const invalidTokens = new Set(["messaging/registration-token-not-registered", "messaging/invalid-registration-token"]);
 
 function createNotificationService(db, messaging, accounts) {
@@ -146,6 +151,7 @@ function createNotificationService(db, messaging, accounts) {
     const { empresaId } = event.params;
     const createdAt = Date.parse(event.time);
     if (!Number.isFinite(createdAt) || Date.now() - createdAt > 3_600_000) return;
+    if (!await allowsPackage(db, empresaId, alertModules[alert.kind])) return;
     const eventId = createHash("sha256").update(event.id).digest("hex");
     const receipt = db.ref(`pushDeliveries/${eventId}`);
     const now = Date.now();

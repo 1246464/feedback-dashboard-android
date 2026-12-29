@@ -1744,6 +1744,9 @@ function render({automatic = false} = {}) {
     pageContent = `<section class="data-status-banner error" role="alert"><div><strong>Não foi possível montar este painel.</strong><span>${escapeHtml(error?.message || "Erro de renderização")}</span></div><button class="secondary-button" type="button" data-action="recarregar-dados">Tentar novamente</button></section>`;
   }
   root.innerHTML = `${dataStatusBanner()}${pageContent}`;
+  document.querySelectorAll("[data-page-link]").forEach(link => {
+    link.hidden = !pageAllowed(link.dataset.pageLink);
+  });
   const menuDemandDate = activeMenuDemandDate();
   if (stopRealtimeSubscription && menuDemandDate && menuDemandDate !== watchedMenuDemandDate) {
     const generation = realtimeGeneration;
@@ -1810,6 +1813,8 @@ function updateNav() {
     link.hidden = !pageAllowed(link.dataset.page);
     link.classList.toggle("active", link.dataset.page === currentPage);
   });
+  const planLabel = document.querySelector("#sidebarPlanName");
+  if (planLabel) planLabel.textContent = currentData.plan ? `Plano ${currentData.plan}` : "Plano da empresa";
   const activeLink = sideNav.querySelector("a.active");
   requestAnimationFrame(() => activeLink?.scrollIntoView({ block: "nearest", inline: "nearest" }));
 }
@@ -2172,6 +2177,7 @@ function menuPlannerForm(menu) {
 }
 
 function overviewCard(page, icon, title, value, subtitle, lines) {
+  if (!pageAllowed(page)) return "";
   return `
     <article class="overview-card">
       <div class="overview-head">
@@ -5223,9 +5229,14 @@ function settingsToggle(path, title, subtitle, checked) {
 }
 
 function renderIntegracoes() {
-  const selected = selectedIntegration() || {};
-  const connected = currentData.integrations.filter((item) => String(item.status || "").toLowerCase().includes("conect")).length;
-  const pending = currentData.integrations.filter((item) => !String(item.status || "").toLowerCase().includes("conect")).length;
+  const censusAvailable = isDemoMode() || MenuGestorAccess.planAllows(
+    currentAccessProfile?.packageId, currentAccessProfile?.companyPackage, "censoAlimentar"
+  );
+  const integrations = currentData.integrations.filter(item => censusAvailable || item.nome !== "Censo alimentar");
+  const selection = selectedIntegration();
+  const selected = integrations.includes(selection) ? selection : integrations[0] || {};
+  const connected = integrations.filter((item) => String(item.status || "").toLowerCase().includes("conect")).length;
+  const pending = integrations.filter((item) => !String(item.status || "").toLowerCase().includes("conect")).length;
   const errors = currentData.integrationLogs.filter((item) => String(item.status || "").toLowerCase().includes("erro")).length;
   return `
     ${pageHead("integracoes")}
@@ -5239,7 +5250,7 @@ function renderIntegracoes() {
       <div class="stack">
         ${panel("Integrações", "", `
           <div class="integration-grid">
-            ${currentData.integrations.map((item, index) => `
+            ${integrations.map(item => `
               <article class="integration-card ${item.nome === (selectedRows.integracoes || "Stripe") ? "selected" : ""}" data-row-type="integracoes" data-row-id="${escapeHtml(item.nome)}">
                 <header>
                   <strong>${escapeHtml(item.nome)}</strong>
@@ -5739,25 +5750,39 @@ async function loadFirebaseData(userAuth) {
   const profileRef = db.ref(`usuarios/${userAuth.uid}`);
   const profile = (await profileRef.get()).val();
   if (!isCurrent()) return;
-  currentAccessProfile = profile;
   if (!MenuGestorAccess.active(profile) || profile.empresaId !== empresaId) {
     currentEmpresaId = empresaId;
     currentData = buildEmptyCompanyData({sourceLabel: "Acesso bloqueado", connectionError: "Seu perfil está inativo ou não pertence a esta empresa."});
     closeEmployeeModal(); closeOperationalModal(); render(); return;
   }
+  const [plan, token] = await Promise.all([
+    MenuGestorAccess.readPlan(db, empresaId),
+    typeof userAuth.getIdTokenResult === "function" ? userAuth.getIdTokenResult() : null
+  ]);
+  if (!isCurrent()) return;
+  currentAccessProfile = { ...profile, packageId: plan.id, companyPackage: plan.pack };
+  const packagesLink = document.querySelector("#managePackages");
+  if (packagesLink) {
+    packagesLink.hidden = token?.claims?.platformAdmin !== true;
+    packagesLink.href = `./gerenciar-pacotes.html?empresaId=${encodeURIComponent(empresaId)}`;
+  }
   const censusDate = dashboardFilters.censo.data || dateIsoFromToday(0);
   const destinationDate = dashboardFilters.destinos?.data || censusDate;
   const menuDate = activeMenuDemandDate();
   watchedMenuDemandDate = menuDate;
-  const accessSources = MenuGestorAccess.sources(db, empresaId, profile, censusDate, destinationDate, menuDate);
+  const accessSources = MenuGestorAccess.sources(db, empresaId, currentAccessProfile, censusDate, destinationDate, menuDate);
   let initial = true;
   const loaded = new Promise(resolve => { settleRealtimeLoad = resolve; });
   const finish = () => { settleRealtimeLoad?.(); settleRealtimeLoad = null; };
   const stopData = MenuGestorRealtime.subscribe({
-    sources: [...accessSources, {key: "accessProfile", ref: profileRef, required: true}],
+    sources: [...accessSources, {key: "accessProfile", ref: profileRef, required: true},
+      {key: "accessPackageId", ref: db.ref(`assinaturasMenuGestor/${empresaId}`), required: true},
+      ...(plan.id ? [{key: "accessPackage", ref: db.ref(`pacotesMenuGestor/${plan.id}`), required: true}] : [])],
     onData: (snapshots, warnings) => {
       if (!isCurrent()) return;
-      if (JSON.stringify(snapshots.accessProfile?.val()) !== JSON.stringify(profile)) {
+      if (JSON.stringify(snapshots.accessProfile?.val()) !== JSON.stringify(profile)
+          || (snapshots.accessPackageId?.val() ?? null) !== plan.id
+          || (plan.id && JSON.stringify(snapshots.accessPackage?.val()) !== JSON.stringify(plan.pack))) {
         // Revocation must clear stale records even while a form is open.
         stopRealtimeData(); currentAccessProfile = null;
         currentData = buildEmptyCompanyData({sourceLabel: "Atualizando permissões"});
@@ -5917,7 +5942,7 @@ function applyRealtimeSnapshots(empresaId, snapshots, accessWarnings, demandSour
     accessWarnings,
     demandSources,
     activationCode: empresa.codigoCadastro || empresa.codigoAtivacao || "",
-    plan: empresa.plano || "Não informado",
+    plan: currentAccessProfile?.companyPackage?.nome || empresa.plano || "Não informado",
     planValue: empresa.valorPlano || "0",
     companyProfile: defaultCompanyProfile({
       nome: empresa.nome || empresa.empresaNome || "Empresa",
@@ -8765,6 +8790,8 @@ initFirebase()
   .then(() => {
     firebase.auth().onAuthStateChanged((userAuth) => {
       censusFileDraft = null;
+      const packagesLink = document.querySelector("#managePackages");
+      if (packagesLink) packagesLink.hidden = true;
       stopRealtimeData();
       closeEmployeeModal();
       closeOperationalModal();

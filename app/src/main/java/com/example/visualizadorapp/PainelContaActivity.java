@@ -14,6 +14,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.example.visualizadorapp.utils.FirebaseConstants;
+import com.example.visualizadorapp.utils.PacoteEmpresa;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.database.DataSnapshot;
@@ -22,6 +23,7 @@ import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.ValueEventListener;
 
 abstract class PainelContaActivity extends AppCompatActivity {
+    private PacoteEmpresa packageAccess;
     private DatabaseReference profileRef;
     private ValueEventListener profileListener;
     protected LinearLayout content;
@@ -63,13 +65,23 @@ abstract class PainelContaActivity extends AppCompatActivity {
                 if (profileListener != this || !sameAccount(uid)) return;
                 if (!Boolean.TRUE.equals(profile.child("ativo").getValue())
                         || Boolean.TRUE.equals(profile.child("excluido").getValue())) {
+                    if (packageAccess != null) packageAccess.close();
                     onProfileUnavailable();
                     return;
                 }
-                onProfile(uid, profile);
+                if (!(PainelContaActivity.this instanceof PerfilActivity)) {
+                    onProfile(uid, profile);
+                    return;
+                }
+                if (packageAccess == null) packageAccess = new PacoteEmpresa();
+                packageAccess.observe(profile, () -> {
+                    if (profileListener == this && sameAccount(uid)) onProfile(uid, profile);
+                });
             }
             @Override public void onCancelled(@NonNull DatabaseError error) {
-                if (profileListener == this) onProfileUnavailable();
+                if (profileListener != this) return;
+                if (packageAccess != null) packageAccess.close();
+                onProfileUnavailable();
             }
         };
         profileRef.addValueEventListener(profileListener);
@@ -102,6 +114,7 @@ abstract class PainelContaActivity extends AppCompatActivity {
         if (profileListener != null) profileRef.removeEventListener(profileListener);
         profileListener = null;
         profileRef = null;
+        if (packageAccess != null) packageAccess.close();
         content.removeAllViews();
         super.onStop();
     }
