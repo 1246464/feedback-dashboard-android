@@ -611,10 +611,16 @@ document.querySelectorAll(".plan-button").forEach((button) => {
   });
 });
 
-function prefillCheckoutFromLead() {
-  if (!checkoutForm) return;
-  const lead = JSON.parse(localStorage.getItem("menugestor_lead") || "null");
-  if (!lead) return;
+function prefillCheckoutFromLead(user) {
+  if (!checkoutForm || !user?.emailVerified) return;
+  let lead;
+  try {
+    lead = JSON.parse(localStorage.getItem("menugestor_lead"));
+  } catch {
+    return;
+  }
+  if (typeof lead?.ownerEmail !== "string" || lead.ownerEmail.toLowerCase() !== user.email?.toLowerCase()
+      || (lead.uid && lead.uid !== user.uid)) return;
   const fields = {
     companyName: lead.companyName,
     companyDocument: lead.companyDocument,
@@ -624,7 +630,7 @@ function prefillCheckoutFromLead() {
   };
   Object.entries(fields).forEach(([name, value]) => {
     const input = checkoutForm.querySelector(`[name="${name}"]`);
-    if (input && value) input.value = value;
+    if (input && value && !input.value) input.value = value;
   });
 }
 
@@ -766,7 +772,9 @@ portalDashboard?.addEventListener("click", async (event) => {
   }
 });
 
-prefillCheckoutFromLead();
+if (checkoutForm) {
+  void initFirebase().then(() => firebase.auth().onAuthStateChanged(prefillCheckoutFromLead)).catch(() => {});
+}
 if (portalDashboard) {
   renderDemoPortal();
 }
