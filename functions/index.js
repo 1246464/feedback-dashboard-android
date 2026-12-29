@@ -134,7 +134,10 @@ exports.notifyMealRequest = onValueWritten(trigger("/solicitacoesRefeicaoEmpresa
   const record = event.data.after.val();
   if (!record?.unidadeId || !["PENDENTE_APROVACAO", "APROVADA"].includes(record.status)
       || record.status === event.data.before.val()?.status) return;
+  const reference = record.status === "APROVADA"
+    ? (await db.ref(`empresas/${event.params.empresaId}/configuracoes/plantaoReferencia`).get()).val() : null;
   await notifications.send(event, { kind: "refeicao", unit: record.unidadeId, status: record.status,
+    duty: record.plantao, serviceDate: record.dataServico, meal: record.refeicao, reference,
     title: "Solicitação de refeição", body: "Há uma atualização operacional no MenuGestor." });
 });
 

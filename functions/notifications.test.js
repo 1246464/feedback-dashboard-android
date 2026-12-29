@@ -209,3 +209,82 @@ test("histórico permanece único por conta em dois aparelhos e preserva leitura
   assert.equal([...inbox.values()][0].lida, true);
   assert.equal(sends, 2);
 });
+
+test("extra aprovado só avisa copeiragem da unidade e do plantão que cobre a refeição", () => {
+  const lunch = { kind: "refeicao", status: "APROVADA", unit: "u1", duty: "Plantão A",
+    meal: "Almoço", serviceDate: "2026-12-14" };
+  const day = { ...cook, cargo: "Copeira", plantao: "A", horario: "06:00-18:00" };
+  const night = { ...day, cargo: "COPEIRO_NOTURNO", horario: "18:00-06:00" };
+  assert.equal(accepts(day, "acme", lunch), true);
+  assert.equal(accepts(night, "acme", { ...lunch, meal: "Jantar" }), true);
+  for (const changes of [
+    { plantao: "Plantão B" },
+    { horario: "18:00-06:00" },
+    { unidadeId: "u2", unidadesAcesso: { u1: true } },
+    { empresaId: "outra" },
+    { cargo: "Gerente", tipo: "admin" },
+    { cargo: "Cozinheiro", permissoes: { solicitacoesRefeicaoAtender: true } },
+    { permissoes: { solicitacoesRefeicaoAtender: false } }
+  ]) assert.equal(accepts({ ...day, ...changes }, "acme", lunch), false, JSON.stringify(changes));
+  assert.equal(accepts(day, "acme", { ...lunch, meal: "Jantar" }), false);
+  assert.equal(accepts(day, "acme", { ...lunch, duty: "Não informado" }), false);
+
+  const five = { ...day, cargo: "Copeira (5x2)", horario: "07:00-17:00", plantao: "N/A" };
+  assert.equal(accepts(five, "acme", { ...lunch, duty: "5x2" }), true);
+  assert.equal(accepts(five, "acme", { ...lunch, duty: "5x2", serviceDate: "2026-12-13" }), false);
+  assert.equal(accepts(day, "acme", { ...lunch, duty: "5x2" }), false);
+  const hours = { ...lunch, duty: "06:00-18:00", reference: { data: "2026-12-14", plantao: "A" } };
+  assert.equal(accepts(day, "acme", hours), true);
+  assert.equal(accepts(day, "acme", { ...hours, reference: null }), false);
+  assert.equal(accepts({ ...day, plantao: "B" }, "acme", hours), false);
+  assert.equal(accepts({ ...day, plantao: "B" }, "acme", { ...hours, serviceDate: "2026-12-15" }), true);
+});
+
+test("pedido pendente segue para aprovação clínica, mesmo sem identificar o plantão de atendimento", () => {
+  const pending = { kind: "refeicao", status: "PENDENTE_APROVACAO", unit: "u1" };
+  const doctor = { ...cook, cargo: "Médico" };
+  assert.equal(accepts(doctor, "acme", pending), true);
+  assert.equal(accepts({ ...doctor, unidadeId: "u2" }, "acme", pending), false);
+  assert.equal(accepts({ ...cook, cargo: "Copeira" }, "acme", pending), false);
+});
+
+test("aviso de refeição extra fica no histórico e no aparelho apenas da copeira selecionada", async () => {
+  const day = { ...cook, cargo: "COPEIRA", horario: "06:00-18:00", plantao: "A" };
+  const profiles = {
+    a: day,
+    b: { ...day, plantao: "B" },
+    noite: { ...day, horario: "18:00-06:00" },
+    filial: { ...day, unidadeId: "u2" },
+    gerente: { ...day, cargo: "Gerente", tipo: "admin" }
+  };
+  const devices = Object.fromEntries(Object.keys(profiles).map(uid => [uid, { uid, token: uid }]));
+  const inbox = new Map();
+  const sent = [];
+  const receipts = new Map();
+  const db = { ref(path) {
+    if (path.startsWith("notificationInbox/")) return inboxMock(inbox, path);
+    if (path === "pushDevices") return {
+      orderByChild: () => ({ equalTo: () => ({ get: async () => ({ val: () => devices }) }) })
+    };
+    if (path.startsWith("usuarios/")) return { get: async () => ({ val: () => profiles[path.split("/")[1]] }) };
+    return {
+      async transaction(update) {
+        const value = update(receipts.get(path));
+        if (value !== undefined) receipts.set(path, value);
+        return { committed: value !== undefined, snapshot: { val: () => receipts.get(path) } };
+      },
+      async set(value) { receipts.set(path, value); }
+    };
+  } };
+  const service = createNotificationService(db, { sendEach: async batch => {
+    sent.push(...batch);
+    return { responses: batch.map(() => ({ success: true })) };
+  } }, {});
+  const alert = { kind: "refeicao", unit: "u1", status: "APROVADA", duty: "A",
+    serviceDate: "2026-12-14", meal: "Almoço", title: "Solicitação de refeição", body: "Consulte o aplicativo." };
+  const event = id => ({ id, time: new Date().toISOString(), params: { empresaId: "acme" } });
+  await service.send(event("extra-a"), alert);
+  await service.send(event("extra-sem-plantao"), { ...alert, duty: "Não informado" });
+  assert.deepEqual(sent.map(message => message.token), ["a"]);
+  assert.deepEqual([...inbox.keys()], [`notificationInbox/a/acme/${sent[0].data.eventId}`]);
+});
