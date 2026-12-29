@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Escolha o pacote do MenuGestor e gere o código de ativação.">
+  <meta name="description" content="Compare os pacotes do MenuGestor e solicite a ativação para sua empresa.">
   <title>MenuGestor - Pacotes</title>
   <meta name="theme-color" content="#173A5E">
   <link rel="icon" type="image/svg+xml" href="./assets/menugestor-mark.svg">
@@ -29,136 +29,9 @@
       <div class="section-heading compact">
         <p class="eyebrow">Escolha do pacote</p>
         <h1>Selecione o plano ideal para sua operação.</h1>
-        <p>Esta etapa simula a contratação. Depois, o pagamento real será conectado ao Stripe e só então o código será liberado automaticamente.</p>
+        <p>Compare os pacotes e solicite a ativação para sua empresa, sem cobrança nesta etapa.</p>
       </div>
-
-      <div class="pricing-grid">
-        <article class="price-card">
-          <h3>Inicial</h3>
-          <p class="price">R$ 149<span>/mês</span></p>
-          <p>Para operações pequenas saindo das planilhas.</p>
-          <ul>
-            <li>Cardápio do dia</li>
-            <li>Usuários básicos</li>
-            <li>Reservas e sugestões</li>
-          </ul>
-          <button class="button secondary plan-button" type="button" data-plan="Inicial" data-price="149">Escolher Inicial</button>
-        </article>
-        <article class="price-card featured">
-          <p class="tag">Mais indicado</p>
-          <h3>Profissional</h3>
-          <p class="price">R$ 297<span>/mês</span></p>
-          <p>Para cozinhas que precisam controlar rotina e estoque.</p>
-          <ul>
-            <li>Estoque e lista de compras</li>
-            <li>Dashboards por cargo</li>
-            <li>Multiempresa</li>
-          </ul>
-          <button class="button primary plan-button" type="button" data-plan="Profissional" data-price="297">Escolher Profissional</button>
-        </article>
-        <article class="price-card">
-          <h3>Operação</h3>
-          <p class="price">R$ 497<span>/mês</span></p>
-          <p>Para empresas com mais usuários e suporte próximo.</p>
-          <ul>
-            <li>Treinamento da equipe</li>
-            <li>Acompanhamento mensal</li>
-            <li>Prioridade no suporte</li>
-          </ul>
-          <button class="button secondary plan-button" type="button" data-plan="Operação" data-price="497">Escolher Operação</button>
-        </article>
-      </div>
-    </section>
-
-    <section id="checkout" class="checkout-section">
-      <div class="checkout-copy">
-        <p class="eyebrow">Resumo</p>
-        <h2>Confirme o pacote e gere o código.</h2>
-        <p>Por enquanto o pagamento é simulado. Na integração final, esta ação será substituída pelo checkout do Stripe.</p>
-
-        <div class="checkout-summary" aria-live="polite">
-          <span>Plano selecionado</span>
-          <strong id="selectedPlan">Profissional</strong>
-          <small><span id="selectedPrice">R$ 297</span>/mês</small>
-        </div>
-      </div>
-
-      <form id="checkoutForm" class="checkout-form">
-        <fieldset>
-          <legend>Dados da empresa</legend>
-          <label>
-            Nome da empresa
-            <input id="companyName" name="companyName" type="text" placeholder="Ex: Restaurante Sabor Central" required>
-          </label>
-          <label>
-            CNPJ
-            <input id="companyDocument" name="companyDocument" type="text" inputmode="numeric" placeholder="00.000.000/0001-00" required>
-          </label>
-          <label>
-            Cidade
-            <input id="companyCity" name="companyCity" type="text" placeholder="Ex: São Paulo" required>
-          </label>
-        </fieldset>
-
-        <fieldset>
-          <legend>Responsável</legend>
-          <label>
-            Nome completo
-            <input id="ownerName" name="ownerName" type="text" placeholder="Nome do responsável" required>
-          </label>
-          <label>
-            E-mail
-            <input id="ownerEmail" name="ownerEmail" type="email" placeholder="email@empresa.com" required>
-          </label>
-          <label>
-            WhatsApp
-            <input id="ownerPhone" name="ownerPhone" type="tel" placeholder="(00) 00000-0000" required>
-          </label>
-          <label>
-            Senha do portal
-            <input id="ownerPassword" name="ownerPassword" type="password" minlength="6" placeholder="Mínimo 6 caracteres" required>
-          </label>
-        </fieldset>
-
-        <fieldset>
-          <legend>Pagamento simulado</legend>
-          <div class="payment-tabs" role="radiogroup" aria-label="Forma de pagamento">
-            <label>
-              <input type="radio" name="paymentMethod" value="Cartão" checked>
-              Cartão
-            </label>
-            <label>
-              <input type="radio" name="paymentMethod" value="Pix">
-              Pix
-            </label>
-          </div>
-          <label>
-            Número do cartão ou chave Pix
-            <input id="paymentReference" name="paymentReference" type="text" placeholder="Use qualquer valor para simular" required>
-          </label>
-          <p class="form-note">Ambiente demonstrativo. Nenhuma cobrança será realizada.</p>
-        </fieldset>
-
-        <button class="button primary submit-button" type="submit">Simular pagamento e gerar código</button>
-      </form>
-    </section>
-
-    <section id="activationResult" class="result-section hidden" aria-live="polite">
-      <div>
-        <p class="eyebrow">Contratação concluída</p>
-        <h2>Código de ativação gerado.</h2>
-        <p>Use este código para abrir o dashboard administrativo rápido da empresa.</p>
-      </div>
-      <div class="code-card">
-        <span>Código da empresa</span>
-        <strong id="activationCode">MG-0000-TEST</strong>
-        <button id="copyCode" class="button secondary" type="button">Copiar código</button>
-      </div>
-      <div class="receipt-card">
-        <h3>Resumo da contratação</h3>
-        <p id="receiptText">Plano Profissional confirmado para a empresa.</p>
-        <a class="button primary" href="./dashboard.html">Abrir painel completo</a>
-      </div>
+      <div class="pricing-grid" id="planosPublicos"></div>
     </section>
 
     <section class="portal-section">
@@ -263,6 +136,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
   <script src="./config.js"></script>
-  <script src="./app.js?v=retomar-cadastro"></script>
+  <script src="./cadastro-planos.js"></script>
+  <script src="./app.js?v=cadastro-etapas"></script>
 </body>
 </html>

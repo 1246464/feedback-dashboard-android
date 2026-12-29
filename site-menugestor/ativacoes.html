@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pedidos de ativação | MenuGestor</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/menugestor-mark.svg">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./cadastro.css">
+</head>
+<body class="cadastro-page">
+  <header class="cadastro-header">
+    <a class="brand" href="./index.html">
+      <img class="brand-mark" src="./assets/menugestor-mark.svg" width="34" height="34" alt="">
+      <span>MenuGestor</span>
+    </a>
+    <a href="./dashboard.html">Voltar ao painel</a>
+  </header>
+  <main class="cadastro-main cadastro-queue">
+    <div class="cadastro-intro">
+      <h1>Pedidos de ativação</h1>
+      <p id="activationStatus" role="status">Verificando seu acesso…</p>
+    </div>
+    <div id="activationQueue"></div>
+  </main>
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-database-compat.js"></script>
+  <script src="./config.js"></script>
+  <script src="./conta-firebase.js"></script>
+  <script src="./cadastro-planos.js"></script>
+  <script src="./ativacoes.js"></script>
+</body>
+</html>
