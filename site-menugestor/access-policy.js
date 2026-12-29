@@ -1,6 +1,23 @@
 (function (root) {
   'use strict';
   // Permission flags govern the module; unit grants only narrow the data scope.
+  const planModules = Object.freeze({
+    cardapios: "Cardápios", reservas: "Reservas", planejamentoSemanal: "Planejamento semanal",
+    producao: "Produção e destinos", estoque: "Estoque", compras: "Compras", entregas: "Entregas",
+    qualidade: "Qualidade e avaliações", financeiro: "Financeiro e notas fiscais",
+    relatorios: "Relatórios e análises", passagemTurno: "Passagem de turno",
+    solicitacoesRefeicao: "Refeições extras", censoAlimentar: "Censo alimentar"
+  });
+  const moduleKey = key => key.startsWith("solicitacoesRefeicao") ? "solicitacoesRefeicao"
+    : key.startsWith("censoAlimentar") ? "censoAlimentar" : key;
+  const planAllows = (packageId, pack, key) => !packageId || !Object.hasOwn(planModules, moduleKey(key))
+    || pack?.modulos?.[moduleKey(key)] === true;
+  async function readPlan(db, company) {
+    const id = (await db.ref(`assinaturasMenuGestor/${company}`).get()).val();
+    const pack = id ? (await db.ref(`pacotesMenuGestor/${id}`).get()).val() : null;
+    return { id, pack };
+  }
+
   const roles = {
     manager: ['GERENTE', 'Gerente', 'admin', 'Administrador', 'ADMINISTRADOR'],
     lead: ['TECNICA', 'Técnica', 'Tecnica', 'Técnica em Nutrição', 'LIDER_COZINHA', 'Líder de Cozinha'],
@@ -29,7 +46,7 @@
   function active(p) { return p?.ativo === true && p.excluido !== true; }
   function manager(p) { return p?.tipo === 'admin' || roles.manager.includes(p?.cargo); }
   function allowed(p, key) {
-    if (!active(p)) return false;
+    if (!active(p) || !planAllows(p.packageId, p.companyPackage, key)) return false;
     const group = key.startsWith('solicitacoesRefeicao') ? 'solicitacoesRefeicao' : key.startsWith('censoAlimentar') ? 'censoAlimentar' : null;
     if (group && group !== key) {
       const parent = p.permissoes?.[group] ?? p.permissions?.[group];
@@ -111,7 +128,7 @@
     result.empresaSnap = snapshot(Object.keys(empresa).length ? empresa : null);
     return result;
   }
-  const api = {roles, defaults, collections, active, manager, allowed, units, unitAllowed, snapshot, sources, assemble};
+  const api = {planModules, planAllows, readPlan, roles, defaults, collections, active, manager, allowed, units, unitAllowed, snapshot, sources, assemble};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MenuGestorAccess = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

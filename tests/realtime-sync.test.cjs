@@ -57,7 +57,7 @@ function controller() {
   const context={currentPage:'censo',watchedMenuDemandDate:'',realtimeGeneration:0, stopRealtimeSubscription:null,settleRealtimeLoad:null,pendingRealtimeUpdate:null,realtimeEditorDirty:false,realtimeConnected:null,
     currentEmpresaId:'a', currentData:{sourceLabel:'real'}, dashboardFilters:{censo:{data:'2026-10-13'}}, headerSource:{textContent:''}, modal:false,
     document:{activeElement:{matches:()=>false},querySelector:()=>context.modal ? {} : null},
-    firebase:{auth:()=>({currentUser:user}),database:()=>({ref: path=>{if(!refs.has(path)) refs.set(path,new Ref(snapshot(path==='.info/connected' ? true : path==='usuarios/u1' ? {ativo:true,tipo:'admin',cargo:'GERENTE',empresaId:'a',unidadeId:'u1'} : {path}))); return refs.get(path);}})},
+    firebase:{auth:()=>({currentUser:user}),database:()=>({ref: path=>{if(!refs.has(path)) refs.set(path,new Ref(snapshot(path==='.info/connected' ? true : path==='usuarios/u1' ? {ativo:true,tipo:'admin',cargo:'GERENTE',empresaId:'a',unidadeId:'u1'} : path==='assinaturasMenuGestor/a' ? null : {path}))); return refs.get(path);}})},
     resolveEmpresaId:async()=> 'a', isDemoMode:()=>false, dateIsoFromToday:()=> '2026-10-13',
     MenuGestorAccess:require('../site-menugestor/access-policy.js'), currentAccessProfile:null,
     MenuGestorRealtime:{subscribe:args=>sync.subscribe({...args,schedule:timer.schedule,cancel:timer.cancel})},

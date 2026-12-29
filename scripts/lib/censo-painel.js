@@ -1,3 +1,4 @@
+const { allowsPackage } = require("../../functions/package-access");
 const { createHash, randomUUID } = require("node:crypto");
 const { readFileSync } = require("node:fs");
 const { initializeApp, cert } = require("firebase-admin/app");
@@ -419,6 +420,7 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
       if (!access.manager(profile) || !access.allowed(profile, "censoAlimentarGerenciar") || !/^[a-zA-Z0-9_-]+$/.test(profile.empresaId || "")) {
         fail("Sua conta não tem permissão para gerenciar o censo.", 403);
       }
+      if (!await allowsPackage(db, profile.empresaId, "censoAlimentar")) fail("O pacote da empresa não inclui o censo.", 403);
       const configured = await get(db.ref(`empresas/${profile.empresaId}/unidades`)) || {};
       const units = Object.fromEntries(Object.entries(configured).flatMap(([key, unit]) => {
         if (!unit || unit.ativo === false) return [];
@@ -488,6 +490,7 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
           return value.version === scheduled.version ? { ...value, ...changes } : undefined;
         });
         try {
+          if (!await allowsPackage(db, scheduled.company, "censoAlimentar")) return;
           const ctx = { company: scheduled.company };
           const source = await get(settings(ctx.company).child(id));
           if (!source || source.version !== scheduled.version || source.status !== "Pronta") return;
@@ -545,6 +548,7 @@ function firebaseStore(env, { runtimeApp, warn = console.warn, sheetsRequest = f
       const profile = await get(db.ref("usuarios").child(uid));
       if (!access.allowed(profile, "censoAlimentarAtender") ||
           !/^[a-zA-Z0-9_-]+$/.test(profile.empresaId || "")) fail("Você não pode atender este censo.", 403);
+      if (!await allowsPackage(db, profile.empresaId, "censoAlimentar")) fail("O pacote da empresa não inclui o censo.", 403);
       const { data, id, campos } = request.data || {};
       if (!/^[a-f0-9]{24}$/.test(id || "") || typeof campos !== "object" || !campos || Array.isArray(campos) ||
           !Object.keys(campos).length || Object.keys(campos).some((field) => !censusFields.includes(field))) {

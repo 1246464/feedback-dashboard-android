@@ -12,6 +12,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import com.example.visualizadorapp.model.Cargo;
 import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.example.visualizadorapp.utils.SessionManager;
+import com.example.visualizadorapp.utils.PacoteEmpresa;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 import com.google.firebase.database.DataSnapshot;
@@ -24,6 +25,7 @@ abstract class ProfileDashboardActivity extends AppCompatActivity {
 
     private static final String EXTRA_DASHBOARD = "menugestor.home_dashboard";
     private DatabaseReference profileRef;
+    private PacoteEmpresa packageAccess;
     private ValueEventListener profileListener;
 
     static Intent dashboardIntent(Context context, Class<? extends Activity> destination) {
@@ -88,8 +90,12 @@ abstract class ProfileDashboardActivity extends AppCompatActivity {
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
                     return;
                 }
-                onDashboardProfile(profile);
-                content.setVisibility(View.VISIBLE);
+                if (packageAccess == null) packageAccess = new PacoteEmpresa();
+                packageAccess.observe(profile, () -> {
+                    if (!currentSession()) return;
+                    onDashboardProfile(profile);
+                    content.setVisibility(View.VISIBLE);
+                });
             }
 
             @Override public void onCancelled(@NonNull DatabaseError error) {
@@ -110,6 +116,7 @@ abstract class ProfileDashboardActivity extends AppCompatActivity {
     private void stopProfileUpdates() {
         if (profileListener != null) profileRef.removeEventListener(profileListener);
         profileListener = null;
+        if (packageAccess != null) packageAccess.close();
     }
 
     @Override protected void onStop() {

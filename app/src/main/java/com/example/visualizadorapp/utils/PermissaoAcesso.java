@@ -35,7 +35,8 @@ public final class PermissaoAcesso {
     private PermissaoAcesso() {}
 
     public static boolean permitido(DataSnapshot usuario, String chave, String cargoRaw) {
-        if (!Boolean.TRUE.equals(usuario.child("ativo").getValue())
+        if (!PacoteEmpresa.permite(usuario, chave)
+                || !Boolean.TRUE.equals(usuario.child("ativo").getValue())
                 || Boolean.TRUE.equals(usuario.child("excluido").getValue())) return false;
         String grupo = chave.startsWith(SOLICITACOES_REFEICAO) ? SOLICITACOES_REFEICAO
                 : chave.startsWith(CENSO_ALIMENTAR) ? CENSO_ALIMENTAR : null;
@@ -81,7 +82,8 @@ public final class PermissaoAcesso {
     }
 
     public static boolean podeSolicitarRefeicao(DataSnapshot usuario, DataSnapshot config) {
-        if (!booleanValue(usuario.child("ativo")) || booleanValue(usuario.child("excluido"))
+        if (!PacoteEmpresa.permite(usuario, SOLICITACOES_REFEICAO)
+                || !booleanValue(usuario.child("ativo")) || booleanValue(usuario.child("excluido"))
                 || Boolean.FALSE.equals(config.child("ativo").getValue())) return false;
         DataSnapshot module = individual(usuario, SOLICITACOES_REFEICAO);
         if (module.exists() && !booleanValue(module)) return false;

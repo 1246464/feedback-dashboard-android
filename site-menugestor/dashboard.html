@@ -8,7 +8,7 @@
   <meta name="theme-color" content="#173A5E">
   <link rel="icon" type="image/svg+xml" href="./assets/menugestor-mark.svg">
   <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
-  <link rel="stylesheet" href="./dashboard.css?v=setores-solicitacoes">
+  <link rel="stylesheet" href="./dashboard.css?v=pacotes">
 </head>
 <body>
   <aside class="sidebar" aria-label="Menu do painel">
@@ -41,9 +41,9 @@
     </nav>
 
     <div class="sidebar-footer">
-      <span>Plano Profissional</span>
-      <strong id="sidebarPlanDate">Renova em 12/08/2026</strong>
+      <span id="sidebarPlanName">Plano da empresa</span>
       <button type="button" data-page-link="financeiro">Gerenciar plano</button>
+      <a id="managePackages" href="./gerenciar-pacotes.html" hidden>Configurar pacotes</a>
     </div>
   </aside>
 
@@ -92,8 +92,8 @@
   <script src="./config.js"></script>
   <script src="./operational-planning.js?v=demanda-compras"></script>
   <script src="./realtime-sync.js?v=20261013"></script>
-  <script src="./access-policy.js?v=demanda-compras"></script>
+  <script src="./access-policy.js?v=pacotes"></script>
   <script src="./censo-painel.js?v=dados-pendentes"></script>
-  <script src="./dashboard.js?v=demanda-compras"></script>
+  <script src="./dashboard.js?v=pacotes"></script>
 </body>
 </html>

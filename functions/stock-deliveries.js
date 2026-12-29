@@ -1,3 +1,4 @@
+const { allowsPackage } = require("./package-access");
 const { createHash } = require("node:crypto");
 const { active, key, manager, normalize, permission } = require("./account-policy");
 
@@ -129,6 +130,9 @@ function createDeliveryStockService(db) {
         || !permission(profile, "estoque", isManager || stockRoles.has(role))) {
       throw new DeliveryStockError("permission-denied", "Sua conta precisa ter acesso a entregas e estoque nesta unidade.");
     }
+
+    const modules = await Promise.all(["estoque", "entregas"].map(module => allowsPackage(db, empresaId, module)));
+    if (!modules.every(Boolean)) throw new DeliveryStockError("permission-denied", "Estoque e Entregas precisam estar no pacote da empresa.");
 
     const now = Date.now();
     let outcome;

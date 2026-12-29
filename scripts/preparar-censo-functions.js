@@ -7,6 +7,7 @@ const destination = path.join(project, "functions", "generated-censo");
 // The Node server and Cloud Functions use the same implementation and tests.
 const sources = [
   "functions/census-clock.js",
+  "functions/package-access.js",
   "scripts/lib/censo-fontes.js",
   "scripts/lib/censo-mapeamento.js",
   "scripts/lib/censo-monitor.js",

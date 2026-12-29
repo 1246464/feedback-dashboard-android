@@ -71,3 +71,16 @@ test('censo segue a data do cardápio de Compras com a mesma regra de acesso e s
   assert.ok(!policy.sources(db, 'a', profile(), base, destinationDate, menuDate)
     .some(s => s.target === 'menuCensusSnap'));
 });
+
+test('pacote restringe módulos sem conceder novas permissões individuais', () => {
+  const { allowed } = require('../site-menugestor/access-policy.js');
+  const profile = { ativo: true, tipo: 'admin', packageId: 'basico',
+    companyPackage: { modulos: { cardapios: true, solicitacoesRefeicao: true } },
+    permissoes: { solicitacoesRefeicaoGerenciar: false, estoque: true } };
+  assert.equal(allowed(profile, 'cardapios'), true);
+  assert.equal(allowed(profile, 'estoque'), false);
+  assert.equal(allowed(profile, 'solicitacoesRefeicaoGerenciar'), false);
+  assert.equal(allowed(profile, 'solicitacoesRefeicaoAtender'), true);
+  assert.equal(allowed(profile, 'configuracoes'), true);
+  assert.equal(allowed({ ...profile, packageId: null }, 'estoque'), true);
+});

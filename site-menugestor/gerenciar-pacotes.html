@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Configurar pacotes | MenuGestor</title>
+  <link rel="stylesheet" href="./styles.css">
+  <style>
+    .package-board { max-width: 980px; margin: 0 auto; padding: 36px 20px; }
+    .package-board h1 { margin: 20px 0 14px; }
+    .package-grid[hidden] { display: none; }
+    .package-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
+    .package-grid > form { display: grid; gap: 14px; padding: 22px; border: 1px solid #ccd4db; border-radius: 12px; background: #fff; color: #172332; }
+    .package-grid h2 { font-size: 21px; margin: 0; }
+    .package-grid label { display: grid; gap: 5px; }
+    .package-grid input:not([type=checkbox]), .package-grid select { width: 100%; min-height: 42px; padding: 8px; }
+    .package-grid fieldset { margin: 0; border: 0; padding: 0; display: grid; gap: 10px; }
+    .package-grid fieldset label { display: flex; gap: 9px; align-items: center; }
+    .package-grid input[type=checkbox] { width: 17px; height: 17px; flex: none; }
+    @media (max-width: 680px) { .package-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main class="package-board">
+    <a href="./dashboard.html">‹ Painel</a>
+    <h1>Pacotes do MenuGestor</h1>
+    <p id="package-status" role="status" aria-live="polite">Verificando sua conta…</p>
+    <div class="package-grid" id="package-content" hidden>
+      <form id="package-editor">
+        <h2>Módulos do pacote</h2>
+        <label>Pacote<select name="existing" id="package-select"></select></label>
+        <label>Nome do pacote<input name="nome" required maxlength="80" autocomplete="off"></label>
+        <fieldset id="package-modules"><legend>Módulos incluídos</legend></fieldset>
+        <button class="button primary" type="submit">Salvar pacote</button>
+      </form>
+      <form id="package-assignment">
+        <h2>Pacote da empresa</h2>
+        <label>ID da empresa<input name="empresa" required placeholder="ID no Firebase" autocomplete="off"></label>
+        <p id="package-current" aria-live="polite"></p>
+        <label>Pacote<select name="pacote" id="package-assignment-select" required></select></label>
+        <button class="button primary" type="submit">Aplicar à empresa</button>
+      </form>
+    </div>
+  </main>
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
+  <script src="./config.js"></script>
+  <script src="./access-policy.js?v=pacotes"></script>
+  <script src="./gerenciar-pacotes.js"></script>
+</body>
+</html>

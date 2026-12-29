@@ -5760,3 +5760,14 @@ img.brand-symbol {
     padding-bottom: max(20px, env(safe-area-inset-bottom));
   }
 }
+
+
+.sidebar [hidden],
+[data-page-link][hidden] {
+  display: none !important;
+}
+
+#managePackages {
+  color: inherit;
+  text-decoration: underline;
+}

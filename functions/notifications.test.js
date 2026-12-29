@@ -75,6 +75,7 @@ test("envia dados sem conteúdo pessoal e ignora a repetição de evento conclu�
   let receipt;
   let sent;
   const db = { ref(path) {
+    if (path.startsWith("assinaturasMenuGestor/")) return { get: async () => ({ val: () => null }) };
     if (path.startsWith("notificationInbox/")) return inboxMock(inbox, path);
     if (path === "pushDevices") return {
       orderByChild: () => ({ equalTo: () => ({ get: async () => ({ val: () => devices }) }) })
@@ -141,6 +142,7 @@ test("envio do censo usa apenas o aparelho em serviço e não duplica a mesma at
   let receipt;
   const sent = [];
   const db = { ref(path) {
+    if (path.startsWith("assinaturasMenuGestor/")) return { get: async () => ({ val: () => null }) };
     if (path.startsWith("notificationInbox/")) return inboxMock(inbox, path);
     if (path === "pushDevices") return {
       orderByChild: () => ({ equalTo: () => ({ get: async () => ({ val: () => devices }) }) })
@@ -177,6 +179,7 @@ test("histórico permanece único por conta em dois aparelhos e preserva leitura
   let receipt;
   let sends = 0;
   const db = { ref(path) {
+    if (path.startsWith("assinaturasMenuGestor/")) return { get: async () => ({ val: () => null }) };
     if (path.startsWith("notificationInbox/")) return inboxMock(inbox, path);
     if (path === "pushDevices") return {
       orderByChild: () => ({ equalTo: () => ({ get: async () => ({ val: () => devices }) }) })
@@ -262,6 +265,7 @@ test("aviso de refeição extra fica no histórico e no aparelho apenas da copei
   const sent = [];
   const receipts = new Map();
   const db = { ref(path) {
+    if (path.startsWith("assinaturasMenuGestor/")) return { get: async () => ({ val: () => null }) };
     if (path.startsWith("notificationInbox/")) return inboxMock(inbox, path);
     if (path === "pushDevices") return {
       orderByChild: () => ({ equalTo: () => ({ get: async () => ({ val: () => devices }) }) })

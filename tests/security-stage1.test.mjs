@@ -294,3 +294,30 @@ test('histórico de notificações é privado e permite ao titular marcar a leit
     set(ref(ctx.database(), 'usuarios/owner/permissoes/notificacoes'), false));
   await assertFails(get(ref(db('owner'), list)));
 });
+
+test('pacote limita os módulos da empresa e só a administração da plataforma pode alterá-lo', async () => {
+  const platform = env.authenticatedContext('platform', {
+    email: 'platform@example.test', email_verified: true, platformAdmin: true
+  }).database();
+  const basic = 'pacotesMenuGestor/basico';
+  const assignment = `assinaturasMenuGestor/${company}`;
+  await assertSucceeds(set(ref(platform, basic), { nome: 'Básico', modulos: { reservas: true } }));
+  await assertSucceeds(set(ref(platform, 'pacotesMenuGestor/outro'), { nome: 'Outro' }));
+  await assertSucceeds(set(ref(platform, assignment), 'basico'));
+
+  await assertSucceeds(get(ref(db('admin'), assignment)));
+  await assertSucceeds(get(ref(db('admin'), basic)));
+  await assertSucceeds(get(ref(db('owner'), reservationPath + '/owned')));
+  await assertFails(get(ref(db('outsider'), assignment)));
+  await assertFails(get(ref(db('admin'), 'pacotesMenuGestor/outro')));
+  await assertFails(get(ref(db('admin'), stockPath)));
+  await assertFails(set(ref(db('stock'), stockPath), { unidadeId: 'unit_a', quantidadeNumero: 20 }));
+  await assertFails(set(ref(db('admin'), basic + '/modulos/estoque'), true));
+  await assertFails(set(ref(db('admin'), assignment), 'outro'));
+  await assertFails(set(ref(platform, assignment), 'inexistente'));
+  await assertFails(set(ref(platform, basic + '/modulos/externo'), true));
+
+  await assertSucceeds(set(ref(platform, basic + '/modulos/estoque'), true));
+  await assertSucceeds(get(ref(db('stock'), stockPath)));
+  await assertFails(get(ref(db('stockDenied'), stockPath)));
+});
