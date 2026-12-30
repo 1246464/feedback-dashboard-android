@@ -34,8 +34,9 @@ function fixture(page, start = () => {}) {
     onAuthStateChanged(callback) { listener = callback; queueMicrotask(() => listener(this.currentUser)); },
     async createUserWithEmailAndPassword() { this.currentUser = user; listener(this.currentUser); return { user }; },
     async signInWithEmailAndPassword() { this.currentUser = user; listener?.(user); return { user }; },
-    async signInWithPopup() {
+    async signInWithPopup(provider) {
       calls.google++;
+      calls.googleParameters = provider.parameters;
       user.emailVerified = user.verifiedRemotely = true;
       user.displayName = 'Nome do Google';
       this.currentUser = user;
@@ -46,7 +47,7 @@ function fixture(page, start = () => {}) {
     async signOut() { this.currentUser = null; listener(this.currentUser); }
   };
   window.firebase = { apps: [{}] };
-  window.firebase.auth = Object.assign(() => auth, { GoogleAuthProvider: class {} });
+  window.firebase.auth = Object.assign(() => auth, { GoogleAuthProvider: class { setCustomParameters(parameters) { this.parameters = parameters; } } });
   window.firebase.database = Object.assign(() => ({ ref: ref => ({
     get: async () => {
       calls.reads.push(ref);
@@ -83,6 +84,7 @@ test('Google aproveita o nome e o e-mail, permite revisar e registra um único p
     h.element('useGoogle').click();
     await flush();
     assert.equal(h.calls.google, 1);
+    assert.equal(h.calls.googleParameters.prompt, "select_account");
     assert.equal(h.element('stepPlan').hidden, false);
     pickPlan(h, 'profissional');
     assert.equal(h.element('companyForm').elements.ownerName.value, 'Nome do Google');
@@ -228,4 +230,49 @@ test('a fila só é carregada para a conta da administração da plataforma', as
       assert.equal(h.element('activationQueue').children.length, platformAdmin ? 1 : 0);
     } finally { h.window.close(); }
   }
+});
+
+test('cadastro aberto com uma conta já vinculada permite sair e criar um novo acesso', async () => {
+  const h = fixture('cadastro', ({ user, auth, calls }) => {
+    user.emailVerified = true;
+    auth.currentUser = user;
+    calls.records[`usuarios/${uid}/empresaId`] = 'empresa-exemplo';
+  });
+  try {
+    await flush();
+    assert.equal(h.element('stepResult').hidden, false);
+    assert.equal(h.element('switchAccount').hidden, false);
+
+    h.element('switchAccount').click();
+    await flush();
+    assert.equal(h.auth.currentUser, null);
+    assert.equal(h.element('accountChoice').hidden, false);
+    assert.equal(h.element('switchAccount').hidden, true);
+    assert.equal(h.element('emailSubmit').textContent, 'Criar conta com e-mail');
+
+    const form = h.element('emailForm');
+    fill(form, { email: 'novo@example.test', password: 'senha-de-teste' });
+    Object.assign(h.user, { uid: 'novo-uid', email: 'novo@example.test', emailVerified: false });
+    submit(form);
+    await flush();
+    assert.equal(h.element('verifyAccount').hidden, false);
+    assert.equal(h.element('verificationAddress').textContent, 'novo@example.test');
+    assert.equal(h.calls.mail.length, 1);
+  } finally { h.window.close(); }
+});
+
+test('uma sessão reaberta sem rascunho espera a escolha da conta antes de avançar', async () => {
+  const h = fixture('cadastro', ({ user, auth }) => {
+    user.emailVerified = true;
+    auth.currentUser = user;
+  });
+  try {
+    await flush();
+    assert.equal(h.element('stepPlan').hidden, true);
+    assert.equal(h.element('confirmedAccount').hidden, false);
+    assert.match(h.element('confirmedAddress').textContent, /gestora@example.test/);
+    h.element('continueAccount').click();
+    assert.equal(h.element('stepPlan').hidden, false);
+    assert.equal(h.element('switchAccount').hidden, false);
+  } finally { h.window.close(); }
 });

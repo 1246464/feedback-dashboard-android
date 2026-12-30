@@ -52,12 +52,10 @@
           <p>Abra o link de confirmação enviado para <strong id="verificationAddress"></strong> e volte a esta página.</p>
           <button id="verifyAgain" type="button" class="button primary">Já confirmei meu e-mail</button>
           <button id="sendAgain" type="button" class="button secondary">Reenviar link</button>
-          <button data-switch-account class="cadastro-text-link" type="button">Usar outra conta</button>
         </div>
         <div id="confirmedAccount" class="cadastro-fields" hidden>
           <p id="confirmedAddress"></p>
-          <button id="continueAccount" type="button" class="button primary">Escolher pacote</button>
-          <button data-switch-account class="cadastro-text-link" type="button">Usar outra conta</button>
+          <button id="continueAccount" type="button" class="button primary">Continuar com esta conta</button>
         </div>
         <button id="retryAccount" type="button" class="button secondary" hidden>Tentar carregar a conta novamente</button>
       </section>
@@ -115,6 +113,7 @@
         <p id="resultMessage"></p>
         <a id="resultLink" class="button secondary" href="./acesso.html">Voltar para Acesso</a>
       </section>
+      <button id="switchAccount" class="cadastro-text-link" type="button" hidden>Criar outro acesso</button>
       <p id="flowMessage" class="cadastro-message" role="status">Carregando sua conta…</p>
     </article>
   </main>
@@ -123,8 +122,8 @@
   <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-auth-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-database-compat.js"></script>
   <script src="./config.js"></script>
-  <script src="./conta-firebase.js"></script>
+  <script src="./conta-firebase.js?v=escolher-conta"></script>
   <script src="./cadastro-planos.js"></script>
-  <script src="./cadastro.js"></script>
+  <script src="./cadastro.js?v=escolher-conta"></script>
 </body>
 </html>

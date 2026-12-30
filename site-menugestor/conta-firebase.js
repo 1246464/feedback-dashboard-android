@@ -32,8 +32,10 @@ async function sendAccountLink(send, url) {
   }
 }
 
-function signInWithGoogle() {
-  return firebase.auth().signInWithPopup(new firebase.auth.GoogleAuthProvider());
+function signInWithGoogle({ chooseAccount = false } = {}) {
+  const provider = new firebase.auth.GoogleAuthProvider();
+  if (chooseAccount) provider.setCustomParameters({ prompt: "select_account" });
+  return firebase.auth().signInWithPopup(provider);
 }
 
 function googleSignInMessage(error) {
