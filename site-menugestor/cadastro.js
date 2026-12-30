@@ -7,6 +7,7 @@ const companyFields = {
 const emailForm = field("emailForm");
 const companyForm = field("companyForm");
 const planForm = field("planForm");
+const switchAccount = field("switchAccount");
 const selectedFromLink = new URLSearchParams(location.search).get("pacote");
 const requestPath = uid => `solicitacoesAtivacaoMenuGestor/${uid}`;
 const storageKey = uid => `menugestor_cadastro/${uid}`;
@@ -111,9 +112,15 @@ async function loadAccount(user, { next = true } = {}) {
   if (changed || !accountReady) showStage(0, false);
   if (changed) state = user ? loadState(user) : {};
   currentUser = user;
+  switchAccount.hidden = !user;
   accountReady = false;
   if (!user) {
     showAccountPanels();
+    if (changed) {
+      emailForm.reset();
+      setEmailMode(false);
+      emailForm.elements.email.focus();
+    }
     return;
   }
   if (!user.emailVerified) {
@@ -135,7 +142,7 @@ async function loadAccount(user, { next = true } = {}) {
       return;
     }
     accountReady = true;
-    field("confirmedAddress").textContent = user.email;
+    field("confirmedAddress").textContent = `Conta conectada: ${user.email}`;
     showAccountPanels({ verified: true });
     if (next) openPlan();
   } catch {
@@ -207,7 +214,7 @@ emailForm.addEventListener("submit", async event => {
 field("useGoogle").addEventListener("click", async event => {
   const button = event.currentTarget;
   button.disabled = true;
-  try { await signInWithGoogle(); }
+  try { await signInWithGoogle({ chooseAccount: true }); }
   catch (error) { showMessage(googleSignInMessage(error), true); }
   finally { button.disabled = false; }
 });
@@ -246,10 +253,17 @@ window.addEventListener("pageshow", () => void recheckEmail());
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) void recheckEmail();
 });
-document.querySelectorAll("[data-switch-account]").forEach(button => button.addEventListener("click", async () => {
-  try { await firebase.auth().signOut(); }
-  catch { showMessage("Não foi possível sair desta conta. Tente novamente.", true); }
-}));
+switchAccount.addEventListener("click", async () => {
+  if (switchAccount.disabled) return;
+  switchAccount.disabled = true;
+  try {
+    await firebase.auth().signOut();
+  } catch {
+    showMessage("Não foi possível sair desta conta. Tente novamente.", true);
+  } finally {
+    switchAccount.disabled = false;
+  }
+});
 
 function openCompany() {
   for (const key of Object.keys(companyFields)) companyForm.elements[key].value = state.company[key] || "";
@@ -311,6 +325,7 @@ field("requestActivation").addEventListener("click", async event => {
   const button = event.currentTarget;
   sendingRequest = true;
   button.disabled = true;
+  switchAccount.disabled = true;
   showMessage("Enviando sua solicitação…");
   const db = firebase.database();
   const ref = db.ref(requestPath(user.uid));
@@ -334,11 +349,19 @@ field("requestActivation").addEventListener("click", async event => {
   } finally {
     sendingRequest = false;
     button.disabled = false;
+    switchAccount.disabled = false;
   }
 });
 
 initFirebase().then(() => {
-  firebase.auth().onAuthStateChanged(user => void loadAccount(user), () => {
+  let restoringSession = true;
+  firebase.auth().onAuthStateChanged(user => {
+    const hasDraft = user && (localValue(storageKey(user.uid)) ||
+      localValue(`menugestor_cadastro_pendente/${user.uid}`));
+    const next = !restoringSession || Boolean(hasDraft);
+    restoringSession = false;
+    void loadAccount(user, { next });
+  }, () => {
     showMessage("Não foi possível conectar sua conta. Recarregue a página e tente novamente.", true);
   });
 }).catch(() => showMessage("Não foi possível conectar ao cadastro. Recarregue a página e tente novamente.", true));
