@@ -1,102 +1,132 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:theme="@style/ThemeOverlay.ToolContent"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F5F5F5">
+    android:background="@drawable/manager_screen_background"
+    android:clipToPadding="false"
+    android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="16dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="28dp">
 
-        <Button
-            android:id="@+id/btnVoltarAdmin"
-            android:layout_width="wrap_content"
-            android:layout_height="38dp"
-            android:backgroundTint="#607D8B"
-            android:text="← Voltar"
-            android:textSize="11sp"
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnVoltarAdmin"
+                style="@style/ToolBackButton"
+            android:contentDescription="Voltar"
+                android:text="‹" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Planejamento semanal"
+                    android:textColor="#FFFFFF"
+                    android:textSize="21sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Almoço e jantar dos próximos sete dias"
+                    android:textColor="#C9D7E4"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/manager_card_background"
+            android:elevation="2dp"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Ações do planejamento"
+                android:textColor="#17202B"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:text="Consolide compras, produção e estoque a partir do cardápio."
+                android:textColor="#68727E"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnGerarTarefasProximos3Dias"
+                    style="@style/ToolSecondaryButton"
+                    android:layout_width="0dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:text="Gerar tarefas" />
+
+                <Button
+                    android:id="@+id/btnListaCompras"
+                    style="@style/ToolSecondaryButton"
+                    android:layout_width="0dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1"
+                    android:text="Ver compras" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btnVisaoConsolidada"
+                style="@style/ToolSecondaryButton"
+                android:layout_marginTop="8dp"
+                android:text="Abrir visão consolidada" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:layout_marginBottom="9dp"
+            android:text="Cardápios por dia"
             android:textColor="#FFFFFF"
-            android:layout_marginBottom="12dp"/>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="📅 Planejamento Semanal"
-            android:textSize="24sp"
-            android:textStyle="bold"
-            android:textAlignment="center"
-            android:textColor="#212121"
-            android:paddingBottom="16dp"/>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Configure os cardápios para os próximos 7 dias"
-            android:textAlignment="center"
-            android:textSize="14sp"
-            android:textColor="#757575"
-            android:paddingBottom="16dp"/>
+            android:textSize="17sp"
+            android:textStyle="bold" />
 
         <LinearLayout
             android:id="@+id/containerCardapioSemanal"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"/>
-
-        <!-- Botões de Ação -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:layout_marginTop="16dp">
-
-            <Button
-                android:id="@+id/btnGerarTarefasProximos3Dias"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="⚡ Gerar Tarefas (3 dias)"
-                android:textSize="12sp"
-                android:backgroundTint="#FF9800"
-                android:textColor="#FFFFFF"
-                android:layout_marginEnd="4dp"
-                android:padding="12dp"/>
-
-            <Button
-                android:id="@+id/btnListaCompras"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="🛒 Lista Compras"
-                android:textSize="12sp"
-                android:backgroundTint="#2196F3"
-                android:textColor="#FFFFFF"
-                android:layout_marginStart="4dp"
-                android:padding="12dp"/>
-        </LinearLayout>
-
-        <Button
-            android:id="@+id/btnVisaoConsolidada"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="📊 Visão Consolidada da Semana"
-            android:layout_marginTop="8dp"
-            android:backgroundTint="#9C27B0"
-            android:textColor="#FFFFFF"
-            android:padding="12dp"/>
+            android:orientation="vertical" />
 
         <Button
             android:id="@+id/btnSalvarSemana"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="💾 Salvar Cardápios da Semana"
-            android:layout_marginTop="8dp"
-            android:backgroundTint="#4CAF50"
-            android:textColor="#FFFFFF"
-            android:textStyle="bold"
-            android:padding="16dp"/>
-
+            style="@style/ToolPrimaryButton"
+            android:layout_marginTop="4dp"
+            android:text="Salvar cardápios da semana" />
     </LinearLayout>
 </ScrollView>

@@ -1,0 +1,13 @@
+<resources>
+    <!-- Tools use the same warm cards and dark canvas as employee dashboards. -->
+    <style name="ThemeOverlay.ToolContent" parent="ThemeOverlay.Material3.Light">
+        <item name="colorPrimary">#173A5E</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSurface">#FFFDFB</item>
+        <item name="colorOnSurface">#17202B</item>
+        <item name="colorOnSurfaceVariant">#68727E</item>
+        <item name="android:textColorPrimary">#17202B</item>
+        <item name="android:textColorSecondary">#68727E</item>
+        <item name="android:textColorHint">#68727E</item>
+    </style>
+</resources>

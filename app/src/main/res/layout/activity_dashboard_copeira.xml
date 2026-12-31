@@ -2,7 +2,7 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F5F5F5">
+    android:background="?attr/colorBackground">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -15,7 +15,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:background="@android:color/white"
+            android:background="#BE123C"
             android:padding="16dp"
             android:elevation="4dp"
             android:layout_marginBottom="16dp">
@@ -51,7 +51,7 @@
                 android:text="☕ Equipe de Copeiragem"
                 android:textSize="28sp"
                 android:textStyle="bold"
-                android:textColor="#D32F2F"
+                android:textColor="#FFFFFF"
                 android:gravity="center"
                 android:paddingTop="12dp" />
 
@@ -61,7 +61,7 @@
                 android:layout_height="wrap_content"
                 android:text="Bem-vindo!"
                 android:textSize="18sp"
-                android:textColor="#333333"
+                android:textColor="#FFE4E6"
                 android:gravity="center"
                 android:paddingTop="8dp" />
 
@@ -71,7 +71,7 @@
                 android:layout_height="wrap_content"
                 android:text="Cargo: Copeira"
                 android:textSize="14sp"
-                android:textColor="#666666"
+                android:textColor="#FECDD3"
                 android:gravity="center"
                 android:paddingTop="4dp" />
 
@@ -81,7 +81,7 @@
                 android:layout_height="wrap_content"
                 android:text="Horário: 10h-22h"
                 android:textSize="14sp"
-                android:textColor="#666666"
+                android:textColor="#FECDD3"
                 android:gravity="center"
                 android:paddingTop="2dp" />
         </LinearLayout>

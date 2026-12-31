@@ -47,4 +47,6 @@ public interface TarefaPreparoDao {
     
     @Query("SELECT * FROM tarefas_preparo WHERE responsavel = :nomeResponsavel AND status != 'CONCLUIDA'")
     LiveData<List<TarefaPreparo>> getTarefasPorResponsavel(String nomeResponsavel);
+    @Query("DELETE FROM tarefas_preparo")
+    void deleteAll();
 }

@@ -62,6 +62,7 @@ public class ListaReservasActivity extends AppCompatActivity {
                 TextView txtVazio = new TextView(this);
                 txtVazio.setText("📋 Nenhuma reserva para hoje");
                 txtVazio.setTextSize(16);
+                txtVazio.setTextColor(android.graphics.Color.parseColor("#E2EAF2"));
                 txtVazio.setPadding(20, 40, 20, 20);
                 txtVazio.setTextAlignment(TextView.TEXT_ALIGNMENT_CENTER);
                 containerReservas.addView(txtVazio);
@@ -148,17 +149,26 @@ public class ListaReservasActivity extends AppCompatActivity {
             txtObservacao.setVisibility(TextView.GONE);
         }
 
-        // Botões de ação
-        btnMarcarUtilizada.setOnClickListener(v -> {
-            reservaViewModel.updateStatus(reserva.getId(), "UTILIZADA");
-            Toast.makeText(this, "Reserva marcada como utilizada", Toast.LENGTH_SHORT).show();
-        });
-
-        btnCancelar.setOnClickListener(v -> {
-            reservaViewModel.updateStatus(reserva.getId(), "CANCELADA");
-            Toast.makeText(this, "Reserva cancelada", Toast.LENGTH_SHORT).show();
-        });
+        btnMarcarUtilizada.setOnClickListener(v ->
+                atualizarStatus(reserva, "UTILIZADA", "Reserva marcada como utilizada",
+                        btnMarcarUtilizada, btnCancelar));
+        btnCancelar.setOnClickListener(v ->
+                atualizarStatus(reserva, "CANCELADA", "Reserva cancelada", btnMarcarUtilizada, btnCancelar));
 
         containerReservas.addView(itemView);
+    }
+
+    private void atualizarStatus(Reserva reserva, String status, String mensagem,
+                                 Button btnUtilizada, Button btnCancelar) {
+        btnUtilizada.setEnabled(false);
+        btnCancelar.setEnabled(false);
+        reservaViewModel.updateStatus(reserva, status, erro -> {
+            if (isDestroyed() || isFinishing()) return;
+            if (erro != null) {
+                btnUtilizada.setEnabled(true);
+                btnCancelar.setEnabled(true);
+            }
+            Toast.makeText(this, erro == null ? mensagem : erro, Toast.LENGTH_SHORT).show();
+        });
     }
 }

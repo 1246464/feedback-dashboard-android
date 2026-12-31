@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Entre ou cadastre sua empresa no MenuGestor.">
+  <title>MenuGestor - Acesso</title>
+  <meta name="theme-color" content="#173A5E">
+  <link rel="icon" type="image/svg+xml" href="./assets/menugestor-mark.svg">
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css?v=cadastro-etapas">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./index.html" aria-label="MenuGestor">
+      <img class="brand-mark" src="./assets/menugestor-mark.svg" width="38" height="38" alt="" aria-hidden="true">
+      <span>MenuGestor</span>
+    </a>
+    <nav class="nav" aria-label="Principal">
+      <a href="./index.html">Apresentação</a>
+      <a href="./pacotes.html">Pacotes</a>
+      <a href="./dashboard.html?demo=1">Painel demo</a>
+    </nav>
+    <a class="top-cta" href="./cadastro.html">Cadastrar empresa</a>
+  </header>
+
+  <main>
+    <section class="auth-section" aria-label="Acesso ao MenuGestor">
+      <div class="auth-card checkout-form" id="entrar">
+        <div class="auth-card-head">
+          <h1>Entrar no painel</h1>
+        </div>
+        <form id="loginForm" class="auth-fields" aria-describedby="loginMessage">
+          <label>
+            E-mail
+            <input name="loginEmail" type="email" autocomplete="username" required>
+          </label>
+          <label>
+            Senha
+            <input name="loginPassword" type="password" autocomplete="current-password" required>
+          </label>
+          <button class="button primary submit-button" type="submit">Entrar</button>
+          <p id="loginMessage" class="auth-message" role="status"></p>
+        </form>
+        <button id="googleLogin" class="button secondary" type="button">Entrar com Google</button>
+        <details id="passwordRecovery" class="auth-recovery">
+          <summary>Esqueci minha senha</summary>
+          <form id="resetForm" class="auth-fields" aria-describedby="resetMessage">
+            <label>
+              E-mail da conta
+              <input name="resetEmail" type="email" autocomplete="email" required>
+            </label>
+            <button class="button secondary" type="submit">Enviar link de recuperação</button>
+            <p id="resetMessage" class="auth-message" role="status"></p>
+          </form>
+        </details>
+        <a class="auth-link" href="./cadastro.html">Ainda não tenho conta</a>
+      </div>
+
+      <aside class="auth-card checkout-form" aria-labelledby="newCompany">
+        <div class="auth-card-head">
+          <h2 id="newCompany">Primeira vez no MenuGestor?</h2>
+          <p>Escolha o pacote para sua operação e solicite a ativação em quatro etapas.</p>
+        </div>
+        <a class="button secondary" href="./cadastro.html">Cadastrar empresa</a>
+      </aside>
+    </section>
+  </main>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.4/firebase-database-compat.js"></script>
+  <script src="./config.js"></script>
+  <script src="./conta-firebase.js"></script>
+  <script src="./acesso.js?v=cadastro-etapas"></script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+{
+  "empresaId": "SUA_EMPRESA_ID",
+  "databaseUrl": "https://SEU-PROJETO-default-rtdb.firebaseio.com",
+  "timeZone": "America/Sao_Paulo",
+  "sources": [
+    {
+      "id": "ps_central_pacientes",
+      "nome": "PS Central - Pacientes",
+      "headerRow": 1,
+      "unidadeId": "matriz",
+      "unidadeNome": "Matriz",
+      "setorId": "ps_central",
+      "setorNome": "PS Central",
+      "pessoaTipo": "PACIENTE",
+      "defaultMeals": [
+        "Almoço",
+        "Jantar"
+      ],
+      "tipo": "excel_url",
+      "urlEnv": "CENSO_EXCEL_LINK",
+      "aba": "Censo"
+    },
+    {
+      "id": "maternidade_acompanhantes",
+      "nome": "Maternidade - Acompanhantes",
+      "spreadsheetId": "ID_DA_PLANILHA",
+      "range": "Acompanhantes!A:Z",
+      "headerRow": 1,
+      "unidadeId": "matriz",
+      "unidadeNome": "Matriz",
+      "setorId": "maternidade",
+      "setorNome": "Maternidade",
+      "pessoaTipo": "ACOMPANHANTE",
+      "defaultMeals": [
+        "Almoço",
+        "Jantar"
+      ],
+      "tipo": "google_sheets"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+    "functions": {
+        "source": "functions",
+        "predeploy": ["node scripts/preparar-censo-functions.js"]
+    },
+    "database":  {
+                     "rules":  "database.rules.json"
+                 },
+    "hosting":  {
+                    "public":  "site-menugestor",
+                    "ignore":  [
+                                   "firebase.json",
+                                   "**/.*",
+                                   "**/node_modules/**",
+                                   "**/*.log",
+                                   "dev-server.js"
+                               ],
+                    "target":  "menugestor",
+                    "rewrites": [
+                        {
+                            "source": "/api/censo-painel/**",
+                            "function": {"functionId": "censoApi", "region": "us-central1"}
+                        }
+                    ]
+                },
+    "emulators":  {
+                      "database":  {
+                                       "host":  "127.0.0.1",
+                                       "port":  9105
+                                   }
+                  }
+}

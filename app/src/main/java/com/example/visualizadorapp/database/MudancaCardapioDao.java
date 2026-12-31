@@ -16,7 +16,7 @@ import java.util.List;
 public interface MudancaCardapioDao {
     
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    void insert(MudancaCardapio mudanca);
+    long insert(MudancaCardapio mudanca);
     
     @Update
     void update(MudancaCardapio mudanca);

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Compare os pacotes do MenuGestor e solicite a ativação para sua empresa.">
+  <title>MenuGestor - Pacotes</title>
+  <meta name="theme-color" content="#173A5E">
+  <link rel="icon" type="image/svg+xml" href="./assets/menugestor-mark.svg">
+  <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css?v=20261001-brand">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./index.html" aria-label="MenuGestor">
+      <img class="brand-mark" src="./assets/menugestor-mark.svg" width="38" height="38" alt="" aria-hidden="true">
+      <span>MenuGestor</span>
+    </a>
+    <nav class="nav" aria-label="Principal">
+      <a href="./index.html">Apresentação</a>
+      <a href="./acesso.html">Acesso</a>
+      <a href="./dashboard.html">Painel</a>
+    </nav>
+    <a class="top-cta" href="./dashboard.html">Ver painel</a>
+  </header>
+
+  <main>
+    <section id="planos" class="section pricing-section">
+      <div class="section-heading compact">
+        <p class="eyebrow">Escolha do pacote</p>
+        <h1>Selecione o plano ideal para sua operação.</h1>
+        <p>Compare os pacotes e solicite a ativação para sua empresa, sem cobrança nesta etapa.</p>
+      </div>
+      <div class="pricing-grid" id="planosPublicos"></div>
+    </section>
+
+    <section class="portal-section">
+      <div class="portal-shell">
+        <div class="portal-login">
+          <p class="eyebrow">Acesso rápido</p>
+          <h2>Abra o dashboard da empresa pelo código de ativação</h2>
+          <p>Esta tela funciona como um painel administrativo rápido, com visão geral da operação, unidades, equipe e atalhos, acessado apenas pelo código da empresa.</p>
+          <form id="portalLoginForm" class="portal-form">
+            <label>
+              Código de ativação
+              <input id="portalCodeInput" name="portalCode" type="text" placeholder="Ex: MG-SABO-482913" required>
+            </label>
+            <button class="button primary" type="submit">Abrir dashboard</button>
+          </form>
+          <div class="demo-note">
+            <strong>Fluxo novo</strong>
+            <span>O cadastro manual no app foi substituído por um painel geral de administração rápida, com foco em visibilidade operacional e acesso controlado pelo código da empresa.</span>
+          </div>
+          <p id="portalMessage" class="form-note" aria-live="polite"></p>
+        </div>
+
+        <div id="portalDashboard" class="portal-dashboard hidden" aria-live="polite">
+          <div class="portal-header">
+            <div>
+              <p class="eyebrow">Dashboard rápido</p>
+              <h2 id="portalCompanyName">Empresa</h2>
+              <p id="portalCompanyStatus">Carregando informações da operação...</p>
+            </div>
+            <div class="portal-actions">
+              <span id="portalStatus" class="status-pill">Aguardando</span>
+              <button id="portalLogout" class="button secondary" type="button">Sair</button>
+            </div>
+          </div>
+
+          <div class="portal-metrics">
+            <article>
+              <span>Plano</span>
+              <strong id="portalPlan">Profissional</strong>
+            </article>
+            <article>
+              <span>Código</span>
+              <strong id="portalActivationCode">-</strong>
+            </article>
+            <article>
+              <span>Unidades</span>
+              <strong id="portalUnitsCount">0</strong>
+            </article>
+            <article>
+              <span>Usuários ativos</span>
+              <strong id="portalActiveUsers">0</strong>
+            </article>
+          </div>
+
+          <div class="portal-grid">
+            <section class="portal-panel">
+              <div class="panel-heading">
+                <h3>Resumo geral</h3>
+                <span>Visão geral</span>
+              </div>
+              <div id="portalSummaryList" class="data-list"></div>
+              <div class="portal-chart-wrap">
+                <div class="portal-mini-chart">
+                  <span style="height: 62%"></span>
+                  <span style="height: 82%"></span>
+                  <span style="height: 70%"></span>
+                  <span style="height: 92%"></span>
+                  <span style="height: 77%"></span>
+                </div>
+                <p class="portal-chart-caption">Indicador semanal de operação e rotina.</p>
+              </div>
+            </section>
+            <section class="portal-panel">
+              <div class="panel-heading">
+                <h3>Unidades</h3>
+                <span>Localização e status</span>
+              </div>
+              <div id="portalUnitsList" class="data-list"></div>
+            </section>
+            <section class="portal-panel">
+              <div class="panel-heading">
+                <h3>Equipe</h3>
+                <span>Acesso e status</span>
+              </div>
+              <div id="portalUsersList" class="data-list"></div>
+              <div class="portal-alert">Equipe ativa e distribuída por unidades.</div>
+            </section>
+            <section class="portal-panel">
+              <div class="panel-heading">
+                <h3>Ações rápidas</h3>
+                <span>Atalhos da operação</span>
+              </div>
+              <div id="portalQuickActions" class="data-list"></div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.13.0/firebase-database-compat.js"></script>
+  <script src="./config.js"></script>
+  <script src="./cadastro-planos.js"></script>
+  <script src="./app.js?v=cadastro-etapas"></script>
+</body>
+</html>

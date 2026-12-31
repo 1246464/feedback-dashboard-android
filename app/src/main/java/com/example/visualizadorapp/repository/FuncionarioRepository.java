@@ -9,6 +9,8 @@ import androidx.lifecycle.MutableLiveData;
 import com.example.visualizadorapp.database.AppDatabase;
 import com.example.visualizadorapp.database.FuncionarioDao;
 import com.example.visualizadorapp.model.Funcionario;
+import com.example.visualizadorapp.utils.EmpresaContext;
+import com.example.visualizadorapp.utils.FirebaseConstants;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
@@ -26,15 +28,37 @@ import java.util.concurrent.Executors;
 public class FuncionarioRepository {
     private static final String TAG = "FuncionarioRepository";
     private final FuncionarioDao funcionarioDao;
-    private final DatabaseReference firebaseDb;
+    private DatabaseReference firebaseDb;
+    private ValueEventListener firebaseListener;
     private final ExecutorService executorService;
     private final MutableLiveData<String> errorMessage = new MutableLiveData<>();
 
     public FuncionarioRepository(Application application) {
         AppDatabase db = AppDatabase.getInstance(application);
         this.funcionarioDao = db.funcionarioDao();
-        this.firebaseDb = FirebaseDatabase.getInstance().getReference("funcionarios");
+        this.firebaseDb = null;
         this.executorService = Executors.newFixedThreadPool(2);
+        EmpresaContext.carregarEmpresaIdUsuarioAtualEstrito(this::configurarEmpresa);
+    }
+
+    public void configurarEmpresa(String empresaId) {
+        if (firebaseDb != null && firebaseListener != null) {
+            firebaseDb.removeEventListener(firebaseListener);
+        }
+        firebaseListener = null;
+        if (empresaId == null || empresaId.trim().isEmpty()) {
+            firebaseDb = null;
+            return;
+        }
+        firebaseDb = criarRefEmpresa(empresaId);
+        sincronizarComFirebase();
+    }
+
+    private DatabaseReference criarRefEmpresa(String empresaId) {
+        return FirebaseDatabase.getInstance()
+                .getReference(FirebaseConstants.NODE_EMPRESAS)
+                .child(EmpresaContext.normalizarEmpresaId(empresaId))
+                .child(FirebaseConstants.NODE_FUNCIONARIOS);
     }
 
     // ===== OPERAÇÕES LOCAIS =====
@@ -98,7 +122,8 @@ public class FuncionarioRepository {
      * Sincroniza funcionários do Firebase com o banco local
      */
     public void sincronizarComFirebase() {
-        firebaseDb.addValueEventListener(new ValueEventListener() {
+        if (firebaseDb == null || firebaseListener != null) return;
+        firebaseListener = new ValueEventListener() {
             @Override
             public void onDataChange(DataSnapshot dataSnapshot) {
                 executorService.execute(() -> {
@@ -121,7 +146,8 @@ public class FuncionarioRepository {
             public void onCancelled(DatabaseError error) {
                 Log.e(TAG, "Erro Firebase: " + error.getMessage());
             }
-        });
+        };
+        firebaseDb.addValueEventListener(firebaseListener);
     }
 
     /**

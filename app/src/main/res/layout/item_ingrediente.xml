@@ -1,143 +1,71 @@
-<?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+<?xml version='1.0' encoding='utf-8'?>
+<com.google.android.material.card.MaterialCardView
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/cardIngrediente"
+    android:clickable="true"
+    android:focusable="true"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginHorizontal="8dp"
-    android:layout_marginVertical="6dp"
-    app:cardElevation="3dp"
-    app:cardCornerRadius="8dp">
-
+    android:layout_marginHorizontal="6dp"
+    android:layout_marginVertical="4dp"
+    app:cardCornerRadius="10dp"
+    app:cardElevation="2dp"
+    app:strokeColor="#E3EAF0"
+    app:strokeWidth="1dp"
+    android:theme="@style/ThemeOverlay.ToolContent"
+    app:cardBackgroundColor="#FFFDFB">
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
-
-        <!-- Indicador de Status -->
         <View
             android:id="@+id/viewIndicadorIngrediente"
-            android:layout_width="6dp"
+            android:layout_width="5dp"
             android:layout_height="match_parent"
-            android:background="@android:color/holo_green_dark"/>
-
+            android:background="#4CAF50" />
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:padding="12dp">
-
-            <!-- Nome do Ingrediente -->
-            <TextView
-                android:id="@+id/textNomeIngrediente"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Frango"
-                android:textSize="16sp"
-                android:textStyle="bold"
-                android:textColor="?attr/colorOnSurface"/>
-
-            <!-- Info Row -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginTop="6dp">
-
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
                 <TextView
-                    android:id="@+id/textQuantidadeIngrediente"
+                    android:id="@+id/textNomeIngrediente"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Qtd: 5kg"
-                    android:textSize="14sp"
-                    android:textColor="?attr/colorOnSurfaceVariant"/>
-
+                    android:text="Frango"
+                    android:textColor="#263238"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
                 <TextView
                     android:id="@+id/textStatusIngrediente"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="✓ Disponível"
-                    android:textSize="14sp"
-                    android:textStyle="bold"
-                    android:textColor="#4CAF50"/>
+                    android:background="@drawable/stock_chip_background"
+                    android:paddingStart="10dp"
+                    android:paddingTop="5dp"
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="5dp"
+                    android:text="Disponível"
+                    android:textColor="#2E7D32"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
             </LinearLayout>
-
-            <!-- Responsável -->
             <TextView
-                android:id="@+id/textResponsavelIngrediente"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Verificado por: João"
-                android:textSize="12sp"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:layout_marginTop="4dp"
-                android:visibility="gone"/>
-
-            <!-- Data de Verificação -->
-            <TextView
-                android:id="@+id/textDataVerificacaoIngrediente"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="02/03 08:30"
-                android:textSize="12sp"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:layout_marginTop="2dp"
-                android:visibility="gone"/>
-
-            <!-- Observação -->
-            <TextView
-                android:id="@+id/textObservacaoIngrediente"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Obs: Verificar validade"
-                android:textSize="12sp"
-                android:textStyle="italic"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:layout_marginTop="4dp"
-                android:visibility="gone"/>
-
-            <!-- Botões de Ação -->
-            <LinearLayout
+                android:id="@+id/textQuantidadeIngrediente"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:layout_marginTop="8dp"
-                android:gravity="end">
-
-                <Button
-                    android:id="@+id/btnMarcarDisponivel"
-                    android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:text="✓ OK"
-                    android:textSize="12sp"
-                    android:backgroundTint="#4CAF50"
-                    android:textColor="#FFFFFF"
-                    android:layout_marginEnd="6dp"
-                    style="?attr/materialButtonOutlinedStyle"/>
-
-                <Button
-                    android:id="@+id/btnMarcarParcial"
-                    android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:text="⚠ Parcial"
-                    android:textSize="12sp"
-                    android:backgroundTint="#FF9800"
-                    android:textColor="#FFFFFF"
-                    android:layout_marginEnd="6dp"
-                    style="?attr/materialButtonOutlinedStyle"/>
-
-                <Button
-                    android:id="@+id/btnMarcarFaltando"
-                    android:layout_width="wrap_content"
-                    android:layout_height="36dp"
-                    android:text="✗ Falta"
-                    android:textSize="12sp"
-                    android:backgroundTint="#F44336"
-                    android:textColor="#FFFFFF"
-                    style="?attr/materialButtonOutlinedStyle"/>
-            </LinearLayout>
-
+                android:layout_marginTop="4dp"
+                android:text="Saldo: 5 kg"
+                android:textColor="#37474F"
+                android:textSize="15sp"
+                android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

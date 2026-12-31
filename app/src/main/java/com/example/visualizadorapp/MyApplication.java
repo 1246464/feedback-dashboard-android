@@ -4,7 +4,7 @@ import android.app.Application;
 import com.google.firebase.database.FirebaseDatabase;
 import com.example.visualizadorapp.utils.ThemeManager;
 import com.example.visualizadorapp.utils.AppStartupOptimizer;
-import com.example.visualizadorapp.util.NotificationHelper;
+import com.example.visualizadorapp.utils.NotificationHelper;
 
 public class MyApplication extends Application {
     @Override

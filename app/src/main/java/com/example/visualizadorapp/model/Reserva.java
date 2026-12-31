@@ -1,14 +1,22 @@
 package com.example.visualizadorapp.model;
 
 import androidx.room.Entity;
+import androidx.room.Index;
 import androidx.room.PrimaryKey;
 import androidx.annotation.NonNull;
+import com.google.firebase.database.Exclude;
+import com.google.firebase.database.IgnoreExtraProperties;
+
 import java.io.Serializable;
 
-@Entity(tableName = "reservas")
+@IgnoreExtraProperties
+@Entity(tableName = "reservas",
+        indices = @Index(value = {"empresaId", "data", "firebaseKey"}, unique = true))
 public class Reserva implements Serializable {
     @PrimaryKey(autoGenerate = true)
     private int id;
+    private String empresaId;
+    private String firebaseKey;
     
     @NonNull
     private String userId;
@@ -30,12 +38,31 @@ public class Reserva implements Serializable {
         this.statusReserva = "ATIVA";
     }
 
+    @Exclude
     public int getId() {
         return id;
     }
 
     public void setId(int id) {
         this.id = id;
+    }
+
+    @Exclude
+    public String getEmpresaId() {
+        return empresaId;
+    }
+
+    public void setEmpresaId(String empresaId) {
+        this.empresaId = empresaId;
+    }
+
+    @Exclude
+    public String getFirebaseKey() {
+        return firebaseKey;
+    }
+
+    public void setFirebaseKey(String firebaseKey) {
+        this.firebaseKey = firebaseKey;
     }
 
     @NonNull

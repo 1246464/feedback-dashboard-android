@@ -58,16 +58,28 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:text="Turno:"
+            android:textSize="12sp"
+            android:textColor="#666666" />
+
+        <Spinner
+            android:id="@+id/spinnerTurnoEditar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="12dp"
+            android:layout_marginBottom="12dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:text="Horário:"
             android:textSize="12sp"
             android:textColor="#666666" />
 
-        <EditText
-            android:id="@+id/edtHorarioEditar"
+        <Spinner
+            android:id="@+id/spinnerHorarioEditar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Ex: 10-22 ou 5x2"
-            android:inputType="text"
             android:padding="12dp"
             android:layout_marginBottom="12dp" />
 
@@ -78,13 +90,12 @@
             android:textSize="12sp"
             android:textColor="#666666" />
 
-        <EditText
-            android:id="@+id/edtSetorEditar"
+        <Spinner
+            android:id="@+id/spinnerSetorEditar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Ex: SAMU, Hemade, Maternidade"
-            android:inputType="text"
-            android:padding="12dp" />
+            android:padding="12dp"
+            android:layout_marginBottom="12dp" />
 
     </LinearLayout>
 </ScrollView>

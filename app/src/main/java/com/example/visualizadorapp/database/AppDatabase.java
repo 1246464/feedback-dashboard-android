@@ -1,9 +1,13 @@
 package com.example.visualizadorapp.database;
 
 import android.content.Context;
+import androidx.annotation.OptIn;
 import androidx.room.Database;
+import androidx.room.ExperimentalRoomApi;
 import androidx.room.Room;
 import androidx.room.RoomDatabase;
+import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseUser;
 import com.example.visualizadorapp.model.Cardapio;
 import com.example.visualizadorapp.model.CardapioTurno;
 import com.example.visualizadorapp.model.Funcionario;
@@ -13,8 +17,11 @@ import com.example.visualizadorapp.model.Ingrediente;
 import com.example.visualizadorapp.model.TarefaPreparo;
 import com.example.visualizadorapp.model.PassagemTurno;
 import com.example.visualizadorapp.model.MudancaCardapio;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 @Database(entities = {
     Cardapio.class,
@@ -26,9 +33,35 @@ import java.util.concurrent.Executors;
     TarefaPreparo.class,
     PassagemTurno.class,
     MudancaCardapio.class
-}, version = 6, exportSchema = false)
+}, version = 14, exportSchema = false)
 public abstract class AppDatabase extends RoomDatabase {
+    public static final androidx.room.migration.Migration MIGRATION_10_11 = new androidx.room.migration.Migration(10, 11) {
+        @Override public void migrate(@androidx.annotation.NonNull androidx.sqlite.db.SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE ingredientes ADD COLUMN unidadeId TEXT");
+        }
+    };
     
+    public static final androidx.room.migration.Migration MIGRATION_11_12 = new androidx.room.migration.Migration(11, 12) {
+        @Override public void migrate(@androidx.annotation.NonNull androidx.sqlite.db.SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE tarefas_preparo ADD COLUMN unidadeId TEXT");
+            database.execSQL("ALTER TABLE passagem_turno ADD COLUMN unidadeId TEXT");
+        }
+    };
+    public static final androidx.room.migration.Migration MIGRATION_12_13 = new androidx.room.migration.Migration(12, 13) {
+        @Override public void migrate(@androidx.annotation.NonNull androidx.sqlite.db.SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE reservas ADD COLUMN empresaId TEXT");
+            database.execSQL("ALTER TABLE reservas ADD COLUMN firebaseKey TEXT");
+            database.execSQL("CREATE UNIQUE INDEX index_reservas_empresaId_data_firebaseKey "
+                    + "ON reservas (empresaId, data, firebaseKey)");
+        }
+    };
+
+    public static final androidx.room.migration.Migration MIGRATION_13_14 = new androidx.room.migration.Migration(13, 14) {
+        @Override public void migrate(@androidx.annotation.NonNull androidx.sqlite.db.SupportSQLiteDatabase database) {
+            database.execSQL("ALTER TABLE ingredientes ADD COLUMN firebaseKey TEXT");
+        }
+    };
+
     public abstract CardapioDao cardapioDao();
     public abstract CardapioTurnoDao cardapioTurnoDao();
     public abstract FuncionarioDao funcionarioDao();
@@ -39,28 +72,30 @@ public abstract class AppDatabase extends RoomDatabase {
     public abstract PassagemTurnoDao passagemTurnoDao();
     public abstract MudancaCardapioDao mudancaCardapioDao();
     
-    private static volatile AppDatabase INSTANCE;
+    private static final Map<String, AppDatabase> DATABASES = new HashMap<>();
     private static final int NUMBER_OF_THREADS = 4;
     public static final ExecutorService databaseWriteExecutor = Executors.newFixedThreadPool(NUMBER_OF_THREADS);
-    
-    public static AppDatabase getDatabase(final Context context) {
-        if (INSTANCE == null) {
-            synchronized (AppDatabase.class) {
-                if (INSTANCE == null) {
-                    INSTANCE = Room.databaseBuilder(
-                            context.getApplicationContext(),
-                            AppDatabase.class,
-                            "visualizador_database"
-                    )
-                    .fallbackToDestructiveMigration()
-                    .build();
-                }
-            }
-        }
-        return INSTANCE;
+
+    @OptIn(markerClass = ExperimentalRoomApi.class)
+    public static synchronized AppDatabase getDatabase(Context context) {
+        String databaseName = databaseNameForCurrentUser();
+        // As tarefas pendentes continuam no cache da própria conta. O Room fecha a
+        // conexão quando estiver ociosa e a reabre quando houver outra operação.
+        return DATABASES.computeIfAbsent(databaseName, name -> Room.databaseBuilder(
+                context.getApplicationContext(), AppDatabase.class, name)
+                .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+                .setAutoCloseTimeout(30, TimeUnit.SECONDS)
+                .build());
     }
 
     public static AppDatabase getInstance(Context context) {
         return getDatabase(context);
+    }
+
+    private static String databaseNameForCurrentUser() {
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        String owner = user == null ? "anonymous" : user.getUid();
+        owner = owner.replaceAll("[^A-Za-z0-9_-]", "_");
+        return "visualizador_database_" + owner;
     }
 }
